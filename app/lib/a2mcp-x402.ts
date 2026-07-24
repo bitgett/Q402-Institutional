@@ -31,7 +31,7 @@ export const X402_PAY_TO = (
   process.env.A2MCP_X402_PAY_TO ?? "0xfc77ff29178b7286a8ba703d7a70895ca74ff466"
 ).toLowerCase();
 export const X402_MAX_TIMEOUT = 300;
-const XLAYER_RPC = process.env.XLAYER_RPC_URL ?? "https://rpc.xlayer.tech";
+const XLAYER_RPC = process.env.XLAYER_RPC_URL || "https://rpc.xlayer.tech";
 
 const USDT_EIP3009_ABI = [
   "function transferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce,uint8 v,bytes32 r,bytes32 s) external",

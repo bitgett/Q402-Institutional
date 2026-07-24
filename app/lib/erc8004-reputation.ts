@@ -112,7 +112,7 @@ export const REPUTATION_NETWORKS: Record<Erc8004Network, { registry: Address; ch
   bsc: {
     registry: REPUTATION_REGISTRY_BSC,
     chainId: 56,
-    rpc: process.env.BSC_RPC_URL ?? "https://bsc-dataseed.binance.org",
+    rpc: process.env.BSC_RPC_URL || "https://bsc-dataseed.binance.org",
   },
   "bsc-testnet": {
     chainId: 97,
@@ -120,7 +120,7 @@ export const REPUTATION_NETWORKS: Record<Erc8004Network, { registry: Address; ch
     // If the testnet deployment uses a different proxy, override via env.
     registry: (process.env.REPUTATION_REGISTRY_BSC_TESTNET ??
       REPUTATION_REGISTRY_BSC) as Address,
-    rpc: process.env.BSC_TESTNET_RPC_URL ?? "https://data-seed-prebsc-1-s1.binance.org:8545",
+    rpc: process.env.BSC_TESTNET_RPC_URL || "https://data-seed-prebsc-1-s1.binance.org:8545",
   },
   eth: { ...placeholder("eth"), registry: REPUTATION_REGISTRY_BSC },
   base: { ...placeholder("base"), registry: REPUTATION_REGISTRY_BSC },

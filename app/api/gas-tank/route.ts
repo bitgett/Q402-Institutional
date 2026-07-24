@@ -16,7 +16,7 @@ const CHAINS = [
   { key: "scroll", name: "Scroll",    token: "ETH",   rpc: "https://rpc.scroll.io",                       cgId: "ethereum"     },
   { key: "arbitrum", name: "Arbitrum", token: "ETH",  rpc: "https://arb1.arbitrum.io/rpc",                 cgId: "ethereum"     },
   { key: "base",   name: "Base",      token: "ETH",   rpc: "https://mainnet.base.org",                    cgId: "ethereum"     },
-  { key: "robinhood", name: "Robinhood Chain", token: "ETH", rpc: process.env.ROBINHOOD_RPC_URL ?? "https://rpc.mainnet.chain.robinhood.com", cgId: "ethereum" },
+  { key: "robinhood", name: "Robinhood Chain", token: "ETH", rpc: process.env.ROBINHOOD_RPC_URL || "https://rpc.mainnet.chain.robinhood.com", cgId: "ethereum" },
 ];
 
 // Minimum USD thresholds — alert when below these

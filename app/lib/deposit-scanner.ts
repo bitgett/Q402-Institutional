@@ -29,7 +29,7 @@ export const DEPOSIT_CHAINS = [
   { key: "bnb",    name: "BNB Chain", token: "BNB",   rpc: "https://bsc-dataseed1.binance.org/",       blockWindow: 800, explorer: "https://bscscan.com/tx/" },
   { key: "eth",    name: "Ethereum",  token: "ETH",   rpc: "https://ethereum.publicnode.com",          blockWindow: 50,  explorer: "https://etherscan.io/tx/" },
   { key: "mantle", name: "Mantle",    token: "MNT",   rpc: "https://rpc.mantle.xyz",                   blockWindow: 500, explorer: "https://mantlescan.xyz/tx/" },
-  { key: "injective", name: "Injective", token: "INJ", rpc: process.env.INJECTIVE_RPC_URL ?? "https://sentry.evm-rpc.injective.network/", blockWindow: 800, explorer: "https://blockscout.injective.network/tx/" },
+  { key: "injective", name: "Injective", token: "INJ", rpc: process.env.INJECTIVE_RPC_URL || "https://sentry.evm-rpc.injective.network/", blockWindow: 800, explorer: "https://blockscout.injective.network/tx/" },
   { key: "avax",   name: "Avalanche", token: "AVAX",  rpc: "https://api.avax.network/ext/bc/C/rpc",    blockWindow: 300, explorer: "https://snowtrace.io/tx/" },
   { key: "xlayer", name: "X Layer",   token: "OKB",   rpc: "https://rpc.xlayer.tech",                  blockWindow: 200, explorer: "https://www.oklink.com/xlayer/tx/" },
   { key: "stable", name: "Stable",    token: "USDT0", rpc: "https://rpc.stable.xyz",                   blockWindow: 600, explorer: "https://stablescan.xyz/tx/" },
@@ -41,7 +41,7 @@ export const DEPOSIT_CHAINS = [
   // Base — OP Stack L2, ~2s block, so 900 blocks ≈ 30 min for the 15-min cron.
   { key: "base",   name: "Base",      token: "ETH",   rpc: "https://mainnet.base.org",                 blockWindow: 900, explorer: "https://basescan.org/tx/" },
   // Robinhood Chain — Arbitrum Nitro L2, ~0.25s block like Arbitrum One.
-  { key: "robinhood", name: "Robinhood Chain", token: "ETH", rpc: process.env.ROBINHOOD_RPC_URL ?? "https://rpc.mainnet.chain.robinhood.com", blockWindow: 5000, explorer: "https://robinhoodchain.blockscout.com/tx/" },
+  { key: "robinhood", name: "Robinhood Chain", token: "ETH", rpc: process.env.ROBINHOOD_RPC_URL || "https://rpc.mainnet.chain.robinhood.com", blockWindow: 5000, explorer: "https://robinhoodchain.blockscout.com/tx/" },
 ] as const;
 
 export type DepositChain = typeof DEPOSIT_CHAINS[number];
