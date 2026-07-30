@@ -2,23 +2,6 @@
 
 const tiers = [
   {
-    name: "Free Trial",
-    price: "$0",
-    period: "/30-day · no card",
-    description: "Start in one signature. Email or wallet, no payment up-front.",
-    features: [
-      "2,000 sponsored transactions",
-      "BNB Chain · USDC + USDT",
-      "Live + sandbox API keys",
-      "Q402 covers the gas",
-    ],
-    badge: "Start here",
-    cta: "Start free trial →",
-    href: "/event",
-    highlight: false,
-    trial: true,
-  },
-  {
     name: "Starter",
     price: "$29",
     period: "/30-day access",
@@ -95,42 +78,24 @@ export default function Pricing() {
 
         <div className="grid md:grid-cols-2 lg:grid-cols-5 gap-5">
           {tiers.map((tier, i) => {
-            // Three visual states:
-            //   trial     → yellow-dominant "start here" treatment with a soft
-            //               yellow glow + dashed accent so it reads as the
-            //               entry point, not as one tier among many
-            //   highlight → existing Pro/yellow-tint
-            //   default   → flat card
-            const cardClasses = tier.trial
-              ? "relative bg-gradient-to-br from-yellow/10 via-yellow/[0.04] to-transparent border-yellow/40 shadow-xl shadow-yellow/10"
-              : tier.highlight
-                ? "bg-yellow/10 border-yellow/40 shadow-lg shadow-yellow/10"
-                : "bg-card border-white/10";
+            // Two visual states: highlight (Pro/yellow-tint) or default (flat).
+            const cardClasses = tier.highlight
+              ? "bg-yellow/10 border-yellow/40 shadow-lg shadow-yellow/10"
+              : "bg-card border-white/10";
 
             return (
               <div
                 key={i}
                 className={`rounded-2xl p-6 flex flex-col border transition-all ${cardClasses}`}
               >
-                {/* Top-right "FREE" diagonal ornament on the trial card */}
-                {tier.trial && (
-                  <div className="absolute -top-3 -right-3 rotate-6">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.2em] bg-yellow text-navy px-2.5 py-1 rounded-full shadow-lg shadow-yellow/30">
-                      Free · 2k TX
-                    </span>
-                  </div>
-                )}
-
                 {tier.badge && (
-                  <div className={`text-xs font-bold uppercase tracking-widest mb-3 ${
-                    tier.trial ? "text-yellow" : "text-yellow"
-                  }`}>
+                  <div className="text-xs font-bold uppercase tracking-widest mb-3 text-yellow">
                     {tier.badge}
                   </div>
                 )}
                 <div className="mb-4">
                   <div className="text-lg font-semibold mb-1">{tier.name}</div>
-                  <div className={`text-3xl font-extrabold leading-none ${tier.trial ? "text-yellow" : ""}`}>
+                  <div className="text-3xl font-extrabold leading-none">
                     {tier.price}
                   </div>
                   {tier.period && (
@@ -153,11 +118,9 @@ export default function Pricing() {
                 <a
                   href={tier.href!}
                   className={`text-center text-sm font-semibold py-3 rounded-full transition-all ${
-                    tier.trial
-                      ? "bg-yellow text-navy hover:bg-yellow-hover shadow-md shadow-yellow/20"
-                      : tier.highlight
-                        ? "bg-yellow text-navy hover:bg-yellow-hover"
-                        : "border border-white/20 text-white hover:bg-white/5"
+                    tier.highlight
+                      ? "bg-yellow text-navy hover:bg-yellow-hover"
+                      : "border border-white/20 text-white hover:bg-white/5"
                   }`}
                 >
                   {tier.cta}

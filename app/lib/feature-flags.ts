@@ -33,7 +33,12 @@
  * handful of test files that still import it, but new code should
  * prefer `EVENT_MODE`.
  */
-export const EVENT_MODE = true;
+// Free-trial event promotion is OFF — the event ended. This hides the Navbar
+// "Free trial" pill, the mobile Event link, and degrades /event to a graceful
+// "event ended" placeholder. The trial BACKEND (grants, /api/trial/activate,
+// a2mcp key, the public /pay relay) stays fully callable — this flag only
+// controls user-facing promotion, which is exactly what we want removed.
+export const EVENT_MODE = false;
 
 /**
  * Optional BNB-only narrowing of the relay/SDK/MCP chain matrix. When
