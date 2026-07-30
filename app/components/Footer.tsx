@@ -158,6 +158,15 @@ export default function Footer() {
             <span className="text-white/35 font-mono">99.99% uptime</span>
             <span className="text-white/12 hidden sm:inline">·</span>
             <span className="text-white/35 font-mono hidden sm:inline">&lt;0.9 s settle</span>
+            <span className="text-white/12">·</span>
+            <a
+              href="https://q402.quackai.ai"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white/35 hover:text-yellow transition-colors"
+            >
+              Powered by Q402
+            </a>
           </div>
 
           <div className="flex items-center gap-3">
