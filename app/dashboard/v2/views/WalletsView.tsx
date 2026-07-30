@@ -1384,7 +1384,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                           <i style={{ display: "block", width: "100%", background: v2.toggleOff }} />
                         )}
                       </div>
-                      <div style={{ ...styles.breakdown, flex: 1, alignContent: "space-between" }}>
+                      <div style={{ ...styles.breakdown, flex: 1, alignContent: "start" }}>
                         {vmAlloc.segs.length > 0 ? (
                           vmAlloc.segs.flatMap((s) => {
                             // One row per (chain, token) holding so the token and
