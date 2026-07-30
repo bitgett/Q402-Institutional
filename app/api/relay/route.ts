@@ -347,10 +347,15 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   // `authorization` instead — so the rail is chosen by which fields the client
   // signs, no extra selector field needed.
   const isBaseEIP3009 = chain === "base" && !!eip3009Nonce && !authorization;
+  // avax: EIP-7702 (type-4) delegation is not functional on Avalanche C-Chain,
+  // so avax USDC settles via EIP-3009 (transferWithAuthorization) — same path as
+  // Base / the X Layer fallback. Selected by `eip3009Nonce` + no `authorization`,
+  // exactly like Base. USDC-only (enforced by the `token !== "USDC"` reject below).
+  const isAvaxEIP3009 = chain === "avax" && !!eip3009Nonce && !authorization;
   // Any USDC EIP-3009 settlement (x402-compatible). The USDC token contract
   // verifies the signature against its own EIP-712 domain; the relayer only
   // submits transferWithAuthorization() and pays the gas.
-  const isEIP3009 = isXLayerEIP3009 || isBaseEIP3009;
+  const isEIP3009 = isXLayerEIP3009 || isBaseEIP3009 || isAvaxEIP3009;
   const isStableEIP7702 = isStable && !!authorization && !!stableNonce;
 
   if (isXLayer && !isXLayerEIP7702 && !isXLayerEIP3009) {
@@ -365,20 +370,22 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
       { status: 400 }
     );
   }
-  if (!isXLayer && !isStable && !isBaseEIP3009 && !authorization) {
+  if (!isXLayer && !isStable && !isBaseEIP3009 && !isAvaxEIP3009 && !authorization) {
     return NextResponse.json(
       { error: chain === "base"
           ? "base requires either `authorization` (Q402 EIP-7702 rail; USDC or USDT) or `eip3009Nonce` (x402 EIP-3009 rail; USDC only)"
-          : "EIP-7702 chains (avax/bnb/eth/mantle/injective/monad/scroll/arbitrum) require authorization object" },
+          : chain === "avax"
+          ? "avax requires either `authorization` (EIP-7702; USDT) or `eip3009Nonce` (EIP-3009; USDC only)"
+          : "EIP-7702 chains (bnb/eth/mantle/injective/monad/scroll/arbitrum) require authorization object" },
       { status: 400 }
     );
   }
   // avax/bnb/eth/mantle/injective/monad/scroll/arbitrum also require `nonce` — it's part of the signed witness, so a
   // server-synthesized fallback would never match the caller's signature. Fail
   // fast with a clear 400 instead of letting the onchain verify path reject it.
-  if (!isXLayer && !isStable && !isBaseEIP3009 && !nonce) {
+  if (!isXLayer && !isStable && !isBaseEIP3009 && !isAvaxEIP3009 && !nonce) {
     return NextResponse.json(
-      { error: "nonce is required for avax/bnb/eth/mantle/injective/monad/scroll/arbitrum and the Base Q402 rail (uint256 string, must match the signed witness)" },
+      { error: "nonce is required for avax(EIP-7702)/bnb/eth/mantle/injective/monad/scroll/arbitrum and the Base Q402 rail (uint256 string, must match the signed witness)" },
       { status: 400 }
     );
   }
@@ -406,7 +413,7 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   let parsedXLayerNonce:  bigint = 0n;
   let parsedStableNonce:  bigint = 0n;
   try {
-    if (!isXLayer && !isStable && !isBaseEIP3009) parsedPaymentNonce = BigInt(nonce!);
+    if (!isXLayer && !isStable && !isBaseEIP3009 && !isAvaxEIP3009) parsedPaymentNonce = BigInt(nonce!);
     if (isXLayerEIP7702)        parsedXLayerNonce  = BigInt(xlayerNonce!);
     if (isStableEIP7702)        parsedStableNonce  = BigInt(stableNonce!);
   } catch {

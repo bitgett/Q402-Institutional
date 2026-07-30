@@ -381,13 +381,24 @@ export async function signAgenticPayment(p: SignParams): Promise<SignedPayment> 
     transport: http(cfg.rpc),
   });
 
-  // ── x402 rail: sign an EIP-3009 USDC transferWithAuthorization instead of the
-  // EIP-7702 TransferAuthorization witness. Base + USDC only (USDT on Base does
-  // not expose EIP-3009). No EIP-7702 authorization — the USDC contract verifies
-  // the signature against its own domain; the relayer submits + sponsors gas.
-  if (p.rail === "x402") {
-    if (p.chain !== "base" || p.token !== "USDC") {
+  // ── EIP-3009 rail (USDC transferWithAuthorization) ─────────────────────────
+  // Signs an EIP-3009 authorization instead of the EIP-7702 TransferAuthorization
+  // witness. No EIP-7702 authorization — the USDC contract verifies the signature
+  // against its own EIP-712 domain; the relayer submits + sponsors gas. Triggers:
+  //   • rail === "x402": Coinbase x402 standard (Base USDC only).
+  //   • avax USDC AUTO: Avalanche C-Chain EIP-7702 (type-4) delegation is not
+  //     functional, so avax USDC settles via EIP-3009 like Base / the X Layer
+  //     fallback. USDT exposes no EIP-3009 surface, so avax USDT stays on the
+  //     EIP-7702 path (not gasless-supported until avax 7702 lands). The domain
+  //     ("USD Coin" / "2") is verified on-chain to match Avalanche USDC (same as
+  //     Base), so the hardcoded domain below is correct for both.
+  const useEip3009 = p.rail === "x402" || (p.chain === "avax" && p.token === "USDC");
+  if (useEip3009) {
+    if (p.rail === "x402" && (p.chain !== "base" || p.token !== "USDC")) {
       throw new Error("X402_BASE_USDC_ONLY");
+    }
+    if (p.token !== "USDC") {
+      throw new Error("EIP3009_USDC_ONLY");
     }
     const eip3009Nonce = ethers.hexlify(ethers.randomBytes(32)) as Hex;
     const sig = (await walletClient.signTypedData({
