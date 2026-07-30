@@ -11,6 +11,8 @@ import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { isOwnerWallet } from "@/app/lib/owners";
 import { kv } from "@vercel/kv";
 import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
+import { migrateCustodialWalletsToEoa } from "@/app/lib/agentic-wallet";
+import { custodialMigrationEnabled } from "@/app/lib/custodial-flags";
 
 const walletEmailLinkKey = (addr: string) => `wallet_email_link:${addr.toLowerCase()}`;
 const emailToAddrKey = (email: string) => `email_to_addr:${email.toLowerCase()}`;
@@ -103,6 +105,25 @@ export async function POST(req: NextRequest) {
     );
   }
   const addr = authResult;
+
+  // Phase 2 self-heal (flag-gated, off by default): if this signed-in EOA is
+  // the bound wallet for an email whose pseudo-owner still holds custodial
+  // Agent Wallets (e.g. a prior wallet-bind migration was interrupted), re-key
+  // them into this EOA now. Awaited but wrapped so it can never fail provision;
+  // the migration itself is idempotent + crash-safe, and a no-op is a single
+  // KV read. This is the durable retry the one-shot wallet-bind trigger lacks
+  // (provision fires on every mount / focus / visibility).
+  if (custodialMigrationEnabled()) {
+    try {
+      const linkedEmail = await kv.get<string>(walletEmailLinkKey(addr));
+      if (linkedEmail) {
+        const pseudoAddr = await kv.get<string>(emailToAddrKey(linkedEmail));
+        if (pseudoAddr) await migrateCustodialWalletsToEoa(pseudoAddr, addr);
+      }
+    } catch {
+      /* best-effort — never block provision on a reconcile */
+    }
+  }
 
   // ── Existing account ──────────────────────────────────────────────────────
   const existing = await getSubscription(addr);

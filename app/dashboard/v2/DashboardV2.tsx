@@ -33,6 +33,7 @@ import { TreasuryView } from "./views/TreasuryView";
 import { DeveloperView } from "./views/DeveloperView";
 import { EscrowView } from "./views/EscrowView";
 import DashboardBanners from "./DashboardBanners";
+import CustodialConsole from "./CustodialConsole";
 import { useDashboardIdentity } from "./identity-context";
 
 export default function DashboardV2({
@@ -122,6 +123,15 @@ export default function DashboardV2({
     setAutoScoped(true);
     if (identity.hasPaid === false && scope !== "trial") setScope("trial");
   }
+
+  // Custodial mode: an email user with no external wallet, driven off the
+  // apiKey (reads via /info-by-key, sends via Mode C). Published by page.tsx
+  // through the identity context; null for wallet-connected + EOA users, so
+  // every EOA code path below is completely unchanged for them. Custodial
+  // users get a dedicated single-purpose console (CustodialConsole) instead of
+  // the wagmi-coupled view router, so the proven EOA views are never touched.
+  const custodial = identity.custodial;
+  const custodialActive = !!custodial?.active;
 
   // Shared props every view consumes. signMessage from WalletContext is
   // already non-null typed; views forward it to the agentic data layer.
@@ -220,10 +230,10 @@ export default function DashboardV2({
             </span>
           </Link>
 
-          <TopNav active={view} onChange={selectView} />
+          {!custodialActive && <TopNav active={view} onChange={selectView} />}
 
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <ScopeChip scope={scope} onChange={selectScope} />
+            {!custodialActive && <ScopeChip scope={scope} onChange={selectScope} />}
             {/* Real connect flow (MetaMask / OKX modal) — same component the
                 landing nav uses, so disconnected users can actually connect. */}
             <WalletButton />
@@ -249,13 +259,22 @@ export default function DashboardV2({
             so the slot adds no empty bar. */}
         <DashboardBanners />
 
-        {/* View router. key={view} re-mounts on switch so the enter animation replays. */}
-        <div key={view} className="v2-view-enter">
-          {view === "wallets" && <WalletsView {...viewProps} onNavigate={selectView} />}
-          {view === "activity" && <ActivityView {...viewProps} />}
-          {view === "treasury" && <TreasuryView {...viewProps} />}
-          {view === "developer" && <DeveloperView {...viewProps} />}
-          {view === "escrow" && <EscrowView {...viewProps} />}
+        {/* View router. key re-mounts on switch so the enter animation replays.
+            Custodial users (email, no external wallet) get a dedicated
+            single-purpose console driven entirely by the apiKey — the five
+            wagmi-coupled EOA views are bypassed and untouched. */}
+        <div key={custodialActive ? "custodial" : view} className="v2-view-enter">
+          {custodialActive && custodial ? (
+            <CustodialConsole custodial={custodial} />
+          ) : (
+            <>
+              {view === "wallets" && <WalletsView {...viewProps} onNavigate={selectView} />}
+              {view === "activity" && <ActivityView {...viewProps} />}
+              {view === "treasury" && <TreasuryView {...viewProps} />}
+              {view === "developer" && <DeveloperView {...viewProps} />}
+              {view === "escrow" && <EscrowView {...viewProps} />}
+            </>
+          )}
         </div>
       </div>
     </div>

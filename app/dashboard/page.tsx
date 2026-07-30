@@ -40,6 +40,7 @@ import {
 } from "./v2/identity-context";
 import { getAuthCreds, clearAuthCache, getActionAuth } from "../lib/auth-client";
 import { TRIAL_CREDITS } from "../lib/feature-flags";
+import { custodialOnboardingEnabled } from "../lib/custodial-flags";
 
 // Must mirror TIER_CREDITS / TIER_PLANS in app/lib/blockchain.ts — the server
 // grants these values, so the UI display must match to the tx count.
@@ -108,6 +109,13 @@ export default function DashboardPage() {
   // persistence. Resets on every page-load so the bind decision stays
   // visible until the user makes it.
   const [skipClaimPrompt, setSkipClaimPrompt] = useState(false);
+  // Phase 1: binding is OPT-IN, not a forced interstitial. State D only takes
+  // over the page when the user explicitly asks to bind (wantsBind); otherwise
+  // a connected-but-unbound wallet gets a dismissible nudge + the normal
+  // dashboard. Gated by the onboarding flag — legacy forced State D is
+  // preserved when the flag is off.
+  const [wantsBind, setWantsBind] = useState(false);
+  const [bindNudgeDismissed, setBindNudgeDismissed] = useState(false);
   // Read-side bridge to the email pseudo-account when this wallet is the
   // bound canonical wallet for an email user — populated by
   // /api/keys/provision via the wallet_email_link KV index. Lets a
@@ -142,6 +150,14 @@ export default function DashboardPage() {
   // which a signed-in email user reads as "I got kicked back to the
   // landing page" — the visible flash before the email-only view paints.
   const [authChecked, setAuthChecked] = useState(false);
+
+  // Phase 1 custodial onboarding: an Agent Wallet auto-provisioned for an
+  // email user with NO external wallet, so they can send/receive immediately
+  // (no MetaMask). Populated by the ensure effect below; drives the isolated
+  // CustodialConsole inside DashboardV2. Entirely gated by the onboarding flag.
+  const [custodialWallet, setCustodialWallet] = useState<{ walletId: string; address: string } | null>(null);
+  const [custodialState, setCustodialState] = useState<"idle" | "loading" | "ready" | "off" | "error">("idle");
+  const custodialEnsuredRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -270,6 +286,50 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [emailSession]);
+
+  // Phase 1 frictionless onboarding: when an email user has no external wallet
+  // connected and no bound wallet, auto-provision a custodial Agent Wallet so
+  // they can send/receive immediately. Idempotent server-side; fired once per
+  // load, and only after the trial LIVE key (the Mode C auth) has loaded. A 404
+  // (flag off server-side) or any error leaves custodialState non-ready, so the
+  // user simply falls back to the legacy email-only trial view — no regression.
+  useEffect(() => {
+    if (!custodialOnboardingEnabled()) return;
+    if (custodialEnsuredRef.current) return;
+    if (!emailSession || emailSession.address) return; // bound users use the EOA path
+    if (isConnected) return;                            // wallet connected → EOA path
+    if (!sessionTrial.apiKey) return;                   // need the Mode C live key first
+    custodialEnsuredRef.current = true;
+    setCustodialState("loading");
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/wallet/agentic/ensure", {
+          method: "POST",
+          credentials: "include",
+        });
+        if (cancelled) return;
+        if (!res.ok) {
+          // 404 = feature flag off server-side; anything else = transient.
+          setCustodialState(res.status === 404 ? "off" : "error");
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (data?.wallet?.walletId && data?.wallet?.address) {
+          setCustodialWallet({ walletId: data.wallet.walletId, address: data.wallet.address });
+          setCustodialState("ready");
+        } else {
+          setCustodialState("error");
+        }
+      } catch {
+        if (!cancelled) setCustodialState("error");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [emailSession, isConnected, sessionTrial.apiKey]);
 
   useEffect(() => {
     if (!address) return;
@@ -489,7 +549,11 @@ export default function DashboardPage() {
     isConnected &&
     address &&
     !emailSession.address &&
-    !skipClaimPrompt
+    !skipClaimPrompt &&
+    // Phase 1: when the onboarding flag is on, the bind interstitial is opt-in
+    // (only after the user clicks "Bind wallet" in the nudge). Flag off = the
+    // legacy forced prompt.
+    (!custodialOnboardingEnabled() || wantsBind)
   ) {
     return (
       <ClaimWalletPrompt
@@ -499,8 +563,13 @@ export default function DashboardPage() {
           // Local optimistic update — server already persisted via the
           // /api/auth/wallet-bind call inside ClaimWalletPrompt.
           setEmailSession(prev => prev ? { ...prev, address: boundAddr } : prev);
+          setWantsBind(false);
         }}
-        onSkip={() => setSkipClaimPrompt(true)}
+        onSkip={() => {
+          setSkipClaimPrompt(true);
+          setWantsBind(false);
+          setBindNudgeDismissed(true);
+        }}
         onSignOut={earlyReturnSignOut}
       />
     );
@@ -531,6 +600,26 @@ export default function DashboardPage() {
     );
   }
 
+  // Custodial-ready: an email user whose custodial Agent Wallet has been
+  // provisioned (Phase 1). When true they route PAST the legacy email-only view
+  // into DashboardV2's CustodialConsole. False when the flag is off, still
+  // provisioning, or errored — the email-only view is then the fallback, so
+  // there is no regression.
+  //
+  // NOTE: deliberately does NOT require !isConnected. The provisioning effect
+  // below only fires while disconnected (so we auto-create only for wallet-less
+  // users), but once a wallet exists we KEEP showing the console even if the
+  // user later connects an external wallet — otherwise their balance would
+  // vanish behind the empty EOA view. It only flips off once they actually BIND
+  // (emailSession.address set), at which point the wallet has been migrated.
+  const custodialReady =
+    custodialOnboardingEnabled() &&
+    !!emailSession &&
+    !emailSession.address &&
+    !!sessionTrial.apiKey &&
+    custodialState === "ready" &&
+    !!custodialWallet;
+
   // Email-only view: user signed in via Google / magic-link.
   //   - !isConnected → pure email-only (the "API key fast path" landing)
   //   - skipClaimPrompt && !emailSession.address && isConnected → user
@@ -541,7 +630,8 @@ export default function DashboardPage() {
   if (
     mounted &&
     emailSession &&
-    (!isConnected || (skipClaimPrompt && !emailSession.address))
+    (!isConnected || (skipClaimPrompt && !emailSession.address)) &&
+    !custodialReady
   ) {
     const trialDaysLeft = sessionTrial.trialExpiresAt
       ? Math.max(0, Math.ceil((new Date(sessionTrial.trialExpiresAt).getTime() - Date.now()) / 86_400_000))
@@ -777,7 +867,13 @@ export default function DashboardPage() {
       </div>
     );
   }
-  if (!isConnected || !address) return null;
+  if (!isConnected || !address) {
+    // Custodial users (email, no external wallet) fall through to render the
+    // DashboardV2 CustodialConsole below instead of returning null. Every
+    // derivation past here tolerates a null address (the action handles all
+    // guard `if (!address) return`, and the console self-fetches its data).
+    if (!custodialReady) return null;
+  }
 
   // ── Scoped credit + lifecycle derivation (reused by the identity context) ──
   // Credits are SCOPED to the active view; trial vs paid pools live in
@@ -919,6 +1015,17 @@ export default function DashboardPage() {
   // the legacy modals/flows mounted at the bottom of this render.
   const identityValue: DashboardIdentityValue = {
     emailSession,
+    // Custodial console context — non-null only for a provisioned email user
+    // with no external wallet. Drives DashboardV2's CustodialConsole branch.
+    custodial:
+      custodialReady && custodialWallet
+        ? {
+            active: true,
+            apiKey: sessionTrial.apiKey,
+            walletId: custodialWallet.walletId,
+            walletAddress: custodialWallet.address,
+          }
+        : null,
     subscription,
     isExpired,
     expiresAt,
@@ -952,6 +1059,58 @@ export default function DashboardPage() {
           drives remainingCredits/baseCredits + the banner) in sync with the
           chip so a scope toggle never leaves the quota on the old scope. */}
       <DashboardV2 onScopeChange={(s) => setTrialViewActive(s === "trial")} />
+
+      {/* Optional self-custody bind nudge (Phase 1). A connected-but-unbound
+          email user is NOT force-gated — they get this dismissible prompt and
+          can bind on demand or keep using the dashboard. Never shown when the
+          flag is off (legacy forced State D applies instead). */}
+      {custodialOnboardingEnabled() &&
+        emailSession &&
+        isConnected &&
+        address &&
+        !emailSession.address &&
+        !wantsBind &&
+        !bindNudgeDismissed && (
+          <div
+            style={{
+              position: "fixed",
+              left: "50%",
+              bottom: 20,
+              transform: "translateX(-50%)",
+              zIndex: 50,
+              maxWidth: 520,
+              width: "calc(100% - 32px)",
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "12px 14px",
+              borderRadius: 12,
+              border: "1px solid rgba(255,255,255,.1)",
+              background: "rgba(12,24,41,.96)",
+              backdropFilter: "blur(10px)",
+              boxShadow: "0 12px 40px rgba(0,0,0,.4)",
+            }}
+          >
+            <div style={{ flex: 1, fontSize: 13, color: "rgba(226,232,240,.85)", lineHeight: 1.45 }}>
+              Bind this wallet for self-custody? Optional — your account works without it.
+            </div>
+            <button
+              type="button"
+              onClick={() => setWantsBind(true)}
+              style={{ border: 0, background: "#F5C518", color: "#101722", fontWeight: 700, fontSize: 13, padding: "8px 12px", borderRadius: 9, cursor: "pointer", whiteSpace: "nowrap" }}
+            >
+              Bind wallet
+            </button>
+            <button
+              type="button"
+              onClick={() => setBindNudgeDismissed(true)}
+              aria-label="Dismiss"
+              style={{ border: 0, background: "none", color: "rgba(255,255,255,.5)", fontSize: 18, cursor: "pointer", lineHeight: 1, padding: "0 4px" }}
+            >
+              ×
+            </button>
+          </div>
+        )}
 
       {showAutoTrial && (
         <TrialActivationModal

@@ -81,10 +81,36 @@ export interface RotateKeyResult {
 /** Which key slot to rotate — matches page.tsx `scope` ("trial" | "paid"). */
 export type RotateKeyScope = "trial" | "paid";
 
+/**
+ * Custodial identity — present ONLY when the user is signed in by email with
+ * NO external EOA connected, and a custodial Agent Wallet has been
+ * auto-provisioned (via POST /api/wallet/agentic/ensure). When `active`, the
+ * v2 views drive their data layer off the apiKey (reads via /info-by-key,
+ * sends via the Mode C apiKey path) instead of a wagmi-connected EOA + signed
+ * nonce. Null for wallet-connected users and for email users still
+ * provisioning / with the feature flag off.
+ */
+export interface DashboardCustodial {
+  /** Drive the dashboard off the apiKey (custodial), not a wagmi EOA. */
+  active: boolean;
+  /** Trial LIVE key (q402_live_*) — Mode C send + /info-by-key reads. */
+  apiKey: string | null;
+  /** Lowercased custodial wallet address (walletId). */
+  walletId: string | null;
+  /** Checksummed custodial wallet address. */
+  walletAddress: string | null;
+}
+
 export interface DashboardIdentityValue {
   // ── Identity ──────────────────────────────────────────────────────────
   /** Active email session, or null for a wallet-only login. */
   emailSession: DashboardEmailSession | null;
+  /**
+   * Custodial context for an email user with no external wallet. Non-null +
+   * `active` → the v2 views use the apiKey read/send paths instead of a
+   * wagmi EOA. See DashboardCustodial.
+   */
+  custodial: DashboardCustodial | null;
 
   // ── Subscription + lifecycle ──────────────────────────────────────────
   /** Hydrated subscription record, or null while loading / wallet-only stub. */
@@ -130,6 +156,7 @@ export interface DashboardIdentityValue {
  */
 const DEFAULT_IDENTITY: DashboardIdentityValue = {
   emailSession: null,
+  custodial: null,
   subscription: null,
   isExpired: false,
   expiresAt: null,
