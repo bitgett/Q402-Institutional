@@ -23,7 +23,11 @@ export interface BackendError {
 }
 
 export function friendlyError(status: number, body: BackendError): FriendlyError {
-  const code = body.error ?? "";
+  // Guard against a non-string `error` (e.g. the backend serialised an Error
+  // object / unexpected shape). `??` only nulls out null/undefined, so a
+  // non-string truthy value would flow into `code.startsWith(...)` below and
+  // throw "n.startsWith is not a function", masking the real backend error.
+  const code = typeof body.error === "string" ? body.error : "";
 
   // Subscription gate — must come BEFORE the generic 402 fallback so
   // only this specific code surfaces the "View plans" CTA.
