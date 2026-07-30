@@ -68,3 +68,25 @@ export function getSprintAllowedTokens(chain: string): readonly string[] {
 export const TRIAL_DURATION_DAYS = 30;
 export const TRIAL_CREDITS = 2_000;
 export const TRIAL_PLAN_NAME = "trial";
+
+/**
+ * FREE_TIER_FULL_ACCESS — the Free Trial event has ended and, for now, every
+ * account gets full access to ALL features + ALL chains (no paywall). Runtime
+ * env flag (server-side) so the test suite keeps the paid-gating behavior by
+ * default and production opts in. When ON:
+ *   - hasMultichainScope() returns true for any provisioned account, unlocking
+ *     the 12-chain matrix, the 10-wallet cap, and batch/bridge/yield/stake/
+ *     recurring/redstone for everyone.
+ *   - the agentic-send trial "BNB-only" restriction is dropped.
+ * Q402 still sponsors gas ONLY on BNB; non-BNB gas comes from the user's own
+ * Gas Tank, and the per-wallet daily USD caps stay, so free gas exposure stays
+ * bounded. The strict cash-payment check (isCashPaidSubscription) is untouched,
+ * so billing + paid-expiry math still apply only to real payers. Monetization
+ * returns later via a recurring/escrow/bridge paywall. Set FREE_TIER_FULL_ACCESS=1.
+ */
+export function freeTierFullAccess(): boolean {
+  return (
+    process.env.FREE_TIER_FULL_ACCESS === "1" ||
+    process.env.FREE_TIER_FULL_ACCESS === "true"
+  );
+}

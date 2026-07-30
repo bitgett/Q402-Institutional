@@ -42,6 +42,7 @@ import {
   releaseWalletChainLock,
 } from "@/app/lib/agentic-wallet";
 import { getSubscription, hasMultichainScope, getApiKeyRecord } from "@/app/lib/db";
+import { freeTierFullAccess } from "@/app/lib/feature-flags";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
 import {
@@ -815,7 +816,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 401 },
       );
     }
-    if (isTrial && body.chain !== "bnb") {
+    // Trial keys are BNB-only UNLESS free-tier full access is on (trial event
+    // ended → all chains open). Q402 sponsors gas only on BNB regardless; a
+    // non-BNB send draws gas from the wallet's own Gas Tank.
+    if (!freeTierFullAccess() && isTrial && body.chain !== "bnb") {
       await refundAndRelease();
       return NextResponse.json(
         {

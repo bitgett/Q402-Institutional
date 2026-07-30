@@ -8,7 +8,7 @@
  */
 import { kv } from "@vercel/kv";
 import { TIER_CREDITS, TIER_PLANS } from "@/app/lib/blockchain";
-import { TRIAL_PLAN_NAME } from "@/app/lib/feature-flags";
+import { TRIAL_PLAN_NAME, freeTierFullAccess } from "@/app/lib/feature-flags";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
 
 export interface Subscription {
@@ -249,6 +249,11 @@ export async function setSubscription(address: string, data: Subscription) {
  */
 export function hasMultichainScope(sub?: Subscription | null): boolean {
   if (!sub) return false;
+  // FREE_TIER_FULL_ACCESS: the trial event ended and all features are open to
+  // every provisioned account for now. Any account (trial or otherwise) gets
+  // full multichain scope; isCashPaidSubscription stays strict, so billing +
+  // paid-expiry are unaffected. Off in tests + by default; prod opts in.
+  if (freeTierFullAccess()) return true;
   if (sub.plan === TRIAL_PLAN_NAME) return false;
   if (!sub.apiKey) return false;
 
