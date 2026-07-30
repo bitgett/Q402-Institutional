@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ESCROW_ENABLED, getEscrowChain } from "@/app/lib/escrow-contracts";
+import { ESCROW_ENABLED, getEscrowChain, isEscrowChainAvailable } from "@/app/lib/escrow-contracts";
 import { escrowFacilitator } from "@/app/lib/escrow-relayer";
 
 /**
@@ -16,8 +16,8 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   if (!ESCROW_ENABLED) return NextResponse.json({ error: "Escrow is not enabled" }, { status: 503 });
   const chain = req.nextUrl.searchParams.get("chain") ?? "";
-  const cfg = getEscrowChain(chain);
-  if (!cfg) return NextResponse.json({ error: `Escrow is not live on chain '${chain}'` }, { status: 400 });
+  if (!isEscrowChainAvailable(chain)) return NextResponse.json({ error: `Escrow is not live on chain '${chain}'` }, { status: 400 });
+  const cfg = getEscrowChain(chain)!;
   const facilitator = escrowFacilitator(chain);
   if (!facilitator) return NextResponse.json({ error: "escrow relayer not configured" }, { status: 503 });
   return NextResponse.json({
