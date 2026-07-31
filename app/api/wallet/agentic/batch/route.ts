@@ -15,8 +15,10 @@
  * to an empty "processing" record.
  *
  * Scope:
- *   - Multichain only (gated by `hasMultichainScope`). BNB-only trial
- *     keys cannot batch — single-recipient /send is sufficient there.
+ *   - Paid multichain: every batchable chain, up to MAX_RECIPIENTS rows.
+ *   - Free trial: the sponsored trial chains (BNB Chain + Avalanche) only,
+ *     capped at TRIAL_MAX_RECIPIENTS rows. Each row burns its own trial
+ *     credit and passes the same caps, so it equals N single /send calls.
  *   - Auth modes mirror /send:
  *       (A/B) Owner EIP-191 signature with intent-bound challenge.
  *       (C)   apiKey only — server-mediated MCP path. The intent fp is
@@ -70,6 +72,13 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MAX_RECIPIENTS = 20;
+/** Chains the free trial can batch on — the same sponsored set /send allows
+ *  (BNB Chain + Avalanche). Every other chain still needs paid multichain. */
+const TRIAL_BATCH_CHAINS = new Set(["bnb", "avax"]);
+/** Trial batches are capped tighter than paid ones. Each row still burns a
+ *  trial credit and passes the same per-tx / daily caps, so a trial batch is
+ *  exactly N single sends in one call — never a bigger blast radius. */
+const TRIAL_MAX_RECIPIENTS = 5;
 const IDEMPOTENCY_TTL_SEC = 10 * 60;
 
 interface RecipientRow {
@@ -173,6 +182,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (body.token === "Q" && body.chain !== "bnb") {
     return NextResponse.json(
       { error: "TOKEN_NOT_ON_CHAIN", message: "Q is only available on BNB Chain." },
+      { status: 400 },
+    );
+  }
+  // Avalanche is gasless USDC only: EIP-7702 (type-4) delegation isn't
+  // functional there, so USDC settles via EIP-3009 and USDT has no gasless
+  // rail at all. Reject up front instead of letting every row fail at the relay.
+  if (body.chain === "avax" && body.token !== "USDC") {
+    return NextResponse.json(
+      {
+        error: "AVAX_USDC_ONLY",
+        message:
+          "Avalanche supports gasless USDC only. Batch USDC on Avalanche, or use BNB Chain for USDT.",
+      },
       { status: 400 },
     );
   }
@@ -438,37 +460,55 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   const sub = await getSubscription(owner);
-  // Batch is multichain-tier: even BNB-only trial users hit the gate
-  // here. The single-recipient /send covers their flow.
-  if (!hasMultichainScope(sub)) {
+  // Batch tiers:
+  //   paid multichain → every batchable chain, up to MAX_RECIPIENTS rows.
+  //   free trial      → the sponsored trial chains (BNB + Avalanche) only,
+  //                     capped at TRIAL_MAX_RECIPIENTS rows.
+  // A trial batch is exactly N single /send calls in one request: each row
+  // burns its own trial credit, passes the same per-tx + daily caps, and the
+  // relay re-checks trial scope/expiry per row. So this widens convenience,
+  // not blast radius or gas exposure.
+  const paidScope = hasMultichainScope(sub);
+  const trialBatchAllowed =
+    !paidScope &&
+    !!sub?.trialApiKey &&
+    TRIAL_BATCH_CHAINS.has(body.chain) &&
+    rows.length <= TRIAL_MAX_RECIPIENTS;
+  if (!paidScope && !trialBatchAllowed) {
+    const why = !sub?.trialApiKey
+      ? "Batch sends require an active trial or a paid subscription."
+      : !TRIAL_BATCH_CHAINS.has(body.chain)
+        ? `Trial batches settle on BNB Chain + Avalanche only — got "${body.chain}". Use a paid Multichain plan for other chains.`
+        : `Trial batches are capped at ${TRIAL_MAX_RECIPIENTS} recipients (you sent ${rows.length}). Split the batch, or upgrade for up to ${MAX_RECIPIENTS}.`;
     return NextResponse.json(
-      { error: "SUBSCRIPTION_REQUIRED", message: "Batch sends require a paid subscription." },
+      { error: "SUBSCRIPTION_REQUIRED", message: why },
       { status: 402 },
     );
   }
   // Resolve apiKey:
-  //   Mode C presented key — must equal the owner's current live
-  //   multichain key (batch is multichain-only, so trial doesn't apply
-  //   here even on BNB).
-  //   Mode A/B (owner-sig) auto-picks sub.apiKey.
+  //   Mode C presented key — must equal the owner's current live key for the
+  //   tier being used (paid multichain, or the trial key on a trial batch).
+  //   Mode A/B (owner-sig) auto-picks the matching scope's key.
   let apiKey: string;
   if (isModeC) {
     const presented = body.apiKey!;
-    if (presented !== sub?.apiKey) {
+    const matchesPaid = !!sub?.apiKey && presented === sub.apiKey;
+    const matchesTrial = !!sub?.trialApiKey && presented === sub.trialApiKey;
+    if (!(matchesPaid || (matchesTrial && trialBatchAllowed))) {
       return NextResponse.json(
         {
           error: "STALE_API_KEY",
           message:
-            "This apiKey is no longer the live multichain key (or it's a trial key; " +
-            "batch requires the paid multichain key). Rotate to the current key in your " +
-            "dashboard and retry.",
+            "This apiKey is no longer the live key for this batch tier (paid multichain, " +
+            "or the trial key on a BNB/Avalanche trial batch). Rotate to the current key " +
+            "in your dashboard and retry.",
         },
         { status: 401 },
       );
     }
     apiKey = presented;
   } else {
-    const apiKeyMaybe = sub?.apiKey;
+    const apiKeyMaybe = paidScope ? sub?.apiKey : (sub?.trialApiKey ?? sub?.apiKey);
     if (!apiKeyMaybe) {
       return NextResponse.json({ error: "NO_API_KEY" }, { status: 402 });
     }
