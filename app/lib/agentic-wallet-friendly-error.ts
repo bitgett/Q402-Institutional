@@ -41,8 +41,14 @@ export function friendlyError(status: number, body: BackendError): FriendlyError
   if (code === "TRIAL_BNB_ONLY") {
     return {
       headline:
-        "Trial key only works on BNB Chain. Use your Multichain key (or omit apiKey + owner-sign) for other chains.",
+        "Trial key settles on BNB Chain + Avalanche. Use your Multichain key (or omit apiKey + owner-sign) for other chains.",
       next: { label: "View plans →", href: "/payment" },
+    };
+  }
+  if (code === "AVAX_USDC_ONLY") {
+    return {
+      headline:
+        "Avalanche supports gasless USDC only — USDT isn't available there yet. Send USDC on Avalanche, or use BNB Chain for USDT.",
     };
   }
   if (code === "NO_API_KEY") {

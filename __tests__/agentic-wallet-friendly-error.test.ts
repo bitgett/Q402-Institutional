@@ -18,8 +18,14 @@ describe("friendlyError", () => {
 
   it("maps TRIAL_BNB_ONLY with /payment CTA", () => {
     const fe = friendlyError(402, { error: "TRIAL_BNB_ONLY" });
-    expect(fe.headline).toMatch(/Trial key only/);
+    expect(fe.headline).toMatch(/Trial key settles on BNB Chain \+ Avalanche/);
     expect(fe.next?.href).toBe("/payment");
+  });
+
+  it("maps AVAX_USDC_ONLY (informational, no CTA)", () => {
+    const fe = friendlyError(400, { error: "AVAX_USDC_ONLY" });
+    expect(fe.headline).toMatch(/Avalanche supports gasless USDC only/);
+    expect(fe.next).toBeUndefined();
   });
 
   it("maps NO_API_KEY with /payment CTA", () => {

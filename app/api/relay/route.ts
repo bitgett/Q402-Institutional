@@ -358,6 +358,24 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   const isEIP3009 = isXLayerEIP3009 || isBaseEIP3009 || isAvaxEIP3009;
   const isStableEIP7702 = isStable && !!authorization && !!stableNonce;
 
+  // Avalanche's ONLY gasless rail is EIP-3009 (USDC) — EIP-7702 (type-4)
+  // delegation is not functional on Avalanche C-Chain, so an avax request that
+  // isn't the USDC EIP-3009 path (e.g. USDT, which settles via EIP-7702
+  // `authorization` on every other chain) would submit a type-4 tx Avalanche
+  // can't settle. Reject it up front with a clear error rather than letting it
+  // fail/revert on-chain (and, on a sponsored trial, burn relayer gas).
+  if (chain === "avax" && !isAvaxEIP3009) {
+    return NextResponse.json(
+      {
+        error: "AVAX_USDC_ONLY",
+        message:
+          "Avalanche supports gasless USDC only. USDT gasless isn't available on " +
+          "Avalanche yet — send USDC on Avalanche, or use BNB Chain for USDT.",
+      },
+      { status: 400 },
+    );
+  }
+
   if (isXLayer && !isXLayerEIP7702 && !isXLayerEIP3009) {
     return NextResponse.json(
       { error: "xlayer requires either (authorization + xlayerNonce) for EIP-7702 mode, or eip3009Nonce for EIP-3009 mode" },

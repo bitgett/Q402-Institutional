@@ -96,7 +96,7 @@ interface ChainMeta {
 const CHAIN_META: ChainMeta[] = [
   { key: "bnb",       label: "BNB Chain",  tokens: ["USDT", "USDC", "Q"], explorerTxBase: "https://bscscan.com/tx/",                    explorerLabel: "BscScan" },
   { key: "eth",       label: "Ethereum",   multichainOnly: true, tokens: ["USDT", "USDC"], explorerTxBase: "https://etherscan.io/tx/",                   explorerLabel: "Etherscan" },
-  { key: "avax",      label: "Avalanche",  multichainOnly: true, tokens: ["USDT", "USDC"], explorerTxBase: "https://snowtrace.io/tx/",                   explorerLabel: "Snowtrace" },
+  { key: "avax",      label: "Avalanche",  multichainOnly: true, tokens: ["USDC"], explorerTxBase: "https://snowtrace.io/tx/",                   explorerLabel: "Snowtrace" },
   { key: "xlayer",    label: "X Layer",    multichainOnly: true, tokens: ["USDT", "USDC"], explorerTxBase: "https://www.oklink.com/xlayer/tx/",          explorerLabel: "OKLink" },
   { key: "stable",    label: "Stable",     multichainOnly: true, tokens: ["USDT"], explorerTxBase: "https://stablescan.xyz/tx/",                 explorerLabel: "StableScan" },
   { key: "mantle",    label: "Mantle",     multichainOnly: true, tokens: ["USDT", "USDC"], explorerTxBase: "https://explorer.mantle.xyz/tx/",            explorerLabel: "Mantle Explorer" },
