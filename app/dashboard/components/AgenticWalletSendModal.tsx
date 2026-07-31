@@ -112,6 +112,37 @@ function chainMetaFor(key: ChainKey): ChainMeta {
   return CHAIN_META.find((c) => c.key === key) ?? CHAIN_META[0];
 }
 
+// Chain + token logos (public/ assets) for the picker marks. Chains without a
+// bundled logo fall back to no icon; the trial picker only surfaces BNB + Avax,
+// both of which have one.
+const CHAIN_LOGO: Partial<Record<ChainKey, string>> = {
+  bnb: "/bnb.png",
+  avax: "/avax.png",
+  eth: "/eth.png",
+  base: "/base.png",
+  arbitrum: "/arbitrum.png",
+};
+const TOKEN_LOGO: Record<string, string> = {
+  USDC: "/usdc.svg",
+  USDT: "/usdt.svg",
+  Q: "/logos/quack.svg",
+};
+
+/** Small round logo mark for a chain/token picker option. */
+function coinMark(src?: string): React.ReactNode {
+  if (!src) return undefined;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      width={17}
+      height={17}
+      style={{ borderRadius: "50%", display: "block", flexShrink: 0 }}
+    />
+  );
+}
+
 function isAddress(s: string) {
   return /^0x[0-9a-fA-F]{40}$/.test(s.trim());
 }
@@ -352,11 +383,15 @@ export function AgenticWalletSendModal({
             options={CHAIN_META.filter((c) => !allowedChains || allowedChains.includes(c.key)).map((c) => ({
               value: c.key,
               label: c.label,
-              meta: c.multichainOnly ? "multichain" : undefined,
+              icon: coinMark(CHAIN_LOGO[c.key]),
+              // In a trial-scoped picker (allowedChains set to BNB + Avax) both
+              // chains are free — don't tag them "multichain". Only the full
+              // (paid) picker labels the paid-only chains.
+              meta: c.multichainOnly && !allowedChains ? "multichain" : undefined,
             }))}
             ariaLabel="Chain"
           />
-          {chain !== "bnb" && (
+          {chain !== "bnb" && chain !== "avax" && (
             <div style={{ fontSize: 11, color: "rgba(255,255,255,.35)", marginTop: 6 }}>Non-BNB chains require an active multichain subscription.</div>
           )}
         </Field>
@@ -366,7 +401,7 @@ export function AgenticWalletSendModal({
             cols={allowedTokens.length >= 3 ? 3 : 2}
             value={token}
             onChange={setToken}
-            options={allowedTokens.map((t) => ({ value: t, label: t }))}
+            options={allowedTokens.map((t) => ({ value: t, label: t, icon: coinMark(TOKEN_LOGO[t]) }))}
           />
         </Field>
 

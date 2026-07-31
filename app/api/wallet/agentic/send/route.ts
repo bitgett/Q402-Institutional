@@ -789,7 +789,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // this exception can't be used to send to arbitrary recipients.
   const sub = await getSubscription(owner);
   const isWithdrawToOwner = body.to.toLowerCase() === owner.toLowerCase();
-  if (body.chain !== "bnb" && !hasMultichainScope(sub) && !isWithdrawToOwner) {
+  // BNB + Avalanche are the free-tier (trial) chains — neither requires
+  // multichain scope. The valid-key / owner-sig checks below still apply, and
+  // the trial-only chain restriction (BNB + Avax) is enforced at the apiKey gate
+  // further down. Every OTHER chain needs paid multichain scope (or a withdraw
+  // back to the owner's own EOA).
+  if (
+    body.chain !== "bnb" &&
+    body.chain !== "avax" &&
+    !hasMultichainScope(sub) &&
+    !isWithdrawToOwner
+  ) {
     await refundAndRelease();
     return NextResponse.json(
       { error: "SUBSCRIPTION_REQUIRED", message: "Multichain access requires a paid subscription." },
