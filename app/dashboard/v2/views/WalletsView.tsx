@@ -49,6 +49,7 @@ import { v2, subCard, fs, gasTankCoinGradient } from "../theme";
 import type { Scope, V2ViewId } from "../theme";
 import { ChainIcon, TokenIcon, StablePair, Q402Mark, SparkIcon, AgentBadgeIcon, GasTankIcon, GearIcon } from "../logos";
 import { useDashboardIdentity, type DashboardCustodial } from "../identity-context";
+import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { explorerTxUrl, explorerLabel, CHAIN_KEYS } from "@/app/lib/eip7702";
@@ -369,6 +370,10 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   const custodialApiKey = custodial?.apiKey ?? null;
   const custodialWalletId = custodial?.walletId ?? null;
   const custodialAddress = custodial?.walletAddress ?? null;
+  // Wallet connect trigger — powers the "Connect wallet" CTA that a custodial
+  // user taps to upgrade to self-custody and unlock the EOA-only surfaces
+  // (which stay visible but dimmed, never removed).
+  const { connect } = useWallet();
   // ── Wallet list (same contract as AgenticWalletTab) ──────────────────────
   const [wallets, setWallets] = useState<AgenticWalletPublic[] | undefined>(undefined);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -1750,7 +1755,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
             </>
           )}
 
-          {demoMode && (
+          {(demoMode || custodialActive) && (
             <div style={styles.dangerHint}>
               Connect your wallet to manage / export / archive this wallet.
             </div>
@@ -1759,15 +1764,15 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 
         {/* ── Col 3 · Right rail ──────────────────────────────────────── */}
         <aside className="v2-right" style={styles.right}>
-          {custodialActive ? (
+          {/* Custodial-only, pinned on top: the live Free Trial API key + a
+              Connect-wallet upgrade CTA. The rest of the rail below is shown
+              to everyone; for a custodial user it renders dimmed + click-through
+              disabled (never removed) via the wrapper that follows. */}
+          {custodialActive && (
             <>
-              {/* Custodial rail — the two things a custodial user needs here:
-                  their live API key (to paste into the Q402 MCP) and how to
-                  fund the wallet. Everything policy/automation/invoice is an
-                  EOA-signed write, so it's replaced rather than shown inert. */}
               <Surface style={styles.sideCard}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <Eyebrow>Live API key</Eyebrow>
+                  <Eyebrow>Free Trial API key</Eyebrow>
                   <button
                     type="button"
                     onClick={() => {
@@ -1786,20 +1791,35 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   {custodialApiKey || "—"}
                 </div>
                 <div style={{ marginTop: 8, fontSize: fs.micro, color: v2.muted2, lineHeight: 1.5 }}>
-                  Use this key with the Q402 MCP or your agent to pay from this wallet. Keep it secret.
+                  2,000 sponsored TX on BNB Chain + Avalanche. Tap <strong style={{ color: v2.text }}>Receive</strong> to
+                  fund with USDC, then paste this key into the Q402 MCP. Keep it secret.
                 </div>
               </Surface>
-              <Surface style={styles.sideCard}>
-                <Eyebrow>How to fund</Eyebrow>
-                <div style={{ color: v2.muted, fontSize: fs.label, lineHeight: 1.55, marginTop: 8 }}>
-                  Tap <strong style={{ color: v2.text }}>Receive</strong> to get this wallet&apos;s address, then
-                  send USDC on BNB Chain or Avalanche. Q402 sponsors gas, so your
-                  deposit is spendable the moment it lands.
-                </div>
-              </Surface>
+              <button
+                type="button"
+                onClick={() => { void connect(); }}
+                style={{
+                  width: "100%",
+                  textAlign: "left",
+                  background: "rgba(255,255,255,.03)",
+                  border: `1px solid ${v2.line}`,
+                  borderRadius: 14,
+                  padding: "13px 15px",
+                  cursor: "pointer",
+                  color: v2.text,
+                }}
+              >
+                <div style={{ font: `600 ${fs.base}px ${displayFont}` }}>Connect wallet to unlock ↗</div>
+                <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 4, lineHeight: 1.5 }}>
+                  Policy, automation, guardrails, bridging and staking need a self-custody wallet. Connect one to enable them.
+                </span>
+              </button>
             </>
-          ) : (
-          <>
+          )}
+          {/* Shared rail. For a custodial user the whole group is dimmed and
+              click-disabled (visible, never stripped); Connect wallet above
+              unlocks it. */}
+          <div style={custodialActive ? { opacity: 0.5, pointerEvents: "none", filter: "grayscale(0.35)" } : undefined}>
           {/* Payment requests — compact create card. The invoice list lives in
               Activity → Requests; this card is just the "bill someone" action. */}
           <Surface style={styles.sideCard}>
@@ -1909,8 +1929,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 it in a subCard(13) box that owns the border / bg / padding.
                 The Automation card respects the user's scope view for
                 new-schedule gating (recurring is a paid Multichain feature). */}
-            {demoMode || !activeWallet ? (
-              // Demo: render sample automation rules (no auth/data fetch).
+            {demoMode || !activeWallet || custodialActive ? (
+              // Demo / custodial: sample automation rules (no auth/data fetch —
+              // the real Recurring section would sign with an EOA we don't have).
               <div style={{ display: "grid", gap: 8, marginTop: 13 }}>
                 {DEMO.automation.map((a) => (
                   <div key={a.id} style={{ ...subCard(11), padding: "10px 12px" }}>
@@ -1979,8 +2000,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           </Surface>
           </>
           )}
-          </>
-          )}
+          </div>
         </aside>
       </div>
 

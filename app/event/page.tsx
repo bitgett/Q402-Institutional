@@ -106,21 +106,33 @@ export default function EventPage() {
         </div>
 
         <div className="relative max-w-5xl mx-auto px-6 py-10">
-          {/* BNB Chain hero accent — small floating stamp, top-right, well clear of headline */}
+          {/* BNB + Avalanche hero accent — paired floating stamps, top-right,
+              well clear of headline. BNB is the main coin; AVAX sits at its
+              lower-left with its own red glow so both trial chains read. */}
           <motion.div
             initial={{ opacity: 0, scale: 0.7, rotate: -12 }}
             animate={{ opacity: 1, scale: 1, rotate: -6 }}
             transition={{ duration: 1.0, delay: 0.15, ease: "easeOut" }}
             className="hidden md:block pointer-events-none absolute top-10 right-4 lg:right-8 z-0"
-            style={{ filter: "drop-shadow(0 0 40px rgba(240,185,11,0.45))" }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/bnb-hero.png"
-              alt=""
-              aria-hidden="true"
-              className="w-[120px] h-[120px] lg:w-[140px] lg:h-[140px] opacity-95 select-none"
-            />
+            <div className="relative w-[120px] h-[120px] lg:w-[140px] lg:h-[140px]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/bnb-hero.png"
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full opacity-95 select-none"
+                style={{ filter: "drop-shadow(0 0 40px rgba(240,185,11,0.45))" }}
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/avax.png"
+                alt=""
+                aria-hidden="true"
+                className="absolute -bottom-3 -left-6 w-[58px] h-[58px] lg:w-[66px] lg:h-[66px] rounded-full select-none"
+                style={{ filter: "drop-shadow(0 0 26px rgba(232,65,66,0.55))" }}
+              />
+            </div>
           </motion.div>
 
           {/* Sprint ribbon */}
@@ -135,8 +147,12 @@ export default function EventPage() {
               boxShadow: "0 0 24px rgba(240,185,11,0.10)",
             }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/bnb-hero.png" alt="BNB Chain" className="w-5 h-5 rounded-full" />
+            <span className="inline-flex items-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/bnb-hero.png" alt="BNB Chain" className="w-5 h-5 rounded-full" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/avax.png" alt="Avalanche" className="w-5 h-5 rounded-full -ml-1.5 ring-1 ring-black/50" />
+            </span>
             <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-yellow/95">
               Free Trial · BNB + Avalanche
             </span>
