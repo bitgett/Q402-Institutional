@@ -47,7 +47,7 @@ import {
   type EIP3009PayParams,
   type XLayerEIP7702PayParams,
 } from "@/app/lib/relayer";
-import { BNB_FOCUS_MODE, BNB_FOCUS_REJECTION_MESSAGE } from "@/app/lib/feature-flags";
+import { BNB_FOCUS_MODE, BNB_FOCUS_REJECTION_MESSAGE, freeTierFullAccess } from "@/app/lib/feature-flags";
 import type { Hex, Address } from "viem";
 import { witnessSignerMatches, type WitnessValue } from "@/app/lib/witness-verify";
 
@@ -515,7 +515,10 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
     // generated with plan="trial" (legacy trial subs that wrote into
     // apiKey/sandboxApiKey AND post-Phase-1 trial subs in trialApiKey /
     // trialSandboxApiKey both go through this gate).
-    if (!isSandbox && isTrialScopedKey) {
+    // FREE_TIER_FULL_ACCESS: when free-tier is open, trial-scoped keys are not
+    // expiry-gated (the trial event ended; the key is just the account's key).
+    // The internal team BNB /pay key is unaffected — it refreshes daily.
+    if (!isSandbox && isTrialScopedKey && !freeTierFullAccess()) {
       if (!subscription.trialExpiresAt || new Date() >= new Date(subscription.trialExpiresAt)) {
         return NextResponse.json({ error: "Trial expired. Upgrade at /payment to continue." }, { status: 403 });
       }
@@ -529,7 +532,12 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   // paid plan. Sandbox keys bypass (they don't move funds). Scoped on the
   // KEY's plan, not the subscription's — a paid user using an old trial
   // key still sees BNB-only on that key.
-  if (!isSandbox && isTrialScopedKey && chain !== "bnb") {
+  // FREE_TIER_FULL_ACCESS: when free-tier is open, trial-scoped user keys can
+  // relay on any chain (non-BNB gas is drawn from the wallet's own Gas Tank,
+  // same as a paid key — Q402 still only sponsors gas on BNB). The internal
+  // team BNB /pay key only ever sends on BNB, so this gate never fired for it
+  // and its behavior is unchanged.
+  if (!isSandbox && isTrialScopedKey && chain !== "bnb" && !freeTierFullAccess()) {
     return NextResponse.json(
       {
         error: `Trial API Key supports BNB Chain only — got "${chain}". Use a Multichain API Key for ${chain} and other paid chains. Upgrade at /payment.`,

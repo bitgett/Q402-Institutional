@@ -29,7 +29,7 @@
  * txHash) and persists regardless of current balance. isCashPaidSubscription()
  * isolates the cash axis for paid-expiry math.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -127,6 +127,43 @@ function makeSub(overrides: Partial<Subscription> = {}): Subscription {
     ...overrides,
   };
 }
+
+// ── FREE_TIER_FULL_ACCESS override — the "everything free" flag ───────────────
+describe("hasMultichainScope — FREE_TIER_FULL_ACCESS override", () => {
+  const orig = process.env.FREE_TIER_FULL_ACCESS;
+  afterEach(() => {
+    if (orig === undefined) delete process.env.FREE_TIER_FULL_ACCESS;
+    else process.env.FREE_TIER_FULL_ACCESS = orig;
+  });
+
+  const trialOnly = (): Subscription =>
+    makeSub({
+      plan: "trial",
+      amountUSD: 0,
+      paidAt: "",
+      paidQuotaBonus: undefined,
+      quotaBonus: 0,
+      trialExpiresAt: "2020-01-01T00:00:00.000Z",
+    });
+
+  it("flag OFF (default): a trial-only account has NO multichain scope — unchanged", () => {
+    delete process.env.FREE_TIER_FULL_ACCESS;
+    expect(hasMultichainScope(trialOnly())).toBe(false);
+  });
+
+  it("flag ON: any provisioned account (even trial-only) gets full multichain scope", () => {
+    process.env.FREE_TIER_FULL_ACCESS = "1";
+    expect(hasMultichainScope(trialOnly())).toBe(true);
+    process.env.FREE_TIER_FULL_ACCESS = "true";
+    expect(hasMultichainScope(trialOnly())).toBe(true);
+  });
+
+  it("flag ON: still requires an account — a null sub stays false", () => {
+    process.env.FREE_TIER_FULL_ACCESS = "1";
+    expect(hasMultichainScope(null)).toBe(false);
+    expect(hasMultichainScope(undefined)).toBe(false);
+  });
+});
 
 // ── hasMultichainScope — access axis ─────────────────────────────────────────
 
