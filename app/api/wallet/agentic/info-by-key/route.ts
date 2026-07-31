@@ -15,7 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { kv } from "@vercel/kv";
 
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
-import { getApiKeyRecord } from "@/app/lib/db";
+import { getApiKeyRecord, getRelayedTxs, type RelayedTx } from "@/app/lib/db";
 import {
   getActiveAgenticWallet,
   listAgenticWallets,
@@ -191,5 +191,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ? await readReputationSummary(wallet.erc8004AgentId, RELAYER_ADDRESS as `0x${string}`)
       : null;
 
-  return NextResponse.json({ wallet: publicWallet, balance, reputation });
+  // Recent relayed settlements for this owner (custodial dashboards read history
+  // here — they have no EOA signature for the signed /api/transactions route).
+  // Recorded under the apiKey owner address (recordRelayedTx(keyRecord.address)).
+  let txs: RelayedTx[] = [];
+  try {
+    txs = await getRelayedTxs(owner, undefined, 100);
+  } catch { /* history is best-effort — never block the balance read */ }
+
+  return NextResponse.json({ wallet: publicWallet, balance, reputation, txs });
 }

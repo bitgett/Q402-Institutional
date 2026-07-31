@@ -469,6 +469,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
             },
           }));
         }
+        // Recent settlements come back on the same read (the signed
+        // /api/transactions route needs an EOA we don't have here).
+        if (Array.isArray(data.txs)) setTxs(data.txs as RelayedTx[]);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
         setWallets([]);

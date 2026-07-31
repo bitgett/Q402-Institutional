@@ -516,6 +516,22 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
 
   // ── Transactions (mirrors page.tsx:1089-1098) ───────────────────────────
   const loadTxs = useCallback(async () => {
+    // Custodial: no EOA signature — read the owner's relayed history off the
+    // apiKey via info-by-key (same list the signed route returns).
+    if (custodialActive) {
+      if (!custodial?.apiKey || !custodial?.walletId) return;
+      try {
+        const res = await fetch("/api/wallet/agentic/info-by-key", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ apiKey: custodial.apiKey, walletId: custodial.walletId }),
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data.txs)) setTxs(data.txs as RelayedTx[]);
+      } catch { /* non-fatal — table shows the empty state */ }
+      return;
+    }
     if (!ownerAddress) return;
     const auth = await getAuthCreds(ownerAddress, signMessage);
     if (!auth) return;
@@ -532,7 +548,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
     if (!res.ok) throw new Error(`Activity failed to load (HTTP ${res.status}).`);
     const data = await res.json();
     if (Array.isArray(data.txs)) setTxs(data.txs as RelayedTx[]);
-  }, [ownerAddress, signMessage]);
+  }, [ownerAddress, signMessage, custodialActive, custodial?.apiKey, custodial?.walletId]);
 
   // ── Bridge history (both rails; owner-signature param `signature`) ───────
   // One owner signature covers both GET endpoints: CCIP (USDC / Chainlink) and
@@ -619,7 +635,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
   }, [ownerAddress, signMessage]);
 
   useEffect(() => {
-    if (!ownerAddress) {
+    if (!ownerAddress && !custodialActive) {
       setTxs([]);
       setBridges([]);
       setWallets([]);
@@ -634,7 +650,13 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
     setErr(null);
     (async () => {
       try {
-        await Promise.all([loadProvision(), loadTxs(), loadBridges(), loadWallets()]);
+        // Custodial: only the relayed history is readable off the apiKey; the
+        // provision / bridges / wallets loaders are EOA-signed, so skip them.
+        if (custodialActive) {
+          await loadTxs();
+        } else {
+          await Promise.all([loadProvision(), loadTxs(), loadBridges(), loadWallets()]);
+        }
       } catch (e) {
         if (!cancelled) setErr(e instanceof Error ? e.message : "Failed to load activity.");
       } finally {
@@ -644,7 +666,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
     return () => {
       cancelled = true;
     };
-  }, [ownerAddress, loadProvision, loadTxs, loadBridges, loadWallets]);
+  }, [ownerAddress, custodialActive, loadProvision, loadTxs, loadBridges, loadWallets]);
 
   // ── URL persistence (?source=…&scope=…) ──────────────────────────────────
   // Write the active rail filter to `?source=` (omitted when "all" for clean
@@ -721,8 +743,11 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
   // page.tsx scopedTxsAllSources. If the scope key set is empty (no
   // provisioned keys for this scope yet) nothing matches — same as v1.
   const scopedTxs = useMemo(
-    () => srcTxs.filter((tx) => scopeKeys.has(tx.apiKey)),
-    [srcTxs, scopeKeys],
+    // Custodial has no provisioned key set to scope against (the EOA-signed
+    // provision loader is skipped), and only ever holds its own trial history —
+    // so show every settlement instead of filtering them all out.
+    () => (custodialActive ? srcTxs : srcTxs.filter((tx) => scopeKeys.has(tx.apiKey))),
+    [srcTxs, scopeKeys, custodialActive],
   );
 
   // Chains present across the scoped settlements + bridges (for chips).
