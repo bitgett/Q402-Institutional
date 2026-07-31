@@ -13,7 +13,7 @@
  *   Col 2  .view-main: title "Developer access", desc, then
  *          .developer-grid - but the KEY trial/multichain IA FIX is that BOTH
  *          API keys render SIDE BY SIDE (Multichain · 12 chains · paid Gas
- *          Tank scope  AND  Trial · 2,000 sponsored TX · 30-day · BNB-only)
+ *          Tank scope  AND  Trial · 2,000 sponsored TX · 30-day · BNB + Avax)
  *          so the user never has to switch "mode" to find a key. The card
  *          matching the active `scope` prop is highlighted (yellow ring).
  *          The 3rd grid cell is the Webhook status card. Below: MCP setup
@@ -39,7 +39,7 @@
  *
  * ── SCOPE semantics ─────────────────────────────────────────────────────
  *   `scope` highlights the active key card and selects the playground's
- *   chain set (trial → trial key + BNB-only; multichain → live key + 11
+ *   chain set (trial → trial key + BNB + Avax; multichain → live key + 11
  *   chains). BOTH key cards always render - scope only changes emphasis.
  */
 

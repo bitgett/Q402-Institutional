@@ -522,8 +522,8 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
     }
   }
 
-  // ── 4b. Trial-scope keys → BNB-only enforcement ──────────────────────────
-  // Trial-scoped keys can only relay on BNB Chain regardless of the global
+  // ── 4b. Trial-scope keys → BNB + Avalanche enforcement ───────────────────
+  // Trial-scoped keys can only relay on BNB Chain + Avalanche regardless of the global
   // BNB_FOCUS_MODE flag. Free credits + Q402-covered gas only make economic
   // sense on the cheapest chain; anything else, the user should be on a
   // paid plan. Sandbox keys bypass (they don't move funds). Scoped on the

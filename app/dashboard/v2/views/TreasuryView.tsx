@@ -109,8 +109,8 @@ const CHAIN_META: ChainMeta[] = [
   { key: "robinhood", name: "Robinhood Chain", token: "ETH", color: "#00C805", depositable: true },
 ];
 
-// Chains a trial-scoped account can transact on (BNB-only, mirroring the
-// rest of the dashboard's trial gating). Multichain unlocks all 12.
+// Chains a trial-scoped account can transact on (BNB + Avalanche, mirroring
+// the rest of the dashboard's trial gating). Multichain unlocks all 12.
 const TRIAL_CHAINS = new Set(["bnb", "avax"]);
 
 const LINK_CHAINS = ["eth", "avax", "arbitrum"] as const;
