@@ -106,31 +106,31 @@ export default function EventPage() {
         </div>
 
         <div className="relative max-w-5xl mx-auto px-6 py-10">
-          {/* BNB + Avalanche hero accent — paired floating stamps, top-right,
-              well clear of headline. BNB is the main coin; AVAX sits at its
-              lower-left with its own red glow so both trial chains read. */}
+          {/* BNB + Avalanche hero accent — two EQUAL-SIZE coins, top-right, well
+              clear of headline. Same diameter, overlapped as a coin pair; AVAX
+              sits on top with a dark ring so the overlap edge reads cleanly. */}
           <motion.div
             initial={{ opacity: 0, scale: 0.7, rotate: -12 }}
             animate={{ opacity: 1, scale: 1, rotate: -6 }}
             transition={{ duration: 1.0, delay: 0.15, ease: "easeOut" }}
             className="hidden md:block pointer-events-none absolute top-10 right-4 lg:right-8 z-0"
           >
-            <div className="relative w-[120px] h-[120px] lg:w-[140px] lg:h-[140px]">
+            <div className="flex items-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/bnb-hero.png"
+                src="/bnb.png"
                 alt=""
                 aria-hidden="true"
-                className="absolute inset-0 w-full h-full opacity-95 select-none"
-                style={{ filter: "drop-shadow(0 0 40px rgba(240,185,11,0.45))" }}
+                className="w-[84px] h-[84px] lg:w-[96px] lg:h-[96px] rounded-full select-none"
+                style={{ filter: "drop-shadow(0 0 34px rgba(240,185,11,0.45))" }}
               />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/avax.png"
                 alt=""
                 aria-hidden="true"
-                className="absolute -bottom-2 -left-3 w-[64px] h-[64px] lg:w-[74px] lg:h-[74px] rounded-full ring-2 ring-[#0a0e17] select-none"
-                style={{ filter: "drop-shadow(0 0 24px rgba(232,65,66,0.5))" }}
+                className="w-[84px] h-[84px] lg:w-[96px] lg:h-[96px] rounded-full ring-2 ring-[#0a0e17] select-none -ml-6 lg:-ml-7"
+                style={{ filter: "drop-shadow(0 0 30px rgba(232,65,66,0.5))" }}
               />
             </div>
           </motion.div>
