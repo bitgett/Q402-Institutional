@@ -1319,16 +1319,16 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                     <button
                       type="button"
                       className="v2-tile"
-                      disabled={demoMode || archived || custodialActive}
-                      onClick={() => setWithdrawOpen(true)}
+                      disabled={demoMode || archived}
+                      onClick={() => (custodialActive ? setSendOpen(true) : setWithdrawOpen(true))}
                       title={
                         demoMode
                           ? "Connect your wallet"
                           : custodialActive
-                            ? "Sweep needs an external wallet to send to"
+                            ? "Send funds out to any address (BNB + Avalanche)"
                             : "Sweep a chain/token bucket back to your wallet"
                       }
-                      style={{ ...styles.actionTile, ...(demoMode || archived || custodialActive ? styles.tileDisabled : null) }}
+                      style={{ ...styles.actionTile, ...(demoMode || archived ? styles.tileDisabled : null) }}
                     >
                       <span style={{ ...styles.tileIcon, background: "rgba(88,199,244,.1)" }}><WithdrawGlyph size={16} color={v2.cyan} /></span>
                       <span style={styles.tileLabel}>Withdraw</span>

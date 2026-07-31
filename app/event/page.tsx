@@ -129,8 +129,8 @@ export default function EventPage() {
                 src="/avax.png"
                 alt=""
                 aria-hidden="true"
-                className="absolute -bottom-3 -left-6 w-[58px] h-[58px] lg:w-[66px] lg:h-[66px] rounded-full select-none"
-                style={{ filter: "drop-shadow(0 0 26px rgba(232,65,66,0.55))" }}
+                className="absolute -bottom-2 -left-3 w-[64px] h-[64px] lg:w-[74px] lg:h-[74px] rounded-full ring-2 ring-[#0a0e17] select-none"
+                style={{ filter: "drop-shadow(0 0 24px rgba(232,65,66,0.5))" }}
               />
             </div>
           </motion.div>
@@ -178,7 +178,7 @@ export default function EventPage() {
             transition={{ duration: 0.6, delay: 0.15 }}
             className="relative z-10 text-lg text-white/55 font-light tracking-wide max-w-2xl mb-10"
           >
-            {TRIAL_CREDITS.toLocaleString()} gasless transactions on BNB Chain + Avalanche (USDC + USDT) for
+            {TRIAL_CREDITS.toLocaleString()} gasless transactions on BNB Chain + Avalanche (USDC on both, USDT on BNB) for
             the next {TRIAL_DURATION_DAYS} days. <span className="text-yellow font-semibold">Q402 covers the gas</span>,
             no card, no gas tank. Sign up with Google, email, or wallet to get your live
             and sandbox API&nbsp;keys in 30&nbsp;seconds.
@@ -258,7 +258,7 @@ export default function EventPage() {
                   {[
                     {
                       title: `${TRIAL_CREDITS.toLocaleString()} gasless transactions`,
-                      desc: `Stablecoin transfers (USDC / USDT) on BNB Chain + Avalanche. The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
+                      desc: `Stablecoin transfers — USDC on BNB Chain + Avalanche, USDT on BNB Chain. The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
                     },
                     {
                       title: `${TRIAL_DURATION_DAYS}-day window`,
