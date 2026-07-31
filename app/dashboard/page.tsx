@@ -732,7 +732,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between mb-2">
               <div className="text-[10px] uppercase tracking-widest text-white/45 font-semibold">Trial API Key</div>
               <span className="text-[10px] font-bold uppercase tracking-widest text-yellow bg-yellow/15 border border-yellow/40 rounded-sm px-1.5 py-0.5">
-                BNB only
+                BNB + Avax
               </span>
             </div>
             <div className="flex items-center gap-3">

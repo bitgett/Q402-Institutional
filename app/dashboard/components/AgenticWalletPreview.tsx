@@ -94,7 +94,7 @@ function PreviewCard({ onCreate, creating }: { onCreate: () => void; creating: b
         </button>
         <div className="text-[11.5px] text-white/70 leading-relaxed">
           One signature from your MetaMask. Free to create.
-          BNB Chain is included on the trial; other chains need a multichain key.
+          BNB Chain + Avalanche are included on the trial; other chains need a multichain key.
         </div>
       </div>
 
