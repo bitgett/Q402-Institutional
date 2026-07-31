@@ -578,7 +578,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           const res = await fetch("/api/wallet/agentic/info-by-key", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ apiKey: custodialApiKey, walletId: wallet.walletId }),
+            // opts.force is the "refresh" button — bypass the 5-min balance
+            // cache so a just-landed deposit shows immediately.
+            body: JSON.stringify({ apiKey: custodialApiKey, walletId: wallet.walletId, refresh: !!opts?.force }),
           });
           if (!res.ok) return;
           const data = (await res.json().catch(() => ({}))) as { balance?: BalancePayload };

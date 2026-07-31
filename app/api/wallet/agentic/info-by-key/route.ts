@@ -42,6 +42,10 @@ interface InfoBody {
   walletId?: string;
   /** When true, returns all active wallets for the owner. */
   list?: boolean;
+  /** When true, bypass the balance cache and force a fresh on-chain read — the
+   *  dashboard's "refresh" control passes this so a just-landed deposit shows
+   *  immediately instead of waiting out the 5-min cache TTL. */
+  refresh?: boolean;
 }
 
 interface PublicWallet {
@@ -157,14 +161,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const walletId = wallet.address.toLowerCase();
   const publicWallet = project(wallet);
 
-  // Balance — try cache, then live read.
+  // Balance — try cache (unless a refresh was requested), then live read.
   let balance: AgenticBalances | null = null;
-  try {
-    const cached = await kv.get<AgenticBalances>(BALANCE_CACHE_KEY(owner, walletId));
-    if (cached && cached.asOf && Date.now() - cached.asOf < BALANCE_CACHE_TTL_SEC * 1000) {
-      balance = cached;
-    }
-  } catch { /* cache miss falls through */ }
+  if (body.refresh !== true) {
+    try {
+      const cached = await kv.get<AgenticBalances>(BALANCE_CACHE_KEY(owner, walletId));
+      if (cached && cached.asOf && Date.now() - cached.asOf < BALANCE_CACHE_TTL_SEC * 1000) {
+        balance = cached;
+      }
+    } catch { /* cache miss falls through */ }
+  }
 
   if (!balance) {
     try {
