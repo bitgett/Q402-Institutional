@@ -61,7 +61,7 @@ const USE_CASES = [
   {
     key: 'ai', label: 'AI Agents', tag: 'NEW',
     hook: 'Tell your agent. It pays.',
-    body: 'Let Claude, Codex, Cursor, Cline, or your own agent call Q402 through MCP. Gasless payments across 12 chains with bounded spend. Forty-six tools (q402_doctor for one-prompt setup, q402_agentic_info for Agent-Wallet introspection, treasury Memory for spend intelligence, recurring schedule with per-rule fire history, RedStone NAV/price triggers, stablecoin yield, Q staking, CCIP bridge, payment requests, gasless escrow), signed Trust Receipts on every settlement, sandbox-safe defaults.',
+    body: 'Let Claude, Codex, Cursor, Cline, or your own agent call Q402 through MCP. Start with 2,000 sponsored BNB transactions on a free Trial key, then upgrade to a Multichain Gas Tank when you outgrow it. Forty-six tools (q402_doctor for one-prompt setup, q402_agentic_info for Agent-Wallet introspection, treasury Memory for spend intelligence, recurring schedule with per-rule fire history, RedStone NAV/price triggers, stablecoin yield, Q staking, CCIP bridge, payment requests, gasless escrow), signed Trust Receipts on every settlement, sandbox-safe defaults.',
     chips: ['46 MCP tools', 'Batch × 20', 'Trust Receipts'],
     chat: [
       { who: 'you', t: 'Send 5 USDC to 0xd8dA…6045 on BNB.' },
@@ -103,6 +103,12 @@ const CAPABILITIES = [
 ];
 
 const PRICING = [
+  {
+    name: 'Free Trial', price: '$0', period: 'per 30 days · no card',
+    desc: 'Start in one signature. Email or wallet, no payment up-front.',
+    feats: ['2,000 sponsored transactions', 'BNB Chain · USDC + USDT', 'Live + sandbox API keys', 'Q402 covers the gas'],
+    cta: 'Start free trial', href: '/event', accent: true,
+  },
   {
     name: 'Starter', price: '$29', period: 'per 30-day access',
     desc: 'For indie developers and early-stage projects.',
@@ -1081,8 +1087,8 @@ export default function LandingBody() {
               {PRICING.map((t) => (
                 <div className={`c1-tier ${t.popular ? 'c1-tier-pop' : ''}`} key={t.name}>
                   {t.popular ? <span className="c1-tier-flag">Most popular</span> : null}
-                  <div className="c1-tier-name">{t.name}</div>
-                  <div className="c1-tier-price">{t.price}</div>
+                  <div className={`c1-tier-name ${t.accent ? 'c1-acc' : ''}`}>{t.name}</div>
+                  <div className={`c1-tier-price ${t.accent ? 'c1-vacc' : ''}`}>{t.price}</div>
                   <div className="c1-tier-per">{t.period}</div>
                   <p className="c1-tier-desc">{t.desc}</p>
                   <ul className="c1-tier-feats">
@@ -1090,8 +1096,8 @@ export default function LandingBody() {
                       <li key={f}><span className="c1-fmk">✓</span>{f}</li>
                     ))}
                   </ul>
-                  <a className={`c1-tier-cta ${t.popular ? 'c1-tier-cta-acc' : 'c1-tier-cta-out'}`} href={t.href}>
-                    {t.cta}{t.popular ? ' →' : ''}
+                  <a className={`c1-tier-cta ${t.accent || t.popular ? 'c1-tier-cta-acc' : 'c1-tier-cta-out'}`} href={t.href}>
+                    {t.cta}{t.accent ? ' →' : ''}
                   </a>
                 </div>
               ))}
@@ -1114,7 +1120,7 @@ export default function LandingBody() {
                 <h2 className="c1-close-h">Ship gasless payments today.</h2>
               </div>
               <div className="c1-cta">
-                <a className="c1-btn c1-btn-acc c1-cta-lg" href="/dashboard">Get started <span className="c1-arrow">→</span></a>
+                <a className="c1-btn c1-btn-acc c1-cta-lg" href="/event">Start free trial <span className="c1-arrow">→</span></a>
                 <a className="c1-btn c1-btn-out c1-cta-lg" href="/docs">Read the docs ↗</a>
               </div>
             </div>

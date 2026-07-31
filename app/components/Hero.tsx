@@ -191,11 +191,11 @@ export default function Hero() {
                     so it reads as the "fun" option between the formal primary
                     (Talk to us) and the calmer outline (See plans). */}
                 <a
-                  href="/dashboard"
+                  href="/event"
                   className="group relative bg-yellow/[0.06] text-yellow text-sm font-semibold px-7 py-3.5 rounded-full border border-yellow/40 hover:bg-yellow/10 transition-colors animate-mypage"
                 >
                   <span className="inline-block mr-1.5 -translate-y-px">✦</span>
-                  Get started
+                  Start free trial
                 </a>
 
                 {/* Calm secondary — same pill geometry, outlined. */}

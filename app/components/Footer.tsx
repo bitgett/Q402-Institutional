@@ -32,6 +32,7 @@ const NAV: { heading: string; links: { label: string; href?: string; external?: 
     links: [
       { label: "Dashboard",        href: "/dashboard" },
       { label: "Pricing",          href: "/payment"   },
+      { label: "Free Trial",       href: "/event"     },
       { label: "MCP for AI Agents", href: "/claude"   },
       { label: "For AI Agents",    href: "/agents"    },
     ],
