@@ -153,8 +153,8 @@ export default function DashboardPage() {
 
   // Phase 1 custodial onboarding: an Agent Wallet auto-provisioned for an
   // email user with NO external wallet, so they can send/receive immediately
-  // (no MetaMask). Populated by the ensure effect below; drives the isolated
-  // CustodialConsole inside DashboardV2. Entirely gated by the onboarding flag.
+  // (no MetaMask). Populated by the ensure effect below; drives the apiKey
+  // data layer of the full WalletsView in DashboardV2. Gated by the flag.
   const [custodialWallet, setCustodialWallet] = useState<{ walletId: string; address: string } | null>(null);
   const [custodialState, setCustodialState] = useState<"idle" | "loading" | "ready" | "off" | "error">("idle");
   const custodialEnsuredRef = useRef(false);
@@ -602,7 +602,7 @@ export default function DashboardPage() {
 
   // Custodial-ready: an email user whose custodial Agent Wallet has been
   // provisioned (Phase 1). When true they route PAST the legacy email-only view
-  // into DashboardV2's CustodialConsole. False when the flag is off, still
+  // into DashboardV2's full WalletsView. False when the flag is off, still
   // provisioning, or errored — the email-only view is then the fallback, so
   // there is no regression.
   //
@@ -869,9 +869,9 @@ export default function DashboardPage() {
   }
   if (!isConnected || !address) {
     // Custodial users (email, no external wallet) fall through to render the
-    // DashboardV2 CustodialConsole below instead of returning null. Every
+    // DashboardV2 full WalletsView below instead of returning null. Every
     // derivation past here tolerates a null address (the action handles all
-    // guard `if (!address) return`, and the console self-fetches its data).
+    // guard `if (!address) return`, and the view self-fetches via the apiKey).
     if (!custodialReady) return null;
   }
 
@@ -1015,8 +1015,9 @@ export default function DashboardPage() {
   // the legacy modals/flows mounted at the bottom of this render.
   const identityValue: DashboardIdentityValue = {
     emailSession,
-    // Custodial console context — non-null only for a provisioned email user
-    // with no external wallet. Drives DashboardV2's CustodialConsole branch.
+    // Custodial context — non-null only for a provisioned email user with no
+    // external wallet. Drives the apiKey (info-by-key + Mode C) data layer of
+    // the full WalletsView console in DashboardV2.
     custodial:
       custodialReady && custodialWallet
         ? {

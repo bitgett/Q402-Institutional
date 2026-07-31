@@ -33,7 +33,6 @@ import { TreasuryView } from "./views/TreasuryView";
 import { DeveloperView } from "./views/DeveloperView";
 import { EscrowView } from "./views/EscrowView";
 import DashboardBanners from "./DashboardBanners";
-import CustodialConsole from "./CustodialConsole";
 import { useDashboardIdentity } from "./identity-context";
 
 export default function DashboardV2({
@@ -128,14 +127,24 @@ export default function DashboardV2({
   // apiKey (reads via /info-by-key, sends via Mode C). Published by page.tsx
   // through the identity context; null for wallet-connected + EOA users, so
   // every EOA code path below is completely unchanged for them. Custodial
-  // users get a dedicated single-purpose console (CustodialConsole) instead of
-  // the wagmi-coupled view router, so the proven EOA views are never touched.
+  // users get the FULL WalletsView (apiKey-driven) — no MetaMask, no binding,
+  // no separate console. The whole loop (balance, deposit via Receive, Send,
+  // and the live API key for the MCP) lives on that one page.
   const custodial = identity.custodial;
   const custodialActive = !!custodial?.active;
 
+  // Custodial is trial-scoped (BNB + Avalanche) and, without an EOA signer,
+  // maps to a single view: the WalletsView console (which carries its own
+  // "Live API key" rail card). The other views are EOA-signed surfaces, so the
+  // nav is clamped to Wallets and a stale ?view= can't escape it.
+  const custodialViews: V2ViewId[] = ["wallets"];
+  const effectiveScope: Scope = custodialActive ? "trial" : scope;
+  const effectiveView: V2ViewId =
+    custodialActive && !custodialViews.includes(view) ? "wallets" : view;
+
   // Shared props every view consumes. signMessage from WalletContext is
   // already non-null typed; views forward it to the agentic data layer.
-  const viewProps = { ownerAddress: address, signMessage, scope };
+  const viewProps = { ownerAddress: address, signMessage, scope: effectiveScope };
 
   return (
     <div
@@ -230,7 +239,11 @@ export default function DashboardV2({
             </span>
           </Link>
 
-          {!custodialActive && <TopNav active={view} onChange={selectView} />}
+          <TopNav
+            active={effectiveView}
+            onChange={selectView}
+            items={custodialActive ? custodialViews : undefined}
+          />
 
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {!custodialActive && <ScopeChip scope={scope} onChange={selectScope} />}
@@ -260,21 +273,18 @@ export default function DashboardV2({
         <DashboardBanners />
 
         {/* View router. key re-mounts on switch so the enter animation replays.
-            Custodial users (email, no external wallet) get a dedicated
-            single-purpose console driven entirely by the apiKey — the five
-            wagmi-coupled EOA views are bypassed and untouched. */}
-        <div key={custodialActive ? "custodial" : view} className="v2-view-enter">
-          {custodialActive && custodial ? (
-            <CustodialConsole custodial={custodial} />
-          ) : (
-            <>
-              {view === "wallets" && <WalletsView {...viewProps} onNavigate={selectView} />}
-              {view === "activity" && <ActivityView {...viewProps} />}
-              {view === "treasury" && <TreasuryView {...viewProps} />}
-              {view === "developer" && <DeveloperView {...viewProps} />}
-              {view === "escrow" && <EscrowView {...viewProps} />}
-            </>
+            Custodial users (email, no external wallet) get the FULL WalletsView
+            driven by the apiKey — nav is clamped to "wallets" above, so the four
+            EOA-only views are never reachable for them and stay byte-for-byte
+            unchanged for everyone else. */}
+        <div key={effectiveView} className="v2-view-enter">
+          {effectiveView === "wallets" && (
+            <WalletsView {...viewProps} custodial={custodial} onNavigate={selectView} />
           )}
+          {!custodialActive && effectiveView === "developer" && <DeveloperView {...viewProps} />}
+          {!custodialActive && effectiveView === "activity" && <ActivityView {...viewProps} />}
+          {!custodialActive && effectiveView === "treasury" && <TreasuryView {...viewProps} />}
+          {!custodialActive && effectiveView === "escrow" && <EscrowView {...viewProps} />}
         </div>
       </div>
     </div>

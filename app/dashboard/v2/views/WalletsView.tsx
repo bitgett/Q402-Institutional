@@ -48,7 +48,7 @@ import {
 import { v2, subCard, fs, gasTankCoinGradient } from "../theme";
 import type { Scope, V2ViewId } from "../theme";
 import { ChainIcon, TokenIcon, StablePair, Q402Mark, SparkIcon, AgentBadgeIcon, GasTankIcon, GearIcon } from "../logos";
-import { useDashboardIdentity } from "../identity-context";
+import { useDashboardIdentity, type DashboardCustodial } from "../identity-context";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { explorerTxUrl, explorerLabel, CHAIN_KEYS } from "@/app/lib/eip7702";
@@ -82,6 +82,11 @@ export interface WalletsViewProps {
    *  another v2 view (the shell is state-driven, so a URL push alone wouldn't
    *  switch). Optional so the view still renders standalone. */
   onNavigate?: (view: V2ViewId) => void;
+  /** Custodial context — non-null + active for an email user with no external
+   *  wallet. When active the data layer authenticates with the apiKey
+   *  (info-by-key reads, Mode C send) instead of an EOA signature; null for
+   *  every EOA user, so their code paths are byte-for-byte unchanged. */
+  custodial?: DashboardCustodial | null;
 }
 
 // ── Local mirrors of the shipped payloads (kept thin; no server imports) ────
@@ -354,8 +359,16 @@ const DEMO = {
   guardrails: { perTxMaxUsd: 200, dailyLimitUsd: 500 },
 } as const;
 
-export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: WalletsViewProps) {
+export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, custodial }: WalletsViewProps) {
   const isMobile = useIsMobile();
+  // Custodial (apiKey-driven, no EOA) primitives — destructured to stable
+  // string values so dependency arrays don't thrash on the per-render custodial
+  // object. custodialActive is false for every EOA user → every branch below
+  // that gates on it is a proven no-op for the live dashboard.
+  const custodialActive = !!custodial?.active;
+  const custodialApiKey = custodial?.apiKey ?? null;
+  const custodialWalletId = custodial?.walletId ?? null;
+  const custodialAddress = custodial?.walletAddress ?? null;
   // ── Wallet list (same contract as AgenticWalletTab) ──────────────────────
   const [wallets, setWallets] = useState<AgenticWalletPublic[] | undefined>(undefined);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -402,6 +415,61 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
 
   // ── List fetch — verbatim auth flow from AgenticWalletTab.reload ─────────
   const reload = useCallback(async () => {
+    // Custodial: authenticate the read with the apiKey (info-by-key), no EOA
+    // signature. Returns the single trial wallet (cap 1), which we map onto the
+    // AgenticWalletPublic list the rest of the view already renders.
+    if (custodialActive) {
+      if (!custodialApiKey || !custodialWalletId) return;
+      setError(null);
+      try {
+        const res = await fetch("/api/wallet/agentic/info-by-key", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ apiKey: custodialApiKey, walletId: custodialWalletId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.wallet) {
+          setError("Couldn't load your Agent Wallet. Tap refresh to retry.");
+          setWallets([]);
+          return;
+        }
+        const w = data.wallet;
+        const mapped: AgenticWalletPublic = {
+          // ownerAddr is the pseudo-owner display anchor; info-by-key returns
+          // only a masked short form, so we seed the real on-chain address
+          // (Managed by Q402 is what actually renders, not this value).
+          ownerAddr: custodialAddress ?? w.address,
+          address: w.address,
+          walletId: w.walletId,
+          createdAt: w.createdAt,
+          deletedAt: w.deletedAt ?? null,
+          dailyLimitUsd: w.dailyLimitUsd ?? null,
+          perTxMaxUsd: w.perTxMaxUsd ?? null,
+          erc8004AgentId: w.erc8004AgentId ?? null,
+          label: w.label ?? null,
+          reputation: data.reputation ?? null,
+        };
+        setWallets([mapped]);
+        setHasMultichainScope(false); // trial scope — BNB + Avalanche only
+        setMeta({ cap: 1, max: 1, trialCap: 1 });
+        setActiveId(mapped.walletId);
+        if (data.balance) {
+          setBalances((prev) => ({
+            ...prev,
+            [mapped.walletId]: {
+              asOf: data.balance.asOf,
+              totalUsd: data.balance.totalUsd,
+              perChain: data.balance.perChain ?? [],
+              quackTotal: data.balance.quackTotal ?? 0,
+            },
+          }));
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        setWallets([]);
+      }
+      return;
+    }
     if (!addr) return;
     setError(null);
     const auth = await getAuthCreds(addr, signMessage);
@@ -442,7 +510,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
       setError(e instanceof Error ? e.message : String(e));
       setWallets([]);
     }
-  }, [addr, signMessage]);
+  }, [addr, signMessage, custodialActive, custodialApiKey, custodialWalletId, custodialAddress]);
 
   useEffect(() => {
     void reload();
@@ -450,6 +518,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
 
   // ── Create — verbatim from AgenticWalletTab.create ───────────────────────
   const create = useCallback(async () => {
+    // Custodial wallets are auto-provisioned (trial cap 1) and have no EOA
+    // signer to authorize a create, so the "+" action is inert here.
+    if (custodialActive) return;
     if (!addr) return;
     setCreating(true);
     setError(null);
@@ -481,7 +552,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
     } finally {
       setCreating(false);
     }
-  }, [addr, signMessage]);
+  }, [addr, signMessage, custodialActive]);
 
   const activeWallet = useMemo(() => {
     if (!wallets || wallets.length === 0) return null;
@@ -491,7 +562,38 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
   // ── Balance fetch for one wallet — mirrors AgenticWalletCard.fetchBalance ─
   const fetchBalance = useCallback(
     async (wallet: AgenticWalletPublic, opts?: { active?: boolean; force?: boolean }) => {
-      if (!addr || wallet.deletedAt !== null) return;
+      if (wallet.deletedAt !== null) return;
+      // Custodial: balance via info-by-key (apiKey). Note the response nests
+      // the payload under `balance` (SINGULAR) — the EOA /balance route returns
+      // `balances` (plural). Reading the wrong key silently yields $0.
+      if (custodialActive) {
+        if (!custodialApiKey) return;
+        if (opts?.active) setActiveBalanceLoading(true);
+        try {
+          const res = await fetch("/api/wallet/agentic/info-by-key", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ apiKey: custodialApiKey, walletId: wallet.walletId }),
+          });
+          if (!res.ok) return;
+          const data = (await res.json().catch(() => ({}))) as { balance?: BalancePayload };
+          if (data.balance) {
+            const next: BalancePayload = {
+              asOf: data.balance.asOf,
+              totalUsd: data.balance.totalUsd,
+              perChain: data.balance.perChain ?? [],
+              quackTotal: data.balance.quackTotal ?? 0,
+            };
+            setBalances((prev) => ({ ...prev, [wallet.walletId]: next }));
+          }
+        } catch {
+          /* keep last known */
+        } finally {
+          if (opts?.active) setActiveBalanceLoading(false);
+        }
+        return;
+      }
+      if (!addr) return;
       if (opts?.active) setActiveBalanceLoading(true);
       try {
         const auth = await getAuthCreds(addr, signMessage);
@@ -525,7 +627,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
         if (opts?.active) setActiveBalanceLoading(false);
       }
     },
-    [addr, signMessage],
+    [addr, signMessage, custodialActive, custodialApiKey],
   );
 
   // Fetch balances for every (non-archived) wallet once the list lands, so
@@ -752,7 +854,11 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
   // first-run surface instead of the sample data.
   // The MOMENT a real active wallet exists, every variable below resolves to
   // live data and the connected path is 100% intact (demoMode === false).
-  const demoMode = activeWallet == null && !firstRun;
+  // Custodial users are excluded: they're authenticated (apiKey) with a real
+  // auto-provisioned wallet, so they must never see the marketing sample or its
+  // fake "Owner EOA" line — the hero renders from custodialAddress while
+  // info-by-key resolves, then from the live wallet.
+  const demoMode = activeWallet == null && !firstRun && !custodialActive;
 
   // ── Free-trial CTA eligibility ────────────────────────────────────────────
   //
@@ -816,7 +922,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
 
   // Active-wallet view model (identity + balance).
   const vmLabel = demoMode ? DEMO.wallets[0].label : (activeWallet?.label ?? "Agent Wallet");
-  const vmAddress = demoMode ? DEMO.wallets[0].address : (activeWallet?.address ?? "");
+  const vmAddress = demoMode
+    ? DEMO.wallets[0].address
+    : (activeWallet?.address ?? custodialAddress ?? "");
   const vmTotalUsd = demoMode ? DEMO.wallets[0].balanceUsd : activeBalance?.totalUsd;
   // Q is token-unit (not USD) so it rides next to the total as its own chip,
   // never folded into the portfolio $ figure.
@@ -1057,7 +1165,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
             </div>
           )}
 
-          {(demoMode || activeWallet) && (
+          {(demoMode || activeWallet || custodialActive) && (
             <>
               {/* Hero */}
               <div style={styles.hero}>
@@ -1085,13 +1193,25 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                         <span style={{ color: copied ? v2.mint : v2.yellow, marginLeft: 6 }}>{copied ? "Copied!" : "copy"}</span>
                       )}
                     </button>
-                    {/* Owner EOA — the connected personal wallet that controls this
-                        Agent Wallet, surfaced distinctly from the agent address. */}
+                    {/* Owner line — the EOA that controls this Agent Wallet.
+                        Custodial users have no external wallet: Q402 holds the
+                        key server-side, so we say so instead of showing an EOA. */}
                     <div style={styles.ownerEoa}>
-                      Owner EOA ·{" "}
-                      <span style={{ fontFamily: displayFont, color: v2.muted }}>
-                        {shortAddr(demoMode ? "0x7a3f29b8C1ea4D6f5B0c2E91aA73D4f8e2C5b9c21" : (addr ?? ""))}
-                      </span>
+                      {custodialActive ? (
+                        <>
+                          Managed by Q402 ·{" "}
+                          <span style={{ fontFamily: displayFont, color: v2.muted }}>
+                            no external wallet
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Owner EOA ·{" "}
+                          <span style={{ fontFamily: displayFont, color: v2.muted }}>
+                            {shortAddr(demoMode ? "0x7a3f29b8C1ea4D6f5B0c2E91aA73D4f8e2C5b9c21" : (addr ?? ""))}
+                          </span>
+                        </>
+                      )}
                     </div>
                     <div style={styles.badges}>
                       <span style={{ ...styles.badge, ...styles.badgeGreen }}>
@@ -1106,7 +1226,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                       {/* ERC-8004 registration CTA — a clickable pill in the badge
                           row, right next to "Trial · BNB"; once registered the
                           "ERC-8004 #{agentNum}" badge above takes its place. */}
-                      {!demoMode && !agentNum && activeWallet && !archived && (
+                      {!demoMode && !custodialActive && !agentNum && activeWallet && !archived && (
                         <button
                           type="button"
                           onClick={() => setAgentOpen(true)}
@@ -1194,10 +1314,16 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                     <button
                       type="button"
                       className="v2-tile"
-                      disabled={demoMode || archived}
+                      disabled={demoMode || archived || custodialActive}
                       onClick={() => setWithdrawOpen(true)}
-                      title={demoMode ? "Connect your wallet" : "Sweep a chain/token bucket back to your wallet"}
-                      style={{ ...styles.actionTile, ...(demoMode || archived ? styles.tileDisabled : null) }}
+                      title={
+                        demoMode
+                          ? "Connect your wallet"
+                          : custodialActive
+                            ? "Sweep needs an external wallet to send to"
+                            : "Sweep a chain/token bucket back to your wallet"
+                      }
+                      style={{ ...styles.actionTile, ...(demoMode || archived || custodialActive ? styles.tileDisabled : null) }}
                     >
                       <span style={{ ...styles.tileIcon, background: "rgba(88,199,244,.1)" }}><WithdrawGlyph size={16} color={v2.cyan} /></span>
                       <span style={styles.tileLabel}>Withdraw</span>
@@ -1292,10 +1418,16 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                     <button
                       type="button"
                       className="v2-tile v2-tile-shine"
-                      disabled={demoMode || archived}
+                      disabled={demoMode || archived || custodialActive}
                       onClick={() => setStakeOpen(true)}
-                      title={demoMode ? "Connect your wallet" : "Lock Q into Quack AI staking on BNB, gasless"}
-                      style={{ ...styles.actionTile, ...(demoMode || archived ? styles.tileDisabled : null) }}
+                      title={
+                        demoMode
+                          ? "Connect your wallet"
+                          : custodialActive
+                            ? "Staking is available on the Multichain plan"
+                            : "Lock Q into Quack AI staking on BNB, gasless"
+                      }
+                      style={{ ...styles.actionTile, ...(demoMode || archived || custodialActive ? styles.tileDisabled : null) }}
                     >
                       <span style={{ width: 26, height: 26, display: "grid", placeItems: "center", flexShrink: 0, position: "relative", zIndex: 1 }}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1426,7 +1558,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                         Reuses the shipped Earn section (live lending market data +
                         deposit/withdraw). Demo mode renders a static card
                         (mounting the real one would 401 / sign-prompt). */}
-                    {demoMode || !activeWallet ? (
+                    {demoMode || !activeWallet || custodialActive ? (
                       <div style={{ ...subCard(13), padding: 14, height: "100%" }}>
                         <div style={styles.assetTop}>
                           <div style={styles.token}>
@@ -1587,7 +1719,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                   destructive actions don't crowd the everyday surface. Only
                   ever acts on a REAL connected wallet; the DangerZone keeps its
                   own red styling once expanded. */}
-              {!demoMode && activeWallet && (
+              {!demoMode && !custodialActive && activeWallet && (
                 <details className="v2-manage" style={styles.manageDetails}>
                   <summary className="v2-manage-summary" style={styles.manageSummary}>
                     <span style={{ display: "flex", alignItems: "center", gap: 11, flex: 1, minWidth: 0 }}>
@@ -1627,6 +1759,47 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
 
         {/* ── Col 3 · Right rail ──────────────────────────────────────── */}
         <aside className="v2-right" style={styles.right}>
+          {custodialActive ? (
+            <>
+              {/* Custodial rail — the two things a custodial user needs here:
+                  their live API key (to paste into the Q402 MCP) and how to
+                  fund the wallet. Everything policy/automation/invoice is an
+                  EOA-signed write, so it's replaced rather than shown inert. */}
+              <Surface style={styles.sideCard}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <Eyebrow>Live API key</Eyebrow>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!custodialApiKey) return;
+                      void navigator.clipboard?.writeText(custodialApiKey).then(() => {
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 1500);
+                      });
+                    }}
+                    style={{ border: 0, background: "none", color: v2.yellow, fontSize: fs.label, cursor: "pointer", padding: 0 }}
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <div style={{ background: v2.inputFill, border: `1px solid ${v2.line}`, borderRadius: 10, padding: "11px 12px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, color: "rgba(255,255,255,.85)", wordBreak: "break-all", lineHeight: 1.5 }}>
+                  {custodialApiKey || "—"}
+                </div>
+                <div style={{ marginTop: 8, fontSize: fs.micro, color: v2.muted2, lineHeight: 1.5 }}>
+                  Use this key with the Q402 MCP or your agent to pay from this wallet. Keep it secret.
+                </div>
+              </Surface>
+              <Surface style={styles.sideCard}>
+                <Eyebrow>How to fund</Eyebrow>
+                <div style={{ color: v2.muted, fontSize: fs.label, lineHeight: 1.55, marginTop: 8 }}>
+                  Tap <strong style={{ color: v2.text }}>Receive</strong> to get this wallet&apos;s address, then
+                  send USDC on BNB Chain or Avalanche. Q402 sponsors gas, so your
+                  deposit is spendable the moment it lands.
+                </div>
+              </Surface>
+            </>
+          ) : (
+          <>
           {/* Payment requests — compact create card. The invoice list lives in
               Activity → Requests; this card is just the "bill someone" action. */}
           <Surface style={styles.sideCard}>
@@ -1806,11 +1979,13 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           </Surface>
           </>
           )}
+          </>
+          )}
         </aside>
       </div>
 
       {/* ── Reused action modals (each self-auths via getActionAuth) ────── */}
-      {composeOpen && (
+      {composeOpen && !custodialActive && (
         <RequestComposerModal
           ownerAddress={ownerAddress}
           signMessage={signMessage}
@@ -1819,7 +1994,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           onClose={() => setComposeOpen(false)}
         />
       )}
-      {activeWallet && stakeOpen && (
+      {activeWallet && stakeOpen && !custodialActive && (
         <AgenticWalletStakeModal
           ownerAddress={addr ?? activeWallet.ownerAddr}
           walletId={activeWallet.walletId}
@@ -1829,24 +2004,44 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
         />
       )}
       {activeWallet && sendOpen && (
-        <AgenticWalletSendModal
-          walletAddress={activeWallet.address}
-          walletId={activeWallet.walletId}
-          ownerAddress={addr ?? activeWallet.ownerAddr}
-          signMessage={signMessage}
-          perTxMaxUsd={activeWallet.perTxMaxUsd}
-          dailyLimitUsd={activeWallet.dailyLimitUsd}
-          allowedChains={multichainActive ? undefined : ["bnb", "avax"]}
-          onClose={() => setSendOpen(false)}
-          onSent={() => {
-            setSendOpen(false);
-            afterWrite();
-          }}
-          onOpenHooks={() => {
-            setSendOpen(false);
-            setHooksOpen(true);
-          }}
-        />
+        custodialActive ? (
+          // Custodial: Mode C — authenticate with the apiKey alone. No
+          // ownerAddress/signMessage (mutually exclusive); Q402 signs the
+          // transfer server-side with the wallet's own key. Trial scope →
+          // BNB + Avalanche.
+          <AgenticWalletSendModal
+            walletAddress={activeWallet.address}
+            walletId={activeWallet.walletId}
+            custodial={{ apiKey: custodialApiKey ?? "" }}
+            perTxMaxUsd={activeWallet.perTxMaxUsd}
+            dailyLimitUsd={activeWallet.dailyLimitUsd}
+            allowedChains={["bnb", "avax"]}
+            onClose={() => setSendOpen(false)}
+            onSent={() => {
+              setSendOpen(false);
+              afterWrite();
+            }}
+          />
+        ) : (
+          <AgenticWalletSendModal
+            walletAddress={activeWallet.address}
+            walletId={activeWallet.walletId}
+            ownerAddress={addr ?? activeWallet.ownerAddr}
+            signMessage={signMessage}
+            perTxMaxUsd={activeWallet.perTxMaxUsd}
+            dailyLimitUsd={activeWallet.dailyLimitUsd}
+            allowedChains={multichainActive ? undefined : ["bnb", "avax"]}
+            onClose={() => setSendOpen(false)}
+            onSent={() => {
+              setSendOpen(false);
+              afterWrite();
+            }}
+            onOpenHooks={() => {
+              setSendOpen(false);
+              setHooksOpen(true);
+            }}
+          />
+        )
       )}
       {activeWallet && receiveOpen && (
         <AgenticWalletReceiveModal
@@ -1854,7 +2049,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           onClose={() => setReceiveOpen(false)}
         />
       )}
-      {activeWallet && batchOpen && (
+      {activeWallet && batchOpen && !custodialActive && (
         <AgenticWalletBatchModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}
@@ -1867,7 +2062,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           }}
         />
       )}
-      {activeWallet && bridgeOpen && (
+      {activeWallet && bridgeOpen && !custodialActive && (
         <AgenticWalletBridgeModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}
@@ -1881,7 +2076,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           }}
         />
       )}
-      {activeWallet && oftBridgeOpen && (
+      {activeWallet && oftBridgeOpen && !custodialActive && (
         <AgenticWalletOftBridgeModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}
@@ -1895,7 +2090,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           }}
         />
       )}
-      {activeWallet && limitsOpen && (
+      {activeWallet && limitsOpen && !custodialActive && (
         <AgenticWalletLimitsModal
           ownerAddress={addr ?? activeWallet.ownerAddr}
           walletId={activeWallet.walletId}
@@ -1911,7 +2106,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           }}
         />
       )}
-      {activeWallet && hooksOpen && (
+      {activeWallet && hooksOpen && !custodialActive && (
         <AgenticWalletHooksModal
           ownerAddress={addr ?? activeWallet.ownerAddr}
           walletId={activeWallet.walletId}
@@ -1923,7 +2118,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           }}
         />
       )}
-      {activeWallet && agentOpen && (
+      {activeWallet && agentOpen && !custodialActive && (
         <AgenticWalletAgentModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}
@@ -1936,7 +2131,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           }}
         />
       )}
-      {activeWallet && withdrawOpen && (
+      {activeWallet && withdrawOpen && !custodialActive && (
         <AgenticWalletWithdrawModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}
@@ -1950,7 +2145,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           }}
         />
       )}
-      {activeWallet && withdrawBucket && (
+      {activeWallet && withdrawBucket && !custodialActive && (
         <AgenticWalletSendModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}
