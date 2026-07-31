@@ -1587,7 +1587,7 @@ function Playground({
             >
               Sandbox
             </span>
-            {trialView ? "Trial · BNB-only" : "Multichain"}
+            {trialView ? "Trial · BNB + Avax" : "Multichain"}
           </span>
         }
       />

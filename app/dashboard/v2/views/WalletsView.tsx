@@ -1048,7 +1048,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                       Activate your free trial
                     </strong>
                     <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 2 }}>
-                      2,000 sponsored TX on BNB — no card required.
+                      2,000 sponsored TX on BNB + Avalanche. No card required.
                     </span>
                   </span>
                   <span style={styles.trialCtaArrow}>Activate →</span>
@@ -1346,7 +1346,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                         Activate your free trial
                       </strong>
                       <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 2 }}>
-                        2,000 sponsored TX on BNB — no card required.
+                        2,000 sponsored TX on BNB + Avalanche. No card required.
                       </span>
                     </span>
                     <span style={styles.trialCtaArrow}>Activate →</span>

@@ -685,7 +685,7 @@ export default function DashboardPage() {
 
           <h1 className="text-2xl font-bold mb-1">Welcome, {emailSession.email.split("@")[0]}</h1>
           <p className="text-white/60 text-sm mb-8">
-            Free trial active — 2,000 sponsored TX on BNB Chain.
+            Free trial active. 2,000 sponsored TX on BNB Chain + Avalanche.
           </p>
 
           {/* Trial summary card — sponsored TX gauge + days left + chain badge */}
