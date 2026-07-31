@@ -36,10 +36,11 @@ const JSON_CONSENT = /^\s*consentToken:\s*\{/m;
 describe.skipIf(!available)("MCP two-phase consent Zod<->JSON schema parity", () => {
   const twoPhase = toolFiles.filter((f) => ZOD_CONSENT.test(readLF(resolve(TOOLS_DIR, f))));
 
-  it("finds the nine fund-moving consent tools plus clear-delegation", () => {
-    // Nine FUND-MOVING tools use two-phase consent - pay, batch_pay,
+  it("finds the ten fund-moving consent tools plus clear-delegation", () => {
+    // Ten FUND-MOVING tools use two-phase consent - pay, batch_pay,
     // bridge_send (CCIP), oft_send (LayerZero OFT), request_pay, yield_deposit,
-    // yield_withdraw, and stake + unstake (both live in stake.ts). clear-delegation
+    // yield_withdraw, stake + unstake (both live in stake.ts), and
+    // travel_book_hotel (Travala booking, pays from an Agent Wallet). clear-delegation
     // is NOT fund-moving but adopted the SAME token-bound consent because an
     // undelegate broadcasts a real tx and, on Ethereum, bills the Gas Tank, so it
     // belongs to the two-phase SET without changing the fund-moving count.
@@ -52,6 +53,7 @@ describe.skipIf(!available)("MCP two-phase consent Zod<->JSON schema parity", ()
         "pay.ts",
         "request-pay.ts",
         "stake.ts",
+        "travel-book-hotel.ts",
         "yield-deposit.ts",
         "yield-withdraw.ts",
       ].sort(),
