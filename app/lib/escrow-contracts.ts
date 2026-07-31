@@ -69,3 +69,23 @@ export function getEscrowChain(chain: string): EscrowChainCfg | null {
 export function isEscrowChain(chain: unknown): chain is string {
   return typeof chain === "string" && Object.prototype.hasOwnProperty.call(ESCROW_CHAINS, chain);
 }
+
+/**
+ * Returns true iff the chain has a deployed vault config AND passes the
+ * ESCROW_ENABLED_CHAINS whitelist (when set). Does NOT check the master
+ * ESCROW_ENABLED flag — callers must check that separately (503 vs 400 differ).
+ *
+ * ESCROW_ENABLED_CHAINS semantics:
+ *   - unset or empty string → whitelist inactive, all configured chains available
+ *   - comma-separated keys (case-sensitive, trimmed) → only listed chains available
+ *   - unknown keys are silently ignored; all-unknown list → no chain available
+ */
+export function isEscrowChainAvailable(chain: unknown): chain is string {
+  if (typeof chain !== "string") return false;
+  if (!Object.prototype.hasOwnProperty.call(ESCROW_CHAINS, chain)) return false;
+  const raw = process.env.ESCROW_ENABLED_CHAINS ?? "";
+  if (!raw.trim()) return true;
+  const allowed = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  if (allowed.length === 0) return true;
+  return allowed.includes(chain);
+}

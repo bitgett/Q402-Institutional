@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/app/lib/auth";
 import { getApiKeyRecord } from "@/app/lib/db";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
-import { ESCROW_ENABLED, getEscrowChain, isEscrowChain } from "@/app/lib/escrow-contracts";
+import { ESCROW_ENABLED, getEscrowChain, isEscrowChainAvailable } from "@/app/lib/escrow-contracts";
 import { createEscrow, listEscrowsPage, toPublicEscrow } from "@/app/lib/escrow";
 import { getActiveAgenticWallet } from "@/app/lib/agentic-wallet";
 
@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
     ? body.memo.trim().slice(0, 200)
     : undefined;
 
-  if (!isEscrowChain(chain)) {
+  if (!isEscrowChainAvailable(chain)) {
     return NextResponse.json({ error: "Escrow is not live on that chain" }, { status: 400 });
   }
   const chainCfg = getEscrowChain(chain)!;

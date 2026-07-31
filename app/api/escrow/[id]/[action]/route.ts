@@ -8,7 +8,7 @@ import {
   getEscrowLockedMarker, writeEscrowLockedMarker, toPublicEscrow,
   type EscrowOutcome,
 } from "@/app/lib/escrow";
-import { ESCROW_ENABLED, getEscrowChain, type EscrowChainCfg } from "@/app/lib/escrow-contracts";
+import { ESCROW_ENABLED, getEscrowChain, isEscrowChainAvailable, type EscrowChainCfg } from "@/app/lib/escrow-contracts";
 import {
   escrowFacilitator, settleEscrowLock, settleEscrowRelease, settleEscrowRefund,
   settleEscrowDispute, settleEscrowResolve, readEscrowOnchainState,
@@ -75,10 +75,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: "Sandbox escrows cannot broadcast on-chain actions" }, { status: 400 });
   }
 
-  const cfg = getEscrowChain(rec.chain);
-  if (!cfg) {
+  if (!isEscrowChainAvailable(rec.chain)) {
     return NextResponse.json({ error: `Escrow is not live on chain '${rec.chain}'` }, { status: 400 });
   }
+  const cfg = getEscrowChain(rec.chain)!;
 
   const deadline = body.deadline != null ? String(body.deadline) : "";
   const eid = rec.onchainEscrowId;
