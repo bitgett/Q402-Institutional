@@ -199,5 +199,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     txs = await getRelayedTxs(owner, undefined, 100);
   } catch { /* history is best-effort — never block the balance read */ }
 
-  return NextResponse.json({ wallet: publicWallet, balance, reputation, txs });
+  // SECURITY: strip the raw relay apiKey from every row before returning. This
+  // endpoint authenticates with ANY one of the owner's keys — a lower-privilege
+  // trial key can read the history, and a paid-relayed row's raw `apiKey` would
+  // hand that trial holder the owner's live paid/multichain key (scope + gas-tank
+  // escalation). The client never needs it (custodial history isn't scope-filtered).
+  const publicTxs = txs.map((t) => {
+    const { apiKey: _omitLiveKey, ...rest } = t;
+    void _omitLiveKey;
+    return rest;
+  });
+
+  return NextResponse.json({ wallet: publicWallet, balance, reputation, txs: publicTxs });
 }

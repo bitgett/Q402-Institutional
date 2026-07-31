@@ -732,9 +732,13 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
   const ownedAddrs = useMemo(() => {
     const s = new Set<string>();
     if (ownerAddress) s.add(ownerAddress.toLowerCase());
+    // Custodial has no ownerAddress + no loaded wallet list, so seed its wallet
+    // address here — otherwise every row would read "Outbound" (inbound relays
+    // mislabeled) since nothing matches the viewer's own addresses.
+    if (custodial?.walletId) s.add(custodial.walletId.toLowerCase());
     for (const w of srcWallets) if (w.address) s.add(w.address.toLowerCase());
     return s;
-  }, [ownerAddress, srcWallets]);
+  }, [ownerAddress, custodial?.walletId, srcWallets]);
 
   // ── Derived: scope + rail-tab + filter chips ─────────────────────────────
   const scopeKeys = demoMode ? DEMO_KEYS : scope === "trial" ? trialKeys : paidKeys;

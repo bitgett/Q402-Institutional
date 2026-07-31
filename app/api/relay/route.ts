@@ -717,15 +717,18 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
     }
   }
 
-  // ── 6d. EIP-3009 off-chain pre-check (Base x402 rail) — FAIL-CLOSED ────────
+  // ── 6d. EIP-3009 off-chain pre-check (Base x402 + avax rails) — FAIL-CLOSED ─
   // The witness pre-check above is skipped for EIP-3009 (different scheme). This
   // guard exists specifically to stop a guaranteed on-chain revert from burning
-  // a quota credit + relayer gas, so for the Base x402 rail it is fail-CLOSED: a
-  // malformed signature, a signer mismatch, or an inability to read delegation
-  // state all reject HERE rather than letting the USDC contract revert on-chain.
-  // Base USDC's EIP-712 domain is pinned + verified on-chain (name "USD Coin",
-  // version "2"). X Layer's existing EIP-3009 fallback path is left untouched.
-  if (!isSandbox && isBaseEIP3009) {
+  // a quota credit + relayer gas, so it is fail-CLOSED: a malformed signature, a
+  // signer mismatch, or an inability to read delegation state all reject HERE
+  // rather than letting the USDC contract revert on-chain. The EIP-712 domain is
+  // chain-scoped (chainCfg.chainId + the USDC contract address), so it applies
+  // verbatim to Avalanche USDC. Avax settles trial sends on this EIP-3009 rail
+  // with Q402-SPONSORED gas, so without this check a garbage signature would let
+  // an active trial drain relayer gas via guaranteed reverts. X Layer's existing
+  // EIP-3009 fallback path is left untouched (it isn't trial-sponsored).
+  if (!isSandbox && (isBaseEIP3009 || isAvaxEIP3009)) {
     // (a) Shape-check the signature up front. A malformed value would otherwise
     // throw inside verifyTypedData; catching that as "could not verify" (below)
     // is correct, but checking the 65-byte 0x form here gives a precise error.
@@ -761,7 +764,7 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
         {
           error: "X402_DELEGATION_CHECK_UNAVAILABLE",
           message:
-            "Could not confirm this wallet's delegation state on Base right now. " +
+            "Could not confirm this wallet's delegation state on this chain right now. " +
             "Retry shortly, or use the Q402 rail. Your quota and Gas Tank are untouched.",
         },
         { status: 503 },

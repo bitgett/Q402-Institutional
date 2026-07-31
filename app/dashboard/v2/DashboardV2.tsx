@@ -143,7 +143,12 @@ export default function DashboardV2({
 
   // Shared props every view consumes. signMessage from WalletContext is
   // already non-null typed; views forward it to the agentic data layer.
-  const viewProps = { ownerAddress: address, signMessage, scope: effectiveScope };
+  // SECURITY: for a custodial user, force ownerAddress to null even if they've
+  // connected an external wallet (custodialReady stays true until they BIND).
+  // Every view's EOA-signed side-effects gate on a null ownerAddress, so this
+  // one line stops a wallet signature prompt from firing after the "Connect
+  // wallet" CTA. Custodial data paths use custodial.apiKey, not ownerAddress.
+  const viewProps = { ownerAddress: custodialActive ? null : address, signMessage, scope: effectiveScope };
 
   // Custodial dim treatment for the EOA-only views (Activity / Treasury /
   // Developer / Escrow): shown in full, greyed out, pointer-events off. The CTA
