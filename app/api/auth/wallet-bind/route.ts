@@ -41,6 +41,8 @@ import { requireFreshAuth } from "@/app/lib/auth";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { kv } from "@vercel/kv";
 import { writeWalletEmailBridge } from "@/app/lib/wallet-email-bridge";
+import { migrateCustodialWalletsToEoa } from "@/app/lib/agentic-wallet";
+import { custodialMigrationEnabled } from "@/app/lib/custodial-flags";
 
 // Reverse indexes — together enforce strict 1:1 binding between an email
 // session and a wallet address. Without these the per-session bind-once
@@ -211,6 +213,26 @@ export async function POST(req: NextRequest) {
 
   // Bridge is claimed — now promote the session from "unbound" to "bound".
   await pairSessionWithWallet(sid, verifiedAddr);
+
+  // Phase 2 (flag-gated, off by default): if this email had a CUSTODIAL Agent
+  // Wallet under its pseudo-owner namespace, re-key it into the newly-bound EOA
+  // namespace so an EOA-signed (Mode A/B) send can reach it. Best-effort +
+  // idempotent — the bind is already committed above, so a migration failure
+  // never fails the request; the wallet stays reachable as custodial and the
+  // next bind/load reconcile retries.
+  if (custodialMigrationEnabled()) {
+    try {
+      const pseudoOwner = await kv.get<string>(`email_to_addr:${emailLc}`);
+      if (pseudoOwner) {
+        const result = await migrateCustodialWalletsToEoa(pseudoOwner, verifiedAddr);
+        if (!result.ok) {
+          console.error("[wallet-bind] custodial migration incomplete", emailLc, verifiedAddr);
+        }
+      }
+    } catch (e) {
+      console.error("[wallet-bind] custodial migration threw (bind still committed)", e);
+    }
+  }
 
   // Best-effort operator alert. Same fail-soft pattern as payment-activate.
   // Phase 2's migration job triggers off this event downstream.

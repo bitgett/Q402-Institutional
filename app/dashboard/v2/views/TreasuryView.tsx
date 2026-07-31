@@ -111,7 +111,7 @@ const CHAIN_META: ChainMeta[] = [
 
 // Chains a trial-scoped account can transact on (BNB-only, mirroring the
 // rest of the dashboard's trial gating). Multichain unlocks all 12.
-const TRIAL_CHAINS = new Set(["bnb"]);
+const TRIAL_CHAINS = new Set(["bnb", "avax"]);
 
 const LINK_CHAINS = ["eth", "avax", "arbitrum"] as const;
 type LinkChain = (typeof LINK_CHAINS)[number];
@@ -475,7 +475,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
             </div>
             <div style={{ color: v2.muted, fontSize: fs.body, marginTop: 6, marginBottom: 18 }}>
               Gas Tank, Q402 Yield, and CCIP liquidity across{" "}
-              {isMultichain ? "12 networks" : "BNB Chain (trial)"}.
+              {isMultichain ? "12 networks" : "BNB + Avalanche (trial)"}.
               {demoMode && " Sample figures shown — connect a wallet to load live balances."}
             </div>
           </div>
@@ -767,7 +767,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                       ? `${DEMO_ROW_KEYS.length} active networks · sample data`
                       : isMultichain
                         ? `${CHAIN_META.length} networks · deposit to fund gas`
-                        : "Trial · BNB Chain only"
+                        : "Trial · BNB + Avax"
                   }
                 />
               </div>
@@ -1049,7 +1049,7 @@ function ScopeChipBadge({ isMultichain }: { isMultichain: boolean }) {
         whiteSpace: "nowrap",
       }}
     >
-      {isMultichain ? "Multichain · 12 chains" : "Trial · BNB"}
+      {isMultichain ? "Multichain · 12 chains" : "Trial · BNB + Avax"}
     </span>
   );
 }

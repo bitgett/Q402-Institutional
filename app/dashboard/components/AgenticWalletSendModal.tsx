@@ -31,8 +31,11 @@ interface Props {
    *  calls and bound into the intent challenge so a signature scoped
    *  to wallet A can't drain wallet B. */
   walletId: string;
-  ownerAddress: string;
-  signMessage: (message: string) => Promise<string | null>;
+  /** Owner EOA — required for the default owner-signed (Mode A/B) send.
+   *  Omitted in custodial (Mode C) mode, where auth is the apiKey alone. */
+  ownerAddress?: string;
+  /** EOA signer — required for Mode A/B. Omitted in custodial mode. */
+  signMessage?: (message: string) => Promise<string | null>;
   onClose: () => void;
   onSent: () => void;
   /** Jump to the Hooks modal — surfaced as a CTA when a policy hook HELDS the
@@ -57,6 +60,10 @@ interface Props {
   perTxMaxUsd?: number | null;
   /** Wallet-level daily cap, used in the friendly error mapping. */
   dailyLimitUsd?: number | null;
+  /** Custodial (Mode C) send: authenticate with the apiKey alone — no owner
+   *  EOA signature. Set for email users with a server-managed wallet.
+   *  Mutually exclusive with ownerAddress/signMessage. */
+  custodial?: { apiKey: string };
 }
 
 type Token = "USDC" | "USDT" | "Q" | "USDG";
@@ -129,6 +136,7 @@ export function AgenticWalletSendModal({
   titleOverride,
   perTxMaxUsd,
   dailyLimitUsd,
+  custodial,
 }: Props) {
   const [chain, setChain] = useState<ChainKey>(prefillChain ?? allowedChains?.[0] ?? "bnb");
   const chainMeta = chainMetaFor(chain);
@@ -205,24 +213,41 @@ export function AgenticWalletSendModal({
     }
     setSubmitting(true);
     try {
-      // Intent-bound auth — server rebuilds the canonical message from
-      // `(walletId, chain, token, recipient, amount)`.
       const to = recipient.trim();
-      const intent: Record<string, string> = {
-        walletId,
-        chain,
-        token,
-        recipient: to.toLowerCase(),
-        amount: amount.trim(),
-      };
-      const auth = await getActionAuth(ownerAddress, "agentic.send", intent, signMessage);
-      if (!auth) {
-        setError({
-          headline:
-            "Sign the payment challenge in your wallet to authorize this send. " +
-            "The signature is bound to this exact recipient + amount.",
-        });
-        return;
+
+      // Auth branch. Mode C (custodial) authenticates with the apiKey alone;
+      // Mode A/B rebuilds an intent-bound EIP-191 owner signature.
+      let authFields: Record<string, string>;
+      if (custodial) {
+        // Custodial: NEVER send ownerAddress. The pseudo-owner (email:{sub})
+        // is non-hex, and the send route trips OWNER_MISMATCH if a hex
+        // ownerAddress is supplied that doesn't match. The server resolves
+        // the owner purely from the apiKey (Mode C).
+        authFields = { apiKey: custodial.apiKey };
+      } else {
+        // Intent-bound auth — server rebuilds the canonical message from
+        // `(walletId, chain, token, recipient, amount)`.
+        const intent: Record<string, string> = {
+          walletId,
+          chain,
+          token,
+          recipient: to.toLowerCase(),
+          amount: amount.trim(),
+        };
+        const auth = await getActionAuth(ownerAddress!, "agentic.send", intent, signMessage!);
+        if (!auth) {
+          setError({
+            headline:
+              "Sign the payment challenge in your wallet to authorize this send. " +
+              "The signature is bound to this exact recipient + amount.",
+          });
+          return;
+        }
+        authFields = {
+          ownerAddress: ownerAddress!,
+          nonce: auth.challenge,
+          signature: auth.signature,
+        };
       }
       const res = await fetch("/api/wallet/agentic/send", {
         method: "POST",
@@ -233,9 +258,7 @@ export function AgenticWalletSendModal({
           token,
           to,
           amount: amount.trim(),
-          ownerAddress,
-          nonce: auth.challenge,
-          signature: auth.signature,
+          ...authFields,
           // Only forwarded when the user opted into x402 on Base USDC; the
           // server treats an absent rail as the default q402 (EIP-7702).
           ...(rail === "x402" ? { rail: "x402" } : {}),
@@ -317,7 +340,7 @@ export function AgenticWalletSendModal({
         <div style={{ borderRadius: 10, border: "1px solid rgba(247,202,22,.26)", background: "rgba(247,202,22,.05)", padding: "10px 12px", fontSize: 12, lineHeight: 1.5, color: "rgba(226,232,240,0.78)" }}>
           Sending from your <span style={{ color: GOLD_TEXT }}>Agent Wallet</span>, not your MetaMask. Only the selected token moves from your Agent Wallet balance.
           <div style={{ marginTop: 7, paddingTop: 7, borderTop: "1px solid rgba(247,202,22,.15)", color: "rgba(255,255,255,.55)" }}>
-            Gas: <span style={{ color: GOLD_TEXT }}>Trial</span> = Q402 sponsors <span style={{ color: GOLD_TEXT }}>BNB Chain only</span>.{" "}
+            Gas: <span style={{ color: GOLD_TEXT }}>Trial</span> = Q402 sponsors <span style={{ color: GOLD_TEXT }}>BNB Chain + Avalanche</span>.{" "}
             <span style={{ color: GOLD_TEXT }}>Multichain</span> = relay gas debits from your Gas Tank on the selected chain. Top up via the Treasury.
           </div>
         </div>

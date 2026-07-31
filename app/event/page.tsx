@@ -106,21 +106,33 @@ export default function EventPage() {
         </div>
 
         <div className="relative max-w-5xl mx-auto px-6 py-10">
-          {/* BNB Chain hero accent — small floating stamp, top-right, well clear of headline */}
+          {/* BNB + Avalanche hero accent — paired floating stamps, top-right,
+              well clear of headline. BNB is the main coin; AVAX sits at its
+              lower-left with its own red glow so both trial chains read. */}
           <motion.div
             initial={{ opacity: 0, scale: 0.7, rotate: -12 }}
             animate={{ opacity: 1, scale: 1, rotate: -6 }}
             transition={{ duration: 1.0, delay: 0.15, ease: "easeOut" }}
             className="hidden md:block pointer-events-none absolute top-10 right-4 lg:right-8 z-0"
-            style={{ filter: "drop-shadow(0 0 40px rgba(240,185,11,0.45))" }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/bnb-hero.png"
-              alt=""
-              aria-hidden="true"
-              className="w-[120px] h-[120px] lg:w-[140px] lg:h-[140px] opacity-95 select-none"
-            />
+            <div className="relative w-[120px] h-[120px] lg:w-[140px] lg:h-[140px]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/bnb-hero.png"
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full opacity-95 select-none"
+                style={{ filter: "drop-shadow(0 0 40px rgba(240,185,11,0.45))" }}
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/avax.png"
+                alt=""
+                aria-hidden="true"
+                className="absolute -bottom-2 -left-3 w-[64px] h-[64px] lg:w-[74px] lg:h-[74px] rounded-full ring-2 ring-[#0a0e17] select-none"
+                style={{ filter: "drop-shadow(0 0 24px rgba(232,65,66,0.5))" }}
+              />
+            </div>
           </motion.div>
 
           {/* Sprint ribbon */}
@@ -135,14 +147,18 @@ export default function EventPage() {
               boxShadow: "0 0 24px rgba(240,185,11,0.10)",
             }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/bnb-hero.png" alt="BNB Chain" className="w-5 h-5 rounded-full" />
+            <span className="inline-flex items-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/bnb-hero.png" alt="BNB Chain" className="w-5 h-5 rounded-full" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/avax.png" alt="Avalanche" className="w-5 h-5 rounded-full -ml-1.5 ring-1 ring-black/50" />
+            </span>
             <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-yellow/95">
-              Free Trial · BNB Chain
+              Free Trial · BNB + Avalanche
             </span>
             <span className="text-white/25 text-xs">·</span>
             <span className="text-xs text-white/65">
-              {TRIAL_DURATION_DAYS} days · {TRIAL_CREDITS.toLocaleString()} gasless TX · through Jul 20
+              {TRIAL_DURATION_DAYS} days · {TRIAL_CREDITS.toLocaleString()} gasless TX
             </span>
           </motion.div>
 
@@ -162,9 +178,9 @@ export default function EventPage() {
             transition={{ duration: 0.6, delay: 0.15 }}
             className="relative z-10 text-lg text-white/55 font-light tracking-wide max-w-2xl mb-10"
           >
-            {TRIAL_CREDITS.toLocaleString()} gasless transactions on BNB Chain (USDC + USDT) for
+            {TRIAL_CREDITS.toLocaleString()} gasless transactions on BNB Chain + Avalanche (USDC on both, USDT on BNB) for
             the next {TRIAL_DURATION_DAYS} days. <span className="text-yellow font-semibold">Q402 covers the gas</span>,
-            no card, no gas tank. Free Trial open through July 20. Sign up with Google, email, or wallet to get your live
+            no card, no gas tank. Sign up with Google, email, or wallet to get your live
             and sandbox API&nbsp;keys in 30&nbsp;seconds.
           </motion.p>
 
@@ -184,7 +200,7 @@ export default function EventPage() {
               <h2 className="text-xl font-bold mb-2">Get your API key</h2>
               <p className="text-white/45 text-sm mb-6">
                 One click — pick Google, email, or wallet. {TRIAL_CREDITS.toLocaleString()} sponsored
-                TX + a BNB-only API key are waiting on the other side.
+                TX + a BNB + Avalanche API key are waiting on the other side.
               </p>
 
               {/* Single Connect CTA before sign-in; swaps for a "Go to MY Page"
@@ -242,7 +258,7 @@ export default function EventPage() {
                   {[
                     {
                       title: `${TRIAL_CREDITS.toLocaleString()} gasless transactions`,
-                      desc: `Stablecoin transfers (USDC / USDT) on BNB Chain. The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
+                      desc: `Stablecoin transfers — USDC on BNB Chain + Avalanche, USDT on BNB Chain. The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
                     },
                     {
                       title: `${TRIAL_DURATION_DAYS}-day window`,
@@ -250,7 +266,7 @@ export default function EventPage() {
                     },
                     {
                       title: "Q402 covers all gas",
-                      desc: "You never deposit BNB into a gas tank. Trial relays draw from the platform's gas budget — sender pays $0, recipient gets 100%.",
+                      desc: "You never deposit native gas into a gas tank. Trial relays draw from the platform's gas budget. Sender pays $0, recipient gets 100%.",
                     },
                     {
                       title: "Both live + sandbox API keys",

@@ -529,10 +529,10 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   // paid plan. Sandbox keys bypass (they don't move funds). Scoped on the
   // KEY's plan, not the subscription's — a paid user using an old trial
   // key still sees BNB-only on that key.
-  if (!isSandbox && isTrialScopedKey && chain !== "bnb") {
+  if (!isSandbox && isTrialScopedKey && chain !== "bnb" && chain !== "avax") {
     return NextResponse.json(
       {
-        error: `Trial API Key supports BNB Chain only — got "${chain}". Use a Multichain API Key for ${chain} and other paid chains. Upgrade at /payment.`,
+        error: `Trial API Key supports BNB Chain + Avalanche only — got "${chain}". Use a Multichain API Key for ${chain} and other paid chains. Upgrade at /payment.`,
         code: "TRIAL_BNB_ONLY",
       },
       { status: 403 },

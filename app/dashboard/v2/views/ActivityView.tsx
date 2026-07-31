@@ -48,6 +48,7 @@ import type { ChainKey } from "@/app/lib/relayer";
 import { Surface, Eyebrow, V2AccentScope, displayFont, shortAddr } from "../primitives";
 import { v2, fs, V2_ACCENT_SOFT, V2_ACCENT_LINE, V2_ACCENT_FILL } from "../theme";
 import type { Scope } from "../theme";
+import type { DashboardCustodial } from "../identity-context";
 import { RequestsList } from "./RequestsList";
 
 export interface ActivityViewProps {
@@ -57,6 +58,10 @@ export interface ActivityViewProps {
   signMessage: (message: string) => Promise<string | null>;
   /** Active scope — selects which API key's settlements to show. */
   scope: Scope;
+  /** Custodial (email, no EOA) context. When active the view shows an honest
+   *  empty ledger (no signed history fetch is possible), never the marketing
+   *  DEMO rows — those would read as fabricated movement on a real account. */
+  custodial?: DashboardCustodial | null;
 }
 
 // ── Reused data shapes (mirror the server / v1 dashboard) ────────────────────
@@ -436,7 +441,8 @@ export function ActivityView(props: ActivityViewProps) {
   );
 }
 
-function ActivityViewInner({ ownerAddress, signMessage, scope }: ActivityViewProps) {
+function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: ActivityViewProps) {
+  const custodialActive = !!custodial?.active;
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -689,7 +695,9 @@ function ActivityViewInner({ ownerAddress, signMessage, scope }: ActivityViewPro
   // an honest empty state — NOT six fabricated dollar-amount rows that read as
   // real movement on their account. (loading / err render their own states via
   // the !demoMode branches in the table below.)
-  const demoMode = !ownerAddress;
+  // Custodial: an authenticated real account with no EOA — never show the
+  // marketing fill (fabricated dollar rows); render the honest empty ledger.
+  const demoMode = !ownerAddress && !custodialActive;
 
   // Source the table inputs from demo or live data behind one switch so the
   // downstream scope/rail/filter pipeline is identical for both paths.
@@ -899,7 +907,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope }: ActivityViewPro
                   {tab === "request" ? "Payment requests" : "Settlement activity"}
                 </div>
                 {demoMode && <PreviewChip connected={!!ownerAddress} />}
-                {demoMode && <ScopeChip label={scope === "trial" ? "Trial · BNB" : "Multichain · 12 chains"} />}
+                {demoMode && <ScopeChip label={scope === "trial" ? "Trial · BNB + Avax" : "Multichain · 12 chains"} />}
               </div>
               <div style={{ color: v2.muted, fontSize: fs.body, marginTop: 6, maxWidth: 460, lineHeight: 1.5 }}>
                 {tab === "request" ? (
@@ -1031,7 +1039,7 @@ function ActivityStatsStrip({
     stats.push({
       label: "Sponsored TXs Left",
       value: fmtNum(sponsoredLeft),
-      sub: scope === "trial" ? "trial · BNB only" : `${scope} plan`,
+      sub: scope === "trial" ? "trial · BNB + Avax" : `${scope} plan`,
     });
   }
 

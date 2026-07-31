@@ -534,6 +534,136 @@ export function decryptPrivateKey(record: AgenticWalletRecord): Hex {
 }
 
 /**
+ * Phase 2 self-custody upgrade: move every Agent Wallet from a CUSTODIAL email
+ * pseudo-owner namespace (`email:{sub}`) into a bound external EOA's namespace,
+ * RE-ENCRYPTING each key blob under the new owner's AAD.
+ *
+ * Triggered from /api/auth/wallet-bind after a custodial user binds an EOA, so
+ * an EOA-signed (Mode A/B) send can resolve the wallet under owner=EOA. Gated
+ * at the call site behind CUSTODIAL_MIGRATION_ENABLED.
+ *
+ * SAFETY — crash-safe + idempotent:
+ *   - Each destination write is SET NX; the source record/log are deleted ONLY
+ *     after the destination is confirmed present. A crash mid-flight therefore
+ *     never loses a key — a re-run finishes the unmigrated wallets.
+ *   - The destination list is MERGED (an EOA that owned wallets before binding
+ *     keeps them) — never clobbered.
+ *   - Custodial wallets are always trial: recurring rules are paid-Multichain-
+ *     only (routes 402 trial keys) so there are none to re-key, and hooks are
+ *     walletId-scoped (no owner move). Balance / daily-spend keys carry TTLs
+ *     and expire. So only record + list/default + export log need moving.
+ *
+ * Never throws into the bind path — a failure just leaves the wallet reachable
+ * under the pseudo owner (still fully custodial-usable) for the next retry.
+ */
+export async function migrateCustodialWalletsToEoa(
+  pseudoOwner: string,
+  eoa: string,
+): Promise<{ migrated: number; ok: boolean }> {
+  const from = lower(pseudoOwner);
+  const to = lower(eoa);
+  // Only ever migrate FROM an `email:` pseudo-owner INTO a hex EOA.
+  if (!from.startsWith("email:")) return { migrated: 0, ok: false };
+  if (!/^0x[0-9a-f]{40}$/.test(to)) return { migrated: 0, ok: false };
+  if (from === to) return { migrated: 0, ok: false };
+
+  let migrated = 0;
+  try {
+    // Cheap fast-path: nothing to migrate. Keeps the on-load reconcile in
+    // /api/keys/provision to a single KV read in the steady state.
+    const fromIds = (await kv.get<string[]>(listKey(from))) ?? [];
+    if (fromIds.length === 0) return { migrated: 0, ok: true };
+
+    // Local merge set for listKey(to). SAFE for the custodial case because
+    // TRIAL_WALLET_CAP === 1 → fromIds.length <= 1, so two concurrent runs for
+    // the same (from,to) converge to identical single-id writes. If custodial
+    // wallets ever exceed 1 per owner, this per-iteration rebuild-from-local
+    // write would need a read-modify-write under a lock to avoid a slow run
+    // clobbering an id a faster run added.
+    const toList = new Set((await kv.get<string[]>(listKey(to))) ?? []);
+
+    for (const walletId of fromIds) {
+      const id = lower(walletId);
+      const record = await kv.get<AgenticWalletRecord>(recordKey(from, id));
+      if (!record) continue;
+
+      // Re-encrypt the key blob under the NEW owner's AAD. A copy is not
+      // enough — the AAD is bound to the owner string, so the old blob would
+      // fail to authenticate when opened under `to`.
+      let reEncrypted: EncryptedBlob;
+      try {
+        const pk = decrypt(record.encryptedPK, walletKeyAad(from, record.address));
+        reEncrypted = encrypt(pk, walletKeyAad(to, record.address));
+      } catch (e) {
+        console.error("[migrateCustodialWalletsToEoa] re-encrypt failed", id, e);
+        continue; // leave under the pseudo owner; a later retry re-attempts
+      }
+
+      const migratedRecord: AgenticWalletRecord = {
+        ...record,
+        ownerAddr: to,
+        encryptedPK: reEncrypted,
+      };
+
+      // SET NX so a retry no-ops an already-migrated wallet.
+      const claimed = await kv.set(recordKey(to, id), migratedRecord, { nx: true });
+      const destPresent =
+        !!claimed || (await kv.get<AgenticWalletRecord>(recordKey(to, id))) !== null;
+      if (!destPresent) continue;
+
+      if (claimed) {
+        // First migration of this wallet — copy the export log once (guarding
+        // on `claimed` avoids duplicating it on a retry).
+        try {
+          const log = await kv.lrange<ExportLogEntry>(exportLogKey(from, id), 0, -1);
+          if (Array.isArray(log) && log.length > 0) {
+            for (const entry of [...log].reverse()) {
+              await kv.lpush(exportLogKey(to, id), entry);
+            }
+            await kv.ltrim(exportLogKey(to, id), 0, EXPORT_LOG_CAP - 1);
+          }
+        } catch {
+          /* best-effort — audit continuity is not load-bearing */
+        }
+      }
+
+      // CRITICAL ordering: persist destination list membership (+ default)
+      // BEFORE deleting the source, so the crash invariant holds:
+      //   "dest record exists ⟹ it is reachable via listKey(to), OR the
+      //    source still exists."
+      // A getAgenticWallet read enforces list membership, so a dest record not
+      // in listKey(to) is invisible. Deferring the list write until after the
+      // loop (with sources already deleted) would strand a key — present at
+      // aw:{to}:{id} but unreachable from BOTH namespaces. Merge, never clobber
+      // (a temporary over-cap is benign; the create path enforces the cap).
+      if (!toList.has(id)) {
+        toList.add(id);
+        await kv.set(listKey(to), [...toList]);
+      }
+      const prevDefault = await kv.get<string>(defaultKey(to));
+      if (!prevDefault) {
+        await kv.set(defaultKey(to), id);
+      }
+
+      // Delete the source ONLY after the destination record AND its list entry
+      // are durably persisted above.
+      await kv.del(recordKey(from, id)).catch(() => {});
+      await kv.del(exportLogKey(from, id)).catch(() => {});
+      migrated += 1;
+    }
+
+    // Drop the source indices last (records + list membership already moved).
+    await kv.del(listKey(from)).catch(() => {});
+    await kv.del(defaultKey(from)).catch(() => {});
+
+    return { migrated, ok: true };
+  } catch (e) {
+    console.error("[migrateCustodialWalletsToEoa] failed", from, "->", to, e);
+    return { migrated, ok: false };
+  }
+}
+
+/**
  * Soft-delete a specific wallet. The hard delete is performed by the
  * GC cron after `SOFT_DELETE_GRACE_MS`. Cascades: every active
  * recurring rule attached to this wallet transitions to

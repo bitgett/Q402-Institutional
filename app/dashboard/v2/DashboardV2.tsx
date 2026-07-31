@@ -20,7 +20,7 @@
  * layers can auth via getAuthCreds.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@/app/context/WalletContext";
 import Link from "next/link";
@@ -43,7 +43,7 @@ export default function DashboardV2({
    *  with the on-screen scope instead of frozen at its mount value. */
   onScopeChange?: (scope: Scope) => void;
 } = {}) {
-  const { address, signMessage } = useWallet();
+  const { address, signMessage, connect } = useWallet();
   const router = useRouter();
   // Initial view is deep-linkable via ?view= (e.g. friendly-error CTAs that
   // point at the Treasury gas tank or the Wallets clear-delegation action).
@@ -123,9 +123,36 @@ export default function DashboardV2({
     if (identity.hasPaid === false && scope !== "trial") setScope("trial");
   }
 
+  // Custodial mode: an email user with no external wallet, driven off the
+  // apiKey (reads via /info-by-key, sends via Mode C). Published by page.tsx
+  // through the identity context; null for wallet-connected + EOA users, so
+  // every EOA code path below is completely unchanged for them. Custodial
+  // users see the FULL dashboard — every nav tab and every view, exactly like a
+  // connected user — but the EOA-only surfaces render dimmed + click-disabled.
+  // The money-movement core (WalletsView: balance, Receive, Send, Withdraw) and
+  // the live API key stay fully usable via the apiKey; connecting a wallet
+  // un-dims everything.
+  const custodial = identity.custodial;
+  const custodialActive = !!custodial?.active;
+
+  // Custodial is trial-scoped (BNB + Avalanche). Scope is forced to trial (a
+  // custodial user can't run multichain without an EOA), but the nav + every
+  // view stay visible — the non-Wallets views just render dimmed below.
+  const effectiveScope: Scope = custodialActive ? "trial" : scope;
+  const effectiveView: V2ViewId = view;
+
   // Shared props every view consumes. signMessage from WalletContext is
   // already non-null typed; views forward it to the agentic data layer.
-  const viewProps = { ownerAddress: address, signMessage, scope };
+  const viewProps = { ownerAddress: address, signMessage, scope: effectiveScope };
+
+  // Custodial dim treatment for the EOA-only views (Activity / Treasury /
+  // Developer / Escrow): shown in full, greyed out, pointer-events off. The CTA
+  // banner above them routes to wallet-connect (self-custody upgrade).
+  const custodialDim: CSSProperties = {
+    opacity: 0.5,
+    pointerEvents: "none",
+    filter: "grayscale(0.35)",
+  };
 
   return (
     <div
@@ -220,10 +247,15 @@ export default function DashboardV2({
             </span>
           </Link>
 
-          <TopNav active={view} onChange={selectView} />
+          <TopNav active={effectiveView} onChange={selectView} />
 
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <ScopeChip scope={scope} onChange={selectScope} />
+            {/* Scope chip stays visible for custodial too; Multichain needs an
+                EOA, so tapping it routes to wallet-connect instead of switching. */}
+            <ScopeChip
+              scope={effectiveScope}
+              onChange={custodialActive ? () => { void connect(); } : selectScope}
+            />
             {/* Real connect flow (MetaMask / OKX modal) — same component the
                 landing nav uses, so disconnected users can actually connect. */}
             <WalletButton />
@@ -249,13 +281,54 @@ export default function DashboardV2({
             so the slot adds no empty bar. */}
         <DashboardBanners />
 
-        {/* View router. key={view} re-mounts on switch so the enter animation replays. */}
-        <div key={view} className="v2-view-enter">
-          {view === "wallets" && <WalletsView {...viewProps} onNavigate={selectView} />}
-          {view === "activity" && <ActivityView {...viewProps} />}
-          {view === "treasury" && <TreasuryView {...viewProps} />}
-          {view === "developer" && <DeveloperView {...viewProps} />}
-          {view === "escrow" && <EscrowView {...viewProps} />}
+        {/* View router. key re-mounts on switch so the enter animation replays.
+            Custodial users see every view: Wallets is the live apiKey console
+            (its own dim treatment inside); the other four render in full but
+            dimmed + click-disabled, behind a Connect-wallet CTA. EOA users are
+            byte-for-byte unchanged. */}
+        <div key={effectiveView} className="v2-view-enter">
+          {effectiveView === "wallets" && (
+            <WalletsView {...viewProps} custodial={custodial} onNavigate={selectView} />
+          )}
+          {/* Developer + Activity are usable without a self-custody wallet:
+              Developer hosts the live Free Trial API key (its normal home),
+              Activity is read-only history. Rendered normally for custodial. */}
+          {effectiveView === "developer" && <DeveloperView {...viewProps} custodial={custodial} />}
+          {effectiveView === "activity" && <ActivityView {...viewProps} custodial={custodial} />}
+          {/* Treasury (gas tank) + Escrow are self-custody-wallet actions: shown
+              in full but dimmed + click-disabled for custodial, behind a
+              Connect-wallet CTA. */}
+          {(effectiveView === "treasury" || effectiveView === "escrow") && (
+            <>
+              {custodialActive && (
+                <button
+                  type="button"
+                  onClick={() => { void connect(); }}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    marginBottom: 14,
+                    background: "rgba(255,255,255,.03)",
+                    border: `1px solid ${v2.line}`,
+                    borderRadius: 12,
+                    padding: "12px 16px",
+                    color: v2.text,
+                    cursor: "pointer",
+                    fontFamily: bodyFont,
+                  }}
+                >
+                  <span style={{ fontWeight: 600 }}>Connect a wallet to unlock this view ↗</span>
+                  <span style={{ color: v2.muted, marginLeft: 8, fontSize: 13 }}>
+                    Preview — the gas tank and escrow are managed with a self-custody wallet.
+                  </span>
+                </button>
+              )}
+              <div style={custodialActive ? custodialDim : undefined}>
+                {effectiveView === "treasury" && <TreasuryView {...viewProps} />}
+                {effectiveView === "escrow" && <EscrowView {...viewProps} />}
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

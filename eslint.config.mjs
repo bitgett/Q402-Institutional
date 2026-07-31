@@ -6,6 +6,7 @@ const config = [
     ignores: [
       ".next/**",
       "node_modules/**",
+      "mcp-server/**",
       "public/q402-sdk.js",
       "coverage/**",
     ],
