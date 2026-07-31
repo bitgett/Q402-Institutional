@@ -158,6 +158,11 @@ export default function DashboardPage() {
   const [custodialWallet, setCustodialWallet] = useState<{ walletId: string; address: string } | null>(null);
   const [custodialState, setCustodialState] = useState<"idle" | "loading" | "ready" | "off" | "error">("idle");
   const custodialEnsuredRef = useRef(false);
+  // Deadline guard for the custodial provisioning loader: if a candidate's
+  // trial key + ensure haven't settled in time, stop holding the loader and
+  // fall through to the email-only view rather than hang. Set by the effect
+  // near the ensure trigger below.
+  const [custodialWaitTimedOut, setCustodialWaitTimedOut] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -303,11 +308,18 @@ export default function DashboardPage() {
     setCustodialState("loading");
     let cancelled = false;
     (async () => {
+      // Bound the ensure round-trip: a hung request would otherwise leave the
+      // user stuck on the "Setting up…" loader forever. On timeout the fetch
+      // aborts → the catch sets "error" → we fall back to the email-only view.
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12_000);
       try {
         const res = await fetch("/api/wallet/agentic/ensure", {
           method: "POST",
           credentials: "include",
+          signal: controller.signal,
         });
+        clearTimeout(timeoutId);
         if (cancelled) return;
         if (!res.ok) {
           // 404 = feature flag off server-side; anything else = transient.
@@ -323,6 +335,7 @@ export default function DashboardPage() {
           setCustodialState("error");
         }
       } catch {
+        clearTimeout(timeoutId);
         if (!cancelled) setCustodialState("error");
       }
     })();
@@ -330,6 +343,17 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [emailSession, isConnected, sessionTrial.apiKey]);
+
+  // Loader deadline (see custodialWaitTimedOut). Runs while a custodial
+  // candidate is still settling (trial key + ensure); after the deadline it
+  // flips the flag so the provisioning loader gives way to the email-only view.
+  useEffect(() => {
+    if (!custodialOnboardingEnabled()) return;
+    if (!emailSession || emailSession.address || isConnected) return;
+    if (custodialState === "ready" || custodialState === "off" || custodialState === "error") return;
+    const t = setTimeout(() => setCustodialWaitTimedOut(true), 12_000);
+    return () => clearTimeout(t);
+  }, [emailSession, isConnected, custodialState]);
 
   useEffect(() => {
     if (!address) return;
@@ -631,8 +655,9 @@ export default function DashboardPage() {
     !!emailSession &&
     !emailSession.address &&
     !isConnected &&
-    !!sessionTrial.apiKey &&
-    (custodialState === "idle" || custodialState === "loading");
+    !custodialReady &&
+    (custodialState === "idle" || custodialState === "loading") &&
+    !custodialWaitTimedOut;
   if (mounted && custodialProvisioning) {
     return (
       <div className="min-h-screen flex items-center justify-center text-white/40 text-sm" style={{ background: "#0B1220" }}>

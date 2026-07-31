@@ -294,7 +294,7 @@ export default function DashboardV2({
               Developer hosts the live Free Trial API key (its normal home),
               Activity is read-only history. Rendered normally for custodial. */}
           {effectiveView === "developer" && <DeveloperView {...viewProps} custodial={custodial} />}
-          {effectiveView === "activity" && <ActivityView {...viewProps} />}
+          {effectiveView === "activity" && <ActivityView {...viewProps} custodial={custodial} />}
           {/* Treasury (gas tank) + Escrow are self-custody-wallet actions: shown
               in full but dimmed + click-disabled for custodial, behind a
               Connect-wallet CTA. */}

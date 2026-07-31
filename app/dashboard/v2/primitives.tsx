@@ -145,19 +145,14 @@ const NAV_ITEMS: { id: V2ViewId; label: string }[] = [
 export function TopNav({
   active,
   onChange,
-  items,
 }: {
   active: V2ViewId;
   onChange: (id: V2ViewId) => void;
-  /** Restrict the nav to this subset of views (e.g. a custodial user gets
-   *  wallets + developer only). Undefined = the full nav. */
-  items?: V2ViewId[];
 }) {
   // On phones the 4 pills can't fit one rigid flex row, so they overflow the
   // viewport. Below 480px switch to a full-width 2×2 grid (the topbar already
   // wraps the nav onto its own row at ≤760px). Desktop is untouched.
   const isMobile = useIsMobile(480);
-  const shownItems = items ? NAV_ITEMS.filter((i) => items.includes(i.id)) : NAV_ITEMS;
   return (
     <nav
       style={{
@@ -171,7 +166,7 @@ export function TopNav({
         background: "rgba(255,255,255,.022)",
       }}
     >
-      {shownItems.map((item) => {
+      {NAV_ITEMS.map((item) => {
         const isActive = item.id === active;
         return (
           <button

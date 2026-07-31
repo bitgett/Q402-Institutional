@@ -1608,10 +1608,16 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                           <div style={styles.sub}>Relayer gas · pre-funded · sponsors every settlement</div>
                         </div>
                       </div>
-                      <div style={{ font: `600 19px ${displayFont}` }}>{!demoMode && gasTankError ? "—" : fmtUsd(vmGasTank.usd)}</div>
+                      <div style={{ font: `600 ${custodialActive ? 15 : 19}px ${displayFont}`, color: custodialActive ? v2.mint : undefined }}>
+                        {custodialActive ? "Sponsored" : !demoMode && gasTankError ? "—" : fmtUsd(vmGasTank.usd)}
+                      </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 14, flexWrap: "wrap" }}>
-                      {!demoMode && gasTankError ? (
+                      {custodialActive ? (
+                        <span style={{ color: v2.muted, fontSize: fs.label }}>
+                          Q402 covers gas on your trial — no top-up needed.
+                        </span>
+                      ) : !demoMode && gasTankError ? (
                         <span style={{ color: v2.muted, fontSize: fs.label }}>
                           Balance unavailable — couldn&apos;t reach the gas-tank service. Retry shortly.
                         </span>
