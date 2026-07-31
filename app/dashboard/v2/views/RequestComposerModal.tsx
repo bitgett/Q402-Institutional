@@ -89,7 +89,7 @@ export function RequestComposerModal({
   useEffect(() => setMounted(true), []);
 
   // Trial scope is BNB-only, mirroring the rest of the dashboard.
-  const chainOptions = useMemo(() => (scope === "trial" ? ["bnb"] : ALL_CHAINS), [scope]);
+  const chainOptions = useMemo(() => (scope === "trial" ? ["bnb", "avax"] : ALL_CHAINS), [scope]);
   useEffect(() => {
     if (!chainOptions.includes(chain)) setChain(chainOptions[0]);
   }, [chainOptions, chain]);

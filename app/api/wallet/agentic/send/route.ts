@@ -815,22 +815,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 401 },
       );
     }
-    if (isTrial && body.chain !== "bnb") {
+    if (isTrial && body.chain !== "bnb" && body.chain !== "avax") {
       await refundAndRelease();
       return NextResponse.json(
         {
           error: "TRIAL_BNB_ONLY",
           message:
-            "Trial apiKeys can only settle on BNB Chain. Present the " +
+            "Trial apiKeys settle on BNB Chain + Avalanche only. Present the " +
             "Multichain key (or omit apiKey + sign the owner challenge) " +
-            "for non-BNB sends.",
+            "for other chains.",
         },
         { status: 402 },
       );
     }
     apiKey = presented;
   } else {
-    apiKey = body.chain === "bnb" ? sub?.trialApiKey || sub?.apiKey : sub?.apiKey;
+    apiKey = (body.chain === "bnb" || body.chain === "avax") ? sub?.trialApiKey || sub?.apiKey : sub?.apiKey;
   }
 
   if (!apiKey) {

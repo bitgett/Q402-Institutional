@@ -899,7 +899,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope }: ActivityViewPro
                   {tab === "request" ? "Payment requests" : "Settlement activity"}
                 </div>
                 {demoMode && <PreviewChip connected={!!ownerAddress} />}
-                {demoMode && <ScopeChip label={scope === "trial" ? "Trial · BNB" : "Multichain · 12 chains"} />}
+                {demoMode && <ScopeChip label={scope === "trial" ? "Trial · BNB + Avax" : "Multichain · 12 chains"} />}
               </div>
               <div style={{ color: v2.muted, fontSize: fs.body, marginTop: 6, maxWidth: 460, lineHeight: 1.5 }}>
                 {tab === "request" ? (
@@ -1031,7 +1031,7 @@ function ActivityStatsStrip({
     stats.push({
       label: "Sponsored TXs Left",
       value: fmtNum(sponsoredLeft),
-      sub: scope === "trial" ? "trial · BNB only" : `${scope} plan`,
+      sub: scope === "trial" ? "trial · BNB + Avax" : `${scope} plan`,
     });
   }
 

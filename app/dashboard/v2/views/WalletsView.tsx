@@ -1100,7 +1100,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
                       <span style={styles.badge}>
                         {(demoMode ? scope === "multichain" : multichainActive)
                           ? "Multichain · 12 chains"
-                          : "Trial · BNB"}
+                          : "Trial · BNB + Avax"}
                       </span>
                       {agentNum && <span style={styles.badge}>ERC-8004 #{agentNum}</span>}
                       {/* ERC-8004 registration CTA — a clickable pill in the badge
@@ -1836,7 +1836,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate }: Wa
           signMessage={signMessage}
           perTxMaxUsd={activeWallet.perTxMaxUsd}
           dailyLimitUsd={activeWallet.dailyLimitUsd}
-          allowedChains={multichainActive ? undefined : ["bnb"]}
+          allowedChains={multichainActive ? undefined : ["bnb", "avax"]}
           onClose={() => setSendOpen(false)}
           onSent={() => {
             setSendOpen(false);
