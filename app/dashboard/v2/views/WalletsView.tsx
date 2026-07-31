@@ -1764,61 +1764,10 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 
         {/* ── Col 3 · Right rail ──────────────────────────────────────── */}
         <aside className="v2-right" style={styles.right}>
-          {/* Custodial-only, pinned on top: the live Free Trial API key + a
-              Connect-wallet upgrade CTA. The rest of the rail below is shown
-              to everyone; for a custodial user it renders dimmed + click-through
-              disabled (never removed) via the wrapper that follows. */}
-          {custodialActive && (
-            <>
-              <Surface style={styles.sideCard}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <Eyebrow>Free Trial API key</Eyebrow>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!custodialApiKey) return;
-                      void navigator.clipboard?.writeText(custodialApiKey).then(() => {
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 1500);
-                      });
-                    }}
-                    style={{ border: 0, background: "none", color: v2.yellow, fontSize: fs.label, cursor: "pointer", padding: 0 }}
-                  >
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                </div>
-                <div style={{ background: v2.inputFill, border: `1px solid ${v2.line}`, borderRadius: 10, padding: "11px 12px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, color: "rgba(255,255,255,.85)", wordBreak: "break-all", lineHeight: 1.5 }}>
-                  {custodialApiKey || "—"}
-                </div>
-                <div style={{ marginTop: 8, fontSize: fs.micro, color: v2.muted2, lineHeight: 1.5 }}>
-                  2,000 sponsored TX on BNB Chain + Avalanche. Tap <strong style={{ color: v2.text }}>Receive</strong> to
-                  fund with USDC, then paste this key into the Q402 MCP. Keep it secret.
-                </div>
-              </Surface>
-              <button
-                type="button"
-                onClick={() => { void connect(); }}
-                style={{
-                  width: "100%",
-                  textAlign: "left",
-                  background: "rgba(255,255,255,.03)",
-                  border: `1px solid ${v2.line}`,
-                  borderRadius: 14,
-                  padding: "13px 15px",
-                  cursor: "pointer",
-                  color: v2.text,
-                }}
-              >
-                <div style={{ font: `600 ${fs.base}px ${displayFont}` }}>Connect wallet to unlock ↗</div>
-                <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 4, lineHeight: 1.5 }}>
-                  Policy, automation, guardrails, bridging and staking need a self-custody wallet. Connect one to enable them.
-                </span>
-              </button>
-            </>
-          )}
-          {/* Shared rail. For a custodial user the whole group is dimmed and
-              click-disabled (visible, never stripped); Connect wallet above
-              unlocks it. */}
+          {/* Shared rail — identical to the connected dashboard. For a custodial
+              user the whole group is dimmed + click-disabled (visible, never
+              stripped); connecting a wallet un-dims it. The Free Trial API key
+              lives on the Developer tab, its normal home — not here. */}
           <div style={custodialActive ? { opacity: 0.5, pointerEvents: "none", filter: "grayscale(0.35)" } : undefined}>
           {/* Payment requests — compact create card. The invoice list lives in
               Activity → Requests; this card is just the "bill someone" action. */}

@@ -290,7 +290,15 @@ export default function DashboardV2({
           {effectiveView === "wallets" && (
             <WalletsView {...viewProps} custodial={custodial} onNavigate={selectView} />
           )}
-          {effectiveView !== "wallets" && (
+          {/* Developer + Activity are usable without a self-custody wallet:
+              Developer hosts the live Free Trial API key (its normal home),
+              Activity is read-only history. Rendered normally for custodial. */}
+          {effectiveView === "developer" && <DeveloperView {...viewProps} custodial={custodial} />}
+          {effectiveView === "activity" && <ActivityView {...viewProps} />}
+          {/* Treasury (gas tank) + Escrow are self-custody-wallet actions: shown
+              in full but dimmed + click-disabled for custodial, behind a
+              Connect-wallet CTA. */}
+          {(effectiveView === "treasury" || effectiveView === "escrow") && (
             <>
               {custodialActive && (
                 <button
@@ -311,13 +319,11 @@ export default function DashboardV2({
                 >
                   <span style={{ fontWeight: 600 }}>Connect a wallet to unlock this view ↗</span>
                   <span style={{ color: v2.muted, marginLeft: 8, fontSize: 13 }}>
-                    Preview — Activity, Treasury, Escrow and Developer tools need a self-custody wallet.
+                    Preview — the gas tank and escrow are managed with a self-custody wallet.
                   </span>
                 </button>
               )}
               <div style={custodialActive ? custodialDim : undefined}>
-                {effectiveView === "developer" && <DeveloperView {...viewProps} />}
-                {effectiveView === "activity" && <ActivityView {...viewProps} />}
                 {effectiveView === "treasury" && <TreasuryView {...viewProps} />}
                 {effectiveView === "escrow" && <EscrowView {...viewProps} />}
               </div>

@@ -620,6 +620,27 @@ export default function DashboardPage() {
     custodialState === "ready" &&
     !!custodialWallet;
 
+  // Custodial provisioning window — the flag is on and this email user is a
+  // custodial candidate (no bound wallet, has the trial key) whose Agent Wallet
+  // is still being ensured. Show a light loader here instead of flashing the
+  // legacy email-only "Welcome" view and then snapping to the dashboard, which
+  // read as an unwanted redirect. Once ensure resolves, custodialReady flips and
+  // the dashboard renders; on off/error we fall through to the email view below.
+  const custodialProvisioning =
+    custodialOnboardingEnabled() &&
+    !!emailSession &&
+    !emailSession.address &&
+    !isConnected &&
+    !!sessionTrial.apiKey &&
+    (custodialState === "idle" || custodialState === "loading");
+  if (mounted && custodialProvisioning) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-white/40 text-sm" style={{ background: "#0B1220" }}>
+        Setting up your Agent Wallet…
+      </div>
+    );
+  }
+
   // Email-only view: user signed in via Google / magic-link.
   //   - !isConnected → pure email-only (the "API key fast path" landing)
   //   - skipClaimPrompt && !emailSession.address && isConnected → user

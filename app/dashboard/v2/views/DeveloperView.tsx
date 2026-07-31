@@ -53,7 +53,7 @@ import {
 } from "../primitives";
 import { v2, glass, subCard, fs, type Scope } from "../theme";
 import { CheckIcon, XIcon, SparkIcon, TimerIcon } from "../logos";
-import { useDashboardIdentity } from "../identity-context";
+import { useDashboardIdentity, type DashboardCustodial } from "../identity-context";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { MCP_VERSION as MCP_PKG_VERSION } from "@/app/lib/version";
@@ -198,6 +198,10 @@ export interface DeveloperViewProps {
   signMessage: (message: string) => Promise<string | null>;
   /** Active scope - selects which API key is highlighted + playground chains. */
   scope: Scope;
+  /** Custodial (email, no EOA) context. When active, the Trial key card + MCP
+   *  setup surface the real apiKey the custodial user already holds (no signed
+   *  provision read is possible without an EOA). Null for every EOA user. */
+  custodial?: DashboardCustodial | null;
 }
 
 // ── Shape returned by the provision endpoint we actually read ────────────────
@@ -2055,7 +2059,7 @@ function DocsCard() {
 }
 
 // ── View ─────────────────────────────────────────────────────────────────────
-export function DeveloperView({ ownerAddress, signMessage, scope }: DeveloperViewProps) {
+export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: DeveloperViewProps) {
   const isMobile = useIsMobile();
   const [activeSection, setActiveSection] = useState<SectionId>("credentials");
   const {
@@ -2089,6 +2093,13 @@ export function DeveloperView({ ownerAddress, signMessage, scope }: DeveloperVie
     return apiKey ?? null;
   }, [identity]);
 
+  // Custodial (email, no EOA): no signed provision read runs, so surface the
+  // real trial apiKey the custodial context already carries. Only the Trial key
+  // card + MCP setup go live; the rest of the surface stays in its preview state
+  // (webhook / playground need an EOA and simply render sample data).
+  const custodialActive = !!custodial?.active;
+  const custodialApiKey = custodial?.apiKey ?? null;
+
   // Demo (preview) mode: no wallet connected, OR a wallet is connected but the
   // signed provision read hasn't landed yet. In this mode the whole surface
   // renders the DEMO dataset so it reads as complete at a glance, with Copy
@@ -2096,8 +2107,15 @@ export function DeveloperView({ ownerAddress, signMessage, scope }: DeveloperVie
   // loads, `dataLoaded` flips and the connected/real path below takes over.
   const demoMode = !ownerAddress || !dataLoaded;
 
-  // Sandbox key fed to the MCP card: real one when loaded, else demo sample.
-  const mcpSandboxKey = demoMode ? DEMO.sandboxKey : sandboxKey;
+  // The Trial key card is live for a custodial user even though the rest of the
+  // surface is demo: their key is real, copyable, and unlocked.
+  const trialCardKey = custodialActive ? (custodialApiKey ?? "") : demoMode ? DEMO.trialKey : trialKey;
+  const trialCardDemo = custodialActive ? false : demoMode;
+  const trialCardActive = custodialActive || (scope === "trial");
+
+  // Sandbox key fed to the MCP card: the real trial key for custodial, else the
+  // provisioned sandbox key (or the demo sample before it loads).
+  const mcpSandboxKey = custodialActive ? (custodialApiKey ?? "") : demoMode ? DEMO.sandboxKey : sandboxKey;
 
   // ── Trial credit gauge inputs ───────────────────────────────────────────
   // Prefer the canonical scoped quota the legacy page publishes (used/total/
@@ -2265,23 +2283,25 @@ export function DeveloperView({ ownerAddress, signMessage, scope }: DeveloperVie
               />
               <KeyCard
                 eyebrow="Trial API Key"
-                apiKey={demoMode ? DEMO.trialKey : trialKey}
-                tag="BNB"
+                apiKey={trialCardKey}
+                tag={custodialActive ? "BNB + AVAX" : "BNB"}
                 tagColor={v2.yellow}
                 sub={
-                  demoMode
+                  custodialActive
+                    ? "2,000 sponsored TX · 30-day trial · BNB + Avalanche"
+                    : demoMode
                     ? DEMO.trialSub
                     : `2,000 sponsored TX · 30-day trial${
                         isTrialActive && !showTrialGauge ? ` · ${trialCredits.toLocaleString()} left` : ""
                       }${trialDaysLeft != null && !showTrialGauge ? ` · ${trialDaysLeft}d left` : ""}`
                 }
-                active={scope === "trial"}
-                demo={demoMode}
-                locked={!trialKey}
+                active={trialCardActive}
+                demo={trialCardDemo}
+                locked={custodialActive ? false : !trialKey}
                 lockedNote={
                   ownerAddress ? "Start a trial to unlock" : "Connect wallet"
                 }
-                onRotate={rotateTrial}
+                onRotate={custodialActive ? undefined : rotateTrial}
                 footer={
                   showTrialGauge ? (
                     <TrialGauge
