@@ -6,14 +6,15 @@
  *
  * Response shape:
  *   {
- *     daily: [{ date, signups, activated, paid }],   // last 90 days, newest first
- *     cumulative: { signups, activated, paid },
- *     rates: { signup_to_activated, activated_to_paid, signup_to_paid },
+ *     daily: [{ date, signups, connected, activated, paid }],   // last 90 days, newest first
+ *     cumulative: { signups, connected, activated, paid },
+ *     rates: { signup_to_connected, connected_to_activated, signup_to_activated, activated_to_paid, signup_to_paid },
  *     meta: { scanned_apikeys, scanned_firstcalls, scanned_subs, as_of }
  *   }
  *
- * Definitions (from Spec SCA-263):
+ * Definitions (from Spec SCA-263 / SCA-275):
  *   signups   – unique addresses, bucketed by their earliest ApiKeyRecord.createdAt (D2)
+ *   connected – unique addresses with ≥1 ApiKeyRecord.firstUsedAt, bucketed by earliest firstUsedAt (D2.5)
  *   activated – addresses with a `firstcall:{addr}` key, bucketed by that value (D3)
  *   paid      – subscription with paidAt AND (amountUSD > 0 OR txHash non-empty),
  *               bucketed by paidAt (D4)
@@ -93,6 +94,7 @@ interface ApiKeyRecord {
   createdAt?: unknown;
   active?: unknown;
   plan?: unknown;
+  firstUsedAt?: unknown;
 }
 
 interface SubRecord {
@@ -118,9 +120,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const dateSet = new Set(dateList);
 
   // Mutable counters per date (initialised to 0)
-  const signupsByDay  = new Map<string, number>(dateList.map(d => [d, 0]));
-  const activatedByDay = new Map<string, number>(dateList.map(d => [d, 0]));
-  const paidByDay     = new Map<string, number>(dateList.map(d => [d, 0]));
+  const signupsByDay    = new Map<string, number>(dateList.map(d => [d, 0]));
+  const connectedByDay  = new Map<string, number>(dateList.map(d => [d, 0]));
+  const activatedByDay  = new Map<string, number>(dateList.map(d => [d, 0]));
+  const paidByDay       = new Map<string, number>(dateList.map(d => [d, 0]));
 
   // ── 1. apikey:* → signup dates ────────────────────────────────────────────
   // Scan all API-key records, find the earliest createdAt per address.
@@ -128,7 +131,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const apikeyKeys = await scanKeys("apikey:*");
   const apikeyVals = await mgetChunked<ApiKeyRecord>(apikeyKeys);
 
-  const earliestKey = new Map<string, string>(); // addr → earliest ISO
+  const earliestKey  = new Map<string, string>(); // addr → earliest createdAt ISO
+  const earliestUsed = new Map<string, string>(); // addr → earliest firstUsedAt ISO
   for (const rec of apikeyVals) {
     if (!rec || typeof rec !== "object") continue;
     const addr = typeof rec.address === "string" ? rec.address.toLowerCase() : "";
@@ -136,6 +140,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (!addr || !created) continue;
     const prev = earliestKey.get(addr);
     if (!prev || created < prev) earliestKey.set(addr, created);
+
+    // connected: track earliest firstUsedAt per address
+    const firstUsed = typeof rec.firstUsedAt === "string" ? rec.firstUsedAt : "";
+    if (firstUsed) {
+      const prevUsed = earliestUsed.get(addr);
+      if (!prevUsed || firstUsed < prevUsed) earliestUsed.set(addr, firstUsed);
+    }
   }
 
   let cumSignups = 0;
@@ -144,6 +155,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (!d) continue;
     cumSignups++;
     if (dateSet.has(d)) signupsByDay.set(d, (signupsByDay.get(d) ?? 0) + 1);
+  }
+
+  let cumConnected = 0;
+  for (const [, firstUsed] of earliestUsed) {
+    const d = isoToDate(firstUsed);
+    if (!d) continue;
+    cumConnected++;
+    if (dateSet.has(d)) connectedByDay.set(d, (connectedByDay.get(d) ?? 0) + 1);
   }
 
   // ── 2. firstcall:* → activation dates ────────────────────────────────────
@@ -181,21 +200,25 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   // ── 4. Build response ─────────────────────────────────────────────────────
   const daily = dateList.map(date => ({
     date,
-    signups:   signupsByDay.get(date)  ?? 0,
+    signups:   signupsByDay.get(date)   ?? 0,
+    connected: connectedByDay.get(date) ?? 0,
     activated: activatedByDay.get(date) ?? 0,
-    paid:      paidByDay.get(date)     ?? 0,
+    paid:      paidByDay.get(date)      ?? 0,
   }));
 
   const cumulative = {
     signups:   cumSignups,
+    connected: cumConnected,
     activated: cumActivated,
     paid:      cumPaid,
   };
 
   const rates = {
-    signup_to_activated: safeDivide(cumActivated, cumSignups),
-    activated_to_paid:   safeDivide(cumPaid,      cumActivated),
-    signup_to_paid:      safeDivide(cumPaid,      cumSignups),
+    signup_to_connected:    safeDivide(cumConnected, cumSignups),
+    connected_to_activated: safeDivide(cumActivated, cumConnected),
+    signup_to_activated:    safeDivide(cumActivated, cumSignups),
+    activated_to_paid:      safeDivide(cumPaid,      cumActivated),
+    signup_to_paid:         safeDivide(cumPaid,      cumSignups),
   };
 
   // Meta: scan counts for AC-11 (bounded scan evidence)

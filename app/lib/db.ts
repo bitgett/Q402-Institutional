@@ -75,6 +75,11 @@ interface ApiKeyRecord {
   active: boolean;
   plan: string;
   isSandbox?: boolean;
+  /** ISO timestamp of the first successful auth using this key. Written once
+   *  by getApiKeyRecord on the first successful lookup; never overwritten.
+   *  Used by funnel-metrics to bucket "connected" accounts (key installed in
+   *  a client). */
+  firstUsedAt?: string;
 }
 
 export interface WebhookConfig {
@@ -293,7 +298,17 @@ export function isCashPaidSubscription(sub?: Subscription | null): boolean {
 // ── API Keys ─────────────────────────────────────────────────────────────────
 
 export async function getApiKeyRecord(apiKey: string): Promise<ApiKeyRecord | null> {
-  return kv.get<ApiKeyRecord>(apiKeyRecKey(apiKey));
+  const record = await kv.get<ApiKeyRecord>(apiKeyRecKey(apiKey));
+  if (record && !record.firstUsedAt) {
+    const iso = new Date().toISOString();
+    try {
+      await kv.set(apiKeyRecKey(apiKey), { ...record, firstUsedAt: iso });
+      record.firstUsedAt = iso;
+    } catch (e) {
+      console.error("[getApiKeyRecord] firstUsedAt write failed", e);
+    }
+  }
+  return record;
 }
 
 export async function deactivateApiKey(apiKey: string) {

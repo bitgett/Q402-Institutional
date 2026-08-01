@@ -83,8 +83,10 @@ function daysAgoISO(n: number): string {
   return new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 }
 
-function mkApiKey(address: string, createdAt: string, plan = "paid") {
-  return { address, createdAt: `${createdAt}T00:00:00.000Z`, active: true, plan };
+function mkApiKey(address: string, createdAt: string, plan = "paid", firstUsedAt?: string) {
+  const rec: Record<string, unknown> = { address, createdAt: `${createdAt}T00:00:00.000Z`, active: true, plan };
+  if (firstUsedAt) rec.firstUsedAt = `${firstUsedAt}T06:00:00.000Z`;
+  return rec;
 }
 
 function mkSub(paidAt: string, amountUSD: number, txHash = "0xabc") {
@@ -373,5 +375,113 @@ describe("D4: paid account detection", () => {
     const res = await GET(authedReq() as never);
     const json = await res.json() as { cumulative: { paid: number } };
     expect(json.cumulative.paid).toBe(0);
+  });
+});
+
+// ── AC-18: connected level (five-stage funnel) ───────────────────────────────
+describe("AC-18: connected counts and rates", () => {
+  const ADDR_A = "0xaaaa000000000000000000000000000000000001";
+  const ADDR_B = "0xbbbb000000000000000000000000000000000002";
+  const ADDR_C = "0xcccc000000000000000000000000000000000003";
+
+  beforeEach(() => {
+    const today = todayISO();
+    const d2 = daysAgoISO(2);
+    const d5 = daysAgoISO(5);
+
+    // ADDR_A: signed up today, connected today (firstUsedAt set), not activated, not paid
+    storeSet(`apikey:key_a1`, mkApiKey(ADDR_A, today, "paid", today));
+
+    // ADDR_B: signed up 5 days ago (two keys; earliest wins for signup), connected 2 days ago,
+    //         activated 2 days ago, paid 2 days ago
+    storeSet(`apikey:key_b1`, mkApiKey(ADDR_B, d2, "paid", d2));
+    storeSet(`apikey:key_b2`, mkApiKey(ADDR_B, d5));  // earlier signup, no firstUsedAt
+    storeSet(`firstcall:${ADDR_B}`, `${d2}T10:00:00.000Z`);
+    storeSet(`sub:${ADDR_B}`, mkSub(d2, 9.99));
+
+    // ADDR_C: signed up 5 days ago, NOT connected (no firstUsedAt), not activated, paid
+    storeSet(`apikey:key_c1`, mkApiKey(ADDR_C, d5));
+    storeSet(`sub:${ADDR_C}`, mkSub(d5, 49.99));
+
+    setupScanMock();
+  });
+
+  it("cumulative.connected counts only addresses with firstUsedAt", async () => {
+    const res = await GET(authedReq() as never);
+    expect(res.status).toBe(200);
+    const json = await res.json() as { cumulative: { signups: number; connected: number; activated: number; paid: number } };
+    expect(json.cumulative.signups).toBe(3);    // A, B, C
+    expect(json.cumulative.connected).toBe(2);  // A, B (C has no firstUsedAt)
+    expect(json.cumulative.activated).toBe(1);  // B only
+    expect(json.cumulative.paid).toBe(2);       // B, C
+  });
+
+  it("daily.connected is bucketed by earliest firstUsedAt per address", async () => {
+    const today = todayISO();
+    const d2 = daysAgoISO(2);
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { daily: { date: string; connected: number }[] };
+    const todayRow = json.daily.find(r => r.date === today);
+    const d2Row    = json.daily.find(r => r.date === d2);
+    expect(todayRow?.connected).toBe(1); // A connected today
+    expect(d2Row?.connected).toBe(1);    // B connected 2 days ago
+  });
+
+  it("rates include signup_to_connected and connected_to_activated", async () => {
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as {
+      rates: { signup_to_connected: number; connected_to_activated: number; signup_to_activated: number; activated_to_paid: number; signup_to_paid: number };
+    };
+    // 2 connected / 3 signups ≈ 0.667
+    expect(json.rates.signup_to_connected).toBeCloseTo(2 / 3, 5);
+    // 1 activated / 2 connected = 0.5
+    expect(json.rates.connected_to_activated).toBeCloseTo(0.5, 5);
+  });
+
+  it("signup_to_connected and connected_to_activated are in [0, 1]", async () => {
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { rates: Record<string, number> };
+    for (const [key, val] of Object.entries(json.rates)) {
+      expect(Number.isNaN(val), `${key} should not be NaN`).toBe(false);
+      expect(val, `${key} >= 0`).toBeGreaterThanOrEqual(0);
+      expect(val, `${key} <= 1`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("multiple keys for same address deduplicate: uses earliest firstUsedAt", async () => {
+    store.clear();
+    allKeys.length = 0;
+    const d3 = daysAgoISO(3);
+    const d7 = daysAgoISO(7);
+    // Same address, two keys: key1 has firstUsedAt=d3, key2 has firstUsedAt=d7 (earlier)
+    storeSet(`apikey:key_multi1`, mkApiKey(ADDR_A, d7, "paid", d3));
+    storeSet(`apikey:key_multi2`, mkApiKey(ADDR_A, d3, "paid", d7));
+    setupScanMock();
+
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { connected: number }; daily: { date: string; connected: number }[] };
+    expect(json.cumulative.connected).toBe(1); // deduplicated to one address
+    const d7Row = json.daily.find(r => r.date === d7);
+    expect(d7Row?.connected).toBe(1); // bucketed at earliest firstUsedAt (d7)
+  });
+
+  it("zero connected when no keys have firstUsedAt", async () => {
+    store.clear();
+    allKeys.length = 0;
+    const today = todayISO();
+    storeSet(`apikey:key_no_used`, mkApiKey(ADDR_A, today)); // no firstUsedAt
+    setupScanMock();
+
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { connected: number }; rates: { signup_to_connected: number; connected_to_activated: number } };
+    expect(json.cumulative.connected).toBe(0);
+    expect(json.rates.signup_to_connected).toBe(0);
+    expect(json.rates.connected_to_activated).toBe(0);
+  });
+
+  it("response body still contains no PII with connected data", async () => {
+    const res = await GET(authedReq() as never);
+    const body = await res.text();
+    expect(/0x[0-9a-fA-F]{40}/.test(body)).toBe(false);
   });
 });
