@@ -988,6 +988,33 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Relay failed. Check your signature and parameters." }, { status: 400 });
   }
 
+  // ── 8b. firstCallAt — write once on first successful non-sandbox relay ───
+  // Stored in two places atomically: `firstcall:{addr}` (NX SET — the
+  // idempotency guard and funnel-metrics index) and the subscription mirror
+  // (picked up by the quota-sync write below, so the dashboard can surface
+  // it without an extra KV read). The NX write is the source of truth;
+  // the subscription mirror is best-effort and may lag by at most one relay.
+  //
+  // Fast-path: subscription.firstCallAt already set → skip entirely (no KV
+  // round-trip, satisfies the "no extra write for activated accounts" rule).
+  // Null-subscription accounts still get the standalone key written on every
+  // relay (NX is a no-op after the first time).
+  //
+  // Placement: after !result.success returns (so only successful calls write)
+  // and NOT inside after() (the write must be durable before the response;
+  // after() is for non-critical post-response work).
+  let firstCallAtIso: string | undefined;
+  if (!isSandbox && !subscription?.firstCallAt) {
+    const addr = keyRecord.address.toLowerCase();
+    const iso = new Date().toISOString();
+    try {
+      const wrote = await kv.set(`firstcall:${addr}`, iso, { nx: true });
+      if (wrote) firstCallAtIso = iso;
+    } catch (e) {
+      console.error("[relay] firstCallAt write failed (non-fatal):", e);
+    }
+  }
+
   // ── 9. Gas cost — computed directly from the receipt by relayer.ts ───────
   const gasCostNative = result.gasCostNative ?? 0;
 
@@ -1215,6 +1242,8 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
       [mirrorField]: creditRemaining,
       // Legacy sum mirror stays in sync for back-compat readers.
       quotaBonus: creditRemaining + otherScopeMirror,
+      // Mirror the firstCallAt from this relay if we just wrote it (NX succeeded).
+      ...(firstCallAtIso !== undefined ? { firstCallAt: firstCallAtIso } : {}),
     }).catch(e => console.error("[relay] quota mirror display sync failed (non-fatal):", e));
   }
 
