@@ -61,6 +61,12 @@ export interface Subscription {
   // see independent feature gates.
   trialApiKey?: string;
   trialSandboxApiKey?: string;
+  /** ISO timestamp of the account's first successful relay. Written once by
+   *  /api/relay on the first successful non-sandbox call; never overwritten.
+   *  Used by the funnel-metrics endpoint to bucket "activated" accounts.
+   *  The authoritative record lives at `firstcall:{addr}` (NX-guarded SET);
+   *  this field is a display mirror kept in sync by the relay quota-sync write. */
+  firstCallAt?: string;
 }
 
 interface ApiKeyRecord {
@@ -69,6 +75,11 @@ interface ApiKeyRecord {
   active: boolean;
   plan: string;
   isSandbox?: boolean;
+  /** ISO timestamp of the first successful auth using this key. Written once
+   *  by getApiKeyRecord on the first successful lookup; never overwritten.
+   *  Used by funnel-metrics to bucket "connected" accounts (key installed in
+   *  a client). */
+  firstUsedAt?: string;
 }
 
 export interface WebhookConfig {
@@ -287,7 +298,17 @@ export function isCashPaidSubscription(sub?: Subscription | null): boolean {
 // ── API Keys ─────────────────────────────────────────────────────────────────
 
 export async function getApiKeyRecord(apiKey: string): Promise<ApiKeyRecord | null> {
-  return kv.get<ApiKeyRecord>(apiKeyRecKey(apiKey));
+  const record = await kv.get<ApiKeyRecord>(apiKeyRecKey(apiKey));
+  if (record && !record.firstUsedAt) {
+    const iso = new Date().toISOString();
+    try {
+      await kv.set(apiKeyRecKey(apiKey), { ...record, firstUsedAt: iso });
+      record.firstUsedAt = iso;
+    } catch (e) {
+      console.error("[getApiKeyRecord] firstUsedAt write failed", e);
+    }
+  }
+  return record;
 }
 
 export async function deactivateApiKey(apiKey: string) {
