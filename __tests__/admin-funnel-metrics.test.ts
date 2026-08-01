@@ -351,9 +351,10 @@ describe("D4: paid account detection", () => {
     expect(json.cumulative.paid).toBe(1);
   });
 
-  it("counts account with txHash non-empty (amountUSD=0) as paid", async () => {
+  it("counts account with real on-chain txHash /^0x[0-9a-fA-F]{64}$/ (amountUSD=0) as paid", async () => {
     const today = todayISO();
-    storeSet("sub:addr2", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: "0xdeadbeef" });
+    const realHash = "0x" + "ab12cd34".repeat(8); // 64 hex chars
+    storeSet("sub:addr2", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: realHash });
     setupScanMock();
     const res = await GET(authedReq() as never);
     const json = await res.json() as { cumulative: { paid: number } };
@@ -375,6 +376,109 @@ describe("D4: paid account detection", () => {
     const res = await GET(authedReq() as never);
     const json = await res.json() as { cumulative: { paid: number } };
     expect(json.cumulative.paid).toBe(0);
+  });
+});
+
+// ── AC-1..AC-5: D4-v2 paid criterion ─────────────────────────────────────────
+describe("D4-v2: paid criterion AC-1..AC-5", () => {
+  const REAL_HASH = "0x" + "ab12cd34".repeat(8); // valid 64 hex-char tx hash
+
+  // AC-1: free-trial sentinel (google-signup) must not count as paid
+  it("AC-1: {amountUSD:0, txHash:'google-signup'} is NOT paid", async () => {
+    const today = todayISO();
+    storeSet("sub:ac1", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: "google-signup" });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(0);
+  });
+
+  // AC-2: admin_grant sentinel must not count as paid
+  it("AC-2: {amountUSD:0, txHash:'admin_grant:unknown'} is NOT paid", async () => {
+    const today = todayISO();
+    storeSet("sub:ac2", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: "admin_grant:unknown" });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(0);
+  });
+
+  // AC-3: genuine paid accounts count
+  it("AC-3a: {amountUSD:29} counts as paid", async () => {
+    const today = todayISO();
+    storeSet("sub:ac3a", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 29, txHash: "" });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(1);
+  });
+
+  it("AC-3b: {amountUSD:0, txHash: valid 64-char hex} counts as paid", async () => {
+    const today = todayISO();
+    storeSet("sub:ac3b", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: REAL_HASH });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(1);
+  });
+
+  // AC-4: boundary cases for txHash regex
+  it("AC-4a: txHash 0x + 63 hex chars (too short) is NOT paid", async () => {
+    const today = todayISO();
+    storeSet("sub:ac4a", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: "0x" + "a".repeat(63) });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(0);
+  });
+
+  it("AC-4b: txHash 0x + 65 hex chars (too long) is NOT paid", async () => {
+    const today = todayISO();
+    storeSet("sub:ac4b", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: "0x" + "a".repeat(65) });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(0);
+  });
+
+  it("AC-4c: txHash with non-hex char is NOT paid", async () => {
+    const today = todayISO();
+    storeSet("sub:ac4c", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: "0x" + "g".repeat(64) });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(0);
+  });
+
+  it("AC-4d: txHash with mixed-case valid 64-char hex counts as paid", async () => {
+    const today = todayISO();
+    // 0x + 64 chars, mixed upper/lower case — regex flag i is not used, must still match
+    const mixedCaseHash = "0xAaBbCcDdEeFf0011223344556677889900aAbBcCdDeEfF001122334455667788";
+    storeSet("sub:ac4d", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 0, txHash: mixedCaseHash });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(1);
+  });
+
+  // AC-5: conversion rate ≤ 1; denominator 0 → returns 0 not error
+  it("AC-5: conversion rate signup_to_paid ≤ 1 with paid > 0 signups", async () => {
+    const today = todayISO();
+    // 1 signup, 1 paid → rate = 1 (at the cap)
+    storeSet("apikey:ac5_key", mkApiKey("0xac05" + "0".repeat(36), today));
+    storeSet("sub:ac5_sub", { paidAt: `${today}T00:00:00.000Z`, amountUSD: 50, txHash: "" });
+    setupScanMock();
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { rates: { signup_to_paid: number }; cumulative: { paid: number } };
+    expect(json.cumulative.paid).toBe(1);
+    expect(json.rates.signup_to_paid).toBeLessThanOrEqual(1);
+  });
+
+  it("AC-5: signup_to_paid = 0 when signups = 0 (no error)", async () => {
+    // No data → all zeros, no division-by-zero error
+    const res = await GET(authedReq() as never);
+    const json = await res.json() as { rates: { signup_to_paid: number } };
+    expect(json.rates.signup_to_paid).toBe(0);
   });
 });
 

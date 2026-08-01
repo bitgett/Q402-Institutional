@@ -16,8 +16,9 @@
  *   signups   – unique addresses, bucketed by their earliest ApiKeyRecord.createdAt (D2)
  *   connected – unique addresses with ≥1 ApiKeyRecord.firstUsedAt, bucketed by earliest firstUsedAt (D2.5)
  *   activated – addresses with a `firstcall:{addr}` key, bucketed by that value (D3)
- *   paid      – subscription with paidAt AND (amountUSD > 0 OR txHash non-empty),
- *               bucketed by paidAt (D4)
+ *   paid      – subscription with paidAt AND (amountUSD > 0 OR txHash matches real on-chain
+ *               hash /^0x[0-9a-fA-F]{64}$/); sentinel strings excluded by design (D4-v2)
+ *               bucketed by paidAt (D4-v2)
  *
  * Auth: x-q402-admin-key header timing-safe-compared against ADMIN_SECRET.
  *
@@ -33,6 +34,9 @@ import { kv } from "@vercel/kv";
 export const runtime = "nodejs";
 
 const SCAN_COUNT   = 200;
+// D4-v2: real on-chain hashes are exactly 0x + 64 hex digits.
+// Sentinel strings ("google-signup", "admin_grant:unknown", etc.) never match.
+const TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 const MAX_SCAN_ITERS = 10_000;
 const MGET_CHUNK   = 100;
 const WINDOW_DAYS  = 90;
@@ -190,7 +194,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const paidAt = typeof sub.paidAt === "string" ? sub.paidAt : "";
     if (!paidAt) continue;
     const hasMoney = (typeof sub.amountUSD === "number" && sub.amountUSD > 0)
-      || (typeof sub.txHash === "string" && sub.txHash.length > 0);
+      || (typeof sub.txHash === "string" && TX_HASH_RE.test(sub.txHash));
     if (!hasMoney) continue;
     cumPaid++;
     const d = isoToDate(paidAt);
