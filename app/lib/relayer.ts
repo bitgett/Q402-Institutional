@@ -529,7 +529,14 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
       }),
     );
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash: txHash,
+      // Bounded so the wait can't outlive the serverless function budget
+      // (viem defaults to 180s, the route gets 60s). Overrunning returns a
+      // bodyless gateway 504 and the caller reports a landed tx as failed;
+      // a timeout error here is catchable and reportable instead.
+      timeout: 45_000,
+    });
     const gasUsed  = receipt.gasUsed        ?? 0n;
     const gasPrice = receipt.effectiveGasPrice ?? 0n;
     const gasCostNative = parseFloat(formatEther(gasUsed * gasPrice));
@@ -727,7 +734,14 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
     );
 
     // Wait for receipt
-    const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash: txHash,
+      // Bounded so the wait can't outlive the serverless function budget
+      // (viem defaults to 180s, the route gets 60s). Overrunning returns a
+      // bodyless gateway 504 and the caller reports a landed tx as failed;
+      // a timeout error here is catchable and reportable instead.
+      timeout: 45_000,
+    });
     const gasUsed  = receipt.gasUsed        ?? 0n;
     const gasPrice = receipt.effectiveGasPrice ?? 0n;
     const gasCostNative = parseFloat(formatEther(gasUsed * gasPrice));

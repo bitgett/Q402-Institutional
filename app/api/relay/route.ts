@@ -90,6 +90,13 @@ const MIN_GAS_BALANCE: Record<ChainKey, number> = {
 };
 
 
+// Settlement can't finish inside the platform's default 10s function budget:
+// broadcasting + waiting for a receipt regularly takes longer, and blowing the
+// budget returns a GATEWAY 504 with no body — so the caller (batch/send, or an
+// MCP client) sees "failed/aborted" for rows that actually landed on-chain.
+// Match the 60s used by /send and /batch, which call this route.
+export const maxDuration = 60;
+
 // Module-level step tracker — set immediately before each KV call inside
 // handleRelay so the catch block in POST can report which step blew up.
 // Race condition is acceptable for diagnosis (all concurrent calls are
