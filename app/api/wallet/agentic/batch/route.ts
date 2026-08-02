@@ -758,7 +758,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       });
     }
   } else if (rows.length > 1) {
-    restResults = await Promise.all(rows.slice(1).map(processRow));
+    // SEQUENTIAL, not Promise.all. Every row is broadcast by the SAME relayer
+    // EOA, so parallel rows race for one nonce: sendWithNonceRetry re-reads the
+    // pending count, collides again, and rows drop out with a generic "Relay
+    // failed" after exhausting their retries (measured: 1 of 5 lost on avax,
+    // and the backoff made the batch overrun its function budget). Serialising
+    // removes the contention entirely — each row takes the next nonce cleanly.
+    // maxDuration (300s) covers a full 20-row paid batch at this pace.
+    for (const row of rows.slice(1)) {
+      restResults.push(await processRow(row));
+    }
   }
   const results: BatchResultRow[] = [firstResult, ...restResults];
 
