@@ -226,8 +226,17 @@ export function friendlyError(status: number, body: BackendError): FriendlyError
   if (code === "Relay failed. Check your signature and parameters.") {
     return {
       headline:
-        "Relay couldn't settle this transfer. Most common cause: the Agent Wallet has 0 balance " +
-        "of this token on this chain. Verify the chain + token + amount.",
+        "Relay couldn't settle this transfer. Usually it's an empty balance for this token " +
+        "on this chain — but a busy relayer can also cause it, so retry once before " +
+        "changing anything. Check the chain + token + amount.",
+    };
+  }
+
+  // Rate limiting — the raw "Too many requests" reads like a permanent block.
+  // It's a short per-minute window; tell the user to simply wait.
+  if (status === 429 || code === "Too many requests") {
+    return {
+      headline: "Too many requests right now. Wait about 30 seconds and try again.",
     };
   }
 

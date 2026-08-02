@@ -41,7 +41,7 @@ import { requireFreshAuth } from "@/app/lib/auth";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { kv } from "@vercel/kv";
 import { writeWalletEmailBridge } from "@/app/lib/wallet-email-bridge";
-import { migrateCustodialWalletsToEoa } from "@/app/lib/agentic-wallet";
+import { migrateCustodialWalletsToEoa, listAgenticWallets } from "@/app/lib/agentic-wallet";
 import { custodialMigrationEnabled } from "@/app/lib/custodial-flags";
 
 // Reverse indexes — together enforce strict 1:1 binding between an email
@@ -102,6 +102,39 @@ export async function POST(req: NextRequest) {
   // claiming the same wallet; an email logging out and re-binding a
   // different wallet) need explicit global checks.
   const emailLc = session.email.toLowerCase();
+
+  // SAFETY GATE — never bind an email that still holds CUSTODIAL Agent Wallets
+  // while the re-key migration is disabled. Binding flips the dashboard to the
+  // EOA namespace, and without the migration the custodial wallet (and any
+  // funds in it) becomes unreachable from the UI — with no way to undo the
+  // bind. Fail BEFORE any claim/pairing so the account is left untouched.
+  // Flipping CUSTODIAL_MIGRATION_ENABLED=1 re-enables the upgrade path.
+  if (!custodialMigrationEnabled()) {
+    try {
+      const pseudoOwner = await kv.get<string>(`email_to_addr:${emailLc}`);
+      if (pseudoOwner) {
+        const custodialWallets = await listAgenticWallets(pseudoOwner);
+        const liveCustodial = custodialWallets.filter((w) => !w.deletedAt);
+        if (liveCustodial.length > 0) {
+          return NextResponse.json(
+            {
+              error: "CUSTODIAL_MIGRATION_UNAVAILABLE",
+              message:
+                "This account already has a managed Agent Wallet. Self-custody " +
+                "upgrade isn't enabled yet, and binding now would leave that " +
+                "wallet (and its balance) unreachable. Keep using the managed " +
+                "wallet for now — we'll migrate it for you when the upgrade ships.",
+            },
+            { status: 409 },
+          );
+        }
+      }
+    } catch {
+      // KV read failed — don't block a legitimate bind on a transient error.
+      // The migration path is best-effort by design.
+    }
+  }
+
   const [existingEmailForWallet, existingWalletForEmail] = await Promise.all([
     kv.get<string>(walletEmailLinkKey(verifiedAddr)),
     kv.get<string>(emailToWalletKey(emailLc)),

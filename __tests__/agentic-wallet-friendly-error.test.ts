@@ -41,10 +41,19 @@ describe("friendlyError", () => {
     expect(fe.next?.href).toBe("/dashboard?view=treasury");
   });
 
-  it("maps the relay's generic 400 to an Agent-Wallet-balance hint instead of a bare HTTP code", () => {
+  it("maps the relay's generic 400 to an actionable hint instead of a bare HTTP code", () => {
     const fe = friendlyError(400, { error: "Relay failed. Check your signature and parameters." });
-    expect(fe.headline).toMatch(/0 balance/);
+    // Empty balance is the usual cause, but a busy relayer produces the same
+    // generic 400 — the copy must not assert the balance is empty (users were
+    // sent to debug a funded wallet), so it names both and says "retry once".
+    expect(fe.headline).toMatch(/empty balance/i);
+    expect(fe.headline).toMatch(/retry/i);
     expect(fe.headline).not.toMatch(/HTTP 400/);
+  });
+
+  it("turns a 429 into a wait-and-retry hint rather than a raw rate-limit string", () => {
+    const fe = friendlyError(429, { error: "Too many requests" });
+    expect(fe.headline).toMatch(/30 seconds/);
   });
 
   it("surfaces a free-form backend error string as the headline when no specific branch matches", () => {

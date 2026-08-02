@@ -1060,7 +1060,25 @@ function WebhookStatusRow({
 // Mirrors app/components/ClaudeMcpCard.tsx: install command + a config JSON
 // pre-filled with the SANDBOX key only (q402_test_* - safe to surface here;
 // live keys go through q402_doctor → ~/.q402/mcp.env, never this JSON).
-function buildMcpConfig(sandboxKey: string): string {
+function buildMcpConfig(sandboxKey: string, trial = false): string {
+  // Slot the key into the env var that MATCHES its tier. A trial key pasted
+  // into the multichain slot silently mis-routes (and can't batch), so a
+  // custodial/trial user gets Q402_TRIAL_API_KEY + the live-mode switch that
+  // makes q402_pay actually settle instead of returning a sandbox hash.
+  if (trial) {
+    return `{
+  "mcpServers": {
+    "q402": {
+      "command": "npx",
+      "args": ["-y", "@quackai/q402-mcp"],
+      "env": {
+        "Q402_TRIAL_API_KEY": "${sandboxKey || "q402_live_..."}",
+        "Q402_ENABLE_REAL_PAYMENTS": "1"
+      }
+    }
+  }
+}`;
+  }
   return `{
   "mcpServers": {
     "q402": {
@@ -1075,12 +1093,16 @@ function buildMcpConfig(sandboxKey: string): string {
 function McpSetupCard({
   sandboxKey,
   demo,
+  trial,
 }: {
   sandboxKey: string;
   /** Demo (preview) mode - disable copy actions with a connect tooltip. */
   demo?: boolean;
+  /** The supplied key is a live TRIAL key (custodial user) — slot it into
+   *  Q402_TRIAL_API_KEY + enable real payments, and label it truthfully. */
+  trial?: boolean;
 }) {
-  const config = useMemo(() => buildMcpConfig(sandboxKey), [sandboxKey]);
+  const config = useMemo(() => buildMcpConfig(sandboxKey, trial), [sandboxKey, trial]);
 
   // Shared chrome for the read-only code/config artifacts: dashed border +
   // a flex header (metadata label on the left, inline Copy on the right).
@@ -2188,8 +2210,12 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
             {loading && <span style={{ color: v2.muted2 }}> · Loading…</span>}
           </div>
 
-          {/* ── Demo banner - full-width, animated, with a connect CTA ──── */}
-          {demoMode && (
+          {/* ── Demo banner - full-width, animated, with a connect CTA ────
+              Never shown to a custodial user: their trial key on this page is
+              REAL (rendered from custodial.apiKey), so a "sample data / connect
+              your wallet" banner above it reads as "this key is fake" and pushes
+              them toward connecting a wallet they don't need. */}
+          {demoMode && !custodialActive && (
             <div
               className="animate-glow"
               style={{
@@ -2336,7 +2362,11 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
 
           {/* ── MCP setup ───────────────────────────────────────────── */}
           <div ref={refs.mcp} style={section(2)}>
-            <McpSetupCard sandboxKey={mcpSandboxKey} demo={demoMode} />
+            {/* demo=false for custodial: mcpSandboxKey carries their REAL trial
+                key, so the card must label it correctly and keep Copy enabled
+                (a live key rendered as a disabled "sandbox key" is both wrong
+                and un-copyable at exactly the step that needs it). */}
+            <McpSetupCard sandboxKey={mcpSandboxKey} demo={demoMode && !custodialActive} />
           </div>
 
           {/* ── MCP tool reference grid (46 tools) ──────────────────── */}

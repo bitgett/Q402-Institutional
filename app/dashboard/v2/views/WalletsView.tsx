@@ -816,6 +816,12 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   // server grants scope AND the user is viewing in multichain. This is the
   // only place layout reads `scope`; everything else is structure-invariant.
   const multichainActive = hasMultichainScope && scope === "multichain";
+  // Batch is available to the TRIAL tier too, on its sponsored chains only
+  // (BNB + Avalanche, ≤5 rows — enforced server-side in /api/wallet/agentic/
+  // batch). Without this the tile stays "Paid"-chipped and contradicts the API.
+  // Custodial is excluded: the batch modal authenticates with an EOA signature,
+  // which a custodial user doesn't have (their batch path is the MCP / Mode C).
+  const trialBatchAvailable = !multichainActive && !custodialActive && scope === "trial";
 
   async function copyActiveAddress() {
     if (!activeWallet) return;
@@ -1353,26 +1359,32 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       <span style={styles.tileSub}>Show address</span>
                     </button>
 
+                    {/* Batch is no longer paid-only: the trial tier can batch on
+                        its sponsored chains (BNB + Avalanche) up to 5 rows, so
+                        a trial/custodial user gets a working tile instead of a
+                        "Paid" chip that contradicts the API. */}
                     <button
                       type="button"
                       className="v2-tile"
-                      disabled={demoMode || archived || !multichainActive}
+                      disabled={demoMode || archived || !(multichainActive || trialBatchAvailable)}
                       onClick={() => setBatchOpen(true)}
                       title={
                         demoMode
                           ? "Connect your wallet"
                           : multichainActive
                             ? undefined
-                            : hasMultichainScope
-                              ? "Switch the top-bar scope to Multichain to batch across chains."
-                              : "Batch sends require an active Multichain subscription."
+                            : trialBatchAvailable
+                              ? "Trial batches: up to 5 recipients on BNB Chain + Avalanche."
+                              : hasMultichainScope
+                                ? "Switch the top-bar scope to Multichain to batch across chains."
+                                : "Batch sends require an active Multichain subscription."
                       }
-                      style={{ ...styles.actionTile, ...(demoMode || archived || !multichainActive ? styles.tileDisabled : null) }}
+                      style={{ ...styles.actionTile, ...(demoMode || archived || !(multichainActive || trialBatchAvailable) ? styles.tileDisabled : null) }}
                     >
-                      {!demoMode && !multichainActive && <span style={styles.paidChip}>Paid</span>}
+                      {!demoMode && !multichainActive && !trialBatchAvailable && <span style={styles.paidChip}>Paid</span>}
                       <span style={{ ...styles.tileIcon, background: "rgba(88,199,244,.1)" }}><BatchGlyph size={16} color={v2.cyan} /></span>
                       <span style={styles.tileLabel}>Batch</span>
-                      <span style={styles.tileSub}>Up to 20</span>
+                      <span style={styles.tileSub}>{multichainActive ? "Up to 20" : "Up to 5"}</span>
                     </button>
 
                     <button
@@ -2026,6 +2038,12 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       {activeWallet && receiveOpen && (
         <AgenticWalletReceiveModal
           walletAddress={activeWallet.address}
+          // Trial / custodial wallets can only SEND on BNB + Avalanche (and
+          // Avalanche is gasless USDC only). They have no owner EOA to sweep
+          // back to, so offering any other chain/token here would strand the
+          // deposit permanently. Paid multichain keeps the full picker.
+          allowedChains={custodialActive || !multichainActive ? ["bnb", "avax"] : undefined}
+          tokenOverride={custodialActive || !multichainActive ? { avax: ["USDC"] } : undefined}
           onClose={() => setReceiveOpen(false)}
         />
       )}

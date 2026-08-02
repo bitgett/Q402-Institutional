@@ -9,7 +9,7 @@
  * grid; address + tokens + the scoped explorer link fold below.
  */
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ChainKey } from "@/app/lib/relayer";
 import { explorerAddressUrl, explorerLabel } from "@/app/lib/eip7702";
 import { ModalShell, Field, Segmented, AlertBox, INPUT_FILL, GOLD, GOLD_TEXT, CYAN } from "./modal-kit";
@@ -39,12 +39,41 @@ const RECEIVE_CHAINS: ReadonlyArray<ChainOption> = [
 interface Props {
   walletAddress: string;
   onClose: () => void;
+  /** Restrict the deposit picker to chains this wallet can actually SPEND from.
+   *  Critical for trial / custodial wallets: they have no owner EOA to sweep
+   *  back to, so a deposit on a chain they can't send from is stranded. */
+  allowedChains?: readonly ChainKey[];
+  /** Narrow the tokens offered per chain (e.g. Avalanche is gasless USDC only —
+   *  avax USDT would show up in the balance but could never be sent). */
+  tokenOverride?: Partial<Record<ChainKey, readonly ("USDC" | "USDT")[]>>;
 }
 
-export function AgenticWalletReceiveModal({ walletAddress, onClose }: Props) {
+export function AgenticWalletReceiveModal({
+  walletAddress,
+  onClose,
+  allowedChains,
+  tokenOverride,
+}: Props) {
   const [chain, setChain] = useState<ChainKey>("bnb");
   const [copied, setCopied] = useState(false);
-  const chainCfg = RECEIVE_CHAINS.find((c) => c.key === chain) ?? RECEIVE_CHAINS[0];
+  // Effective deposit surface: only chains the caller allows, with per-chain
+  // token narrowing applied. Depositing where the wallet can't spend would
+  // strand the funds, so the picker must never offer more than the send side.
+  const chains = useMemo(() => {
+    const base = allowedChains
+      ? RECEIVE_CHAINS.filter((c) => allowedChains.includes(c.key))
+      : RECEIVE_CHAINS;
+    const narrowed = base.map((c) =>
+      tokenOverride?.[c.key] ? { ...c, tokens: tokenOverride[c.key]! } : c,
+    );
+    return narrowed.length > 0 ? narrowed : RECEIVE_CHAINS;
+  }, [allowedChains, tokenOverride]);
+  // Snap out of a chain that isn't offered (e.g. the default "bnb" when the
+  // caller allows something else).
+  useEffect(() => {
+    if (!chains.some((c) => c.key === chain)) setChain(chains[0].key);
+  }, [chains, chain]);
+  const chainCfg = chains.find((c) => c.key === chain) ?? chains[0];
 
   async function copy() {
     try {
@@ -91,7 +120,7 @@ export function AgenticWalletReceiveModal({ walletAddress, onClose }: Props) {
           cols={3}
           value={chain}
           onChange={setChain}
-          options={RECEIVE_CHAINS.map((c) => ({ value: c.key, label: c.label, sub: c.tokens.join(" + ") }))}
+          options={chains.map((c) => ({ value: c.key, label: c.label, sub: c.tokens.join(" + ") }))}
         />
       </Field>
 

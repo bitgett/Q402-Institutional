@@ -149,15 +149,17 @@ export function TopNav({
   active: V2ViewId;
   onChange: (id: V2ViewId) => void;
 }) {
-  // On phones the 4 pills can't fit one rigid flex row, so they overflow the
-  // viewport. Below 480px switch to a full-width 2×2 grid (the topbar already
-  // wraps the nav onto its own row at ≤760px). Desktop is untouched.
+  // On phones the 5 pills can't fit one rigid flex row, so they overflow the
+  // viewport. Below 480px switch to a full-width 3-column grid (5 items = 2
+  // rows; a 2-column grid left an orphaned 5th pill on a third row and ate
+  // ~200px of a 390px screen). The topbar already wraps the nav onto its own
+  // row at ≤760px. Desktop is untouched.
   const isMobile = useIsMobile(480);
   return (
     <nav
       style={{
         display: isMobile ? "grid" : "flex",
-        gridTemplateColumns: isMobile ? "1fr 1fr" : undefined,
+        gridTemplateColumns: isMobile ? "repeat(3, 1fr)" : undefined,
         width: isMobile ? "100%" : undefined,
         gap: 3,
         padding: 4,
