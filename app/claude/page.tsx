@@ -70,21 +70,29 @@ const MODES: { tag: string; title: string; desc: React.ReactNode; env: string[];
   {
     tag: "Mode C",
     title: "Server signs for you",
-    desc: <><span style={{ color: YELLOW }}>No PK in env.</span> No MetaMask popup. Best for AI agents.</>,
-    env: ["Q402_MULTICHAIN_API_KEY=q402_live_..."],
+    desc: <><span style={{ color: YELLOW }}>No PK in env.</span> No MetaMask popup. Best for AI agents. Free-trial keys work here too (BNB Chain + Avalanche).</>,
+    // Q402_ENABLE_REAL_PAYMENTS=1 is NOT optional: without it every q402_pay
+    // returns a sandbox hash and no funds move. Free-trial users hold a
+    // q402_live_ TRIAL key, which belongs in its own slot — pasting it into the
+    // multichain slot mis-routes it (and can't batch).
+    env: [
+      "Q402_MULTICHAIN_API_KEY=q402_live_...   # paid plan",
+      "Q402_TRIAL_API_KEY=q402_live_...        # or the free trial",
+      "Q402_ENABLE_REAL_PAYMENTS=1",
+    ],
     rec: true,
   },
   {
     tag: "Mode B",
     title: "Local Agent Wallet PK",
     desc: "Mode C's wallet, your private key. Export once from the dashboard. Local signing, MetaMask untouched.",
-    env: ["Q402_AGENTIC_PRIVATE_KEY=0x...", "Q402_MULTICHAIN_API_KEY=q402_live_..."],
+    env: ["Q402_AGENTIC_PRIVATE_KEY=0x...", "Q402_MULTICHAIN_API_KEY=q402_live_...", "Q402_ENABLE_REAL_PAYMENTS=1"],
   },
   {
     tag: "Mode A",
     title: "Your MetaMask EOA signs",
     desc: <>Signs directly via EIP-7702 (shows &quot;Smart account&quot;, reversible). <span style={{ color: YELLOW }}>Use a fresh wallet.</span></>,
-    env: ["Q402_PRIVATE_KEY=0x...", "Q402_MULTICHAIN_API_KEY=q402_live_..."],
+    env: ["Q402_PRIVATE_KEY=0x...", "Q402_MULTICHAIN_API_KEY=q402_live_...", "Q402_ENABLE_REAL_PAYMENTS=1"],
   },
 ];
 

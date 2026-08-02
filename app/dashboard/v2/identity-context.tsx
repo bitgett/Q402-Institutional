@@ -99,6 +99,13 @@ export interface DashboardCustodial {
   walletId: string | null;
   /** Checksummed custodial wallet address. */
   walletAddress: string | null;
+  /** Trial expiry (ISO) for THIS custodial account, when known. A returning
+   *  user whose email already burned its one trial lands here expired: the key
+   *  still renders and deposits still arrive, but every send is rejected
+   *  server-side — so the UI has to say so before they fund the wallet. */
+  trialExpiresAt?: string | null;
+  /** Sponsored TX left on the trial (server-authoritative), when known. */
+  credits?: number | null;
 }
 
 export interface DashboardIdentityValue {

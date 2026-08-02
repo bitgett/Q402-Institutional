@@ -1071,6 +1071,11 @@ export default function DashboardPage() {
             apiKey: sessionTrial.apiKey,
             walletId: custodialWallet.walletId,
             walletAddress: custodialWallet.address,
+            // Carried so the console can warn BEFORE the user funds a wallet
+            // whose trial is already spent/expired (a returning email gets no
+            // second trial, but its key + dashboard still render).
+            trialExpiresAt: sessionTrial.trialExpiresAt ?? null,
+            credits: typeof sessionTrial.credits === "number" ? sessionTrial.credits : null,
           }
         : null,
     subscription,

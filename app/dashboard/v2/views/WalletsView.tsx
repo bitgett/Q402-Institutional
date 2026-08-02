@@ -370,6 +370,17 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   const custodialApiKey = custodial?.apiKey ?? null;
   const custodialWalletId = custodial?.walletId ?? null;
   const custodialAddress = custodial?.walletAddress ?? null;
+  // A returning email gets NO second trial: the key + dashboard still render,
+  // deposits still land, but every relay is rejected server-side. Detect that
+  // here so the console can block Send up front instead of letting someone fund
+  // a wallet they can't spend from.
+  const custodialTrialExpired =
+    custodialActive &&
+    !!custodial?.trialExpiresAt &&
+    new Date(custodial.trialExpiresAt).getTime() <= Date.now();
+  const custodialTrialSpent =
+    custodialActive && typeof custodial?.credits === "number" && custodial.credits <= 0;
+  const custodialSendBlocked = custodialTrialExpired || custodialTrialSpent;
   // Wallet connect trigger — powers the "Connect wallet" CTA that a custodial
   // user taps to upgrade to self-custody and unlock the EOA-only surfaces
   // (which stay visible but dimmed, never removed).
@@ -1183,6 +1194,36 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 
           {(demoMode || activeWallet || custodialActive) && (
             <>
+              {/* Trial spent/expired — shown ABOVE the wallet so a returning
+                  user sees it before depositing into a wallet they can't spend
+                  from (one trial per identity; the key still renders). */}
+              {custodialSendBlocked && (
+                <div
+                  style={{
+                    marginBottom: 12,
+                    padding: "12px 15px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(247,144,22,.34)",
+                    background: "rgba(247,144,22,.07)",
+                    color: v2.text,
+                    fontSize: fs.body,
+                    lineHeight: 1.55,
+                  }}
+                >
+                  <strong>
+                    {custodialTrialExpired
+                      ? "This account's free trial has ended."
+                      : "You've used all 2,000 sponsored transactions."}
+                  </strong>{" "}
+                  <span style={{ color: v2.muted }}>
+                    Sending is disabled, so don&apos;t deposit into this wallet — a
+                    balance here can&apos;t be moved. Each account gets one trial;{" "}
+                    <a href="/payment" style={{ color: v2.yellow }}>upgrade</a> to keep
+                    sending.
+                  </span>
+                </div>
+              )}
+
               {/* Hero */}
               <div style={styles.hero}>
                 <div style={styles.heroGlow} aria-hidden />
@@ -1314,10 +1355,18 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   <button
                     type="button"
                     className="v2-hero"
-                    disabled={demoMode || archived}
+                    disabled={demoMode || archived || custodialSendBlocked}
                     onClick={() => setSendOpen(true)}
-                    title={demoMode ? "Connect your wallet" : undefined}
-                    style={{ ...styles.actionHero, ...(demoMode || archived ? styles.heroDisabled : null) }}
+                    title={
+                      demoMode
+                        ? "Connect your wallet"
+                        : custodialTrialExpired
+                          ? "This account's free trial has ended — sends are disabled."
+                          : custodialTrialSpent
+                            ? "No sponsored transactions left on this trial."
+                            : undefined
+                    }
+                    style={{ ...styles.actionHero, ...(demoMode || archived || custodialSendBlocked ? styles.heroDisabled : null) }}
                   >
                     <span style={styles.heroIcon}><SendGlyph size={18} color={v2.actionText} /></span>
                     <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
@@ -1330,7 +1379,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                     <button
                       type="button"
                       className="v2-tile"
-                      disabled={demoMode || archived}
+                      disabled={demoMode || archived || custodialSendBlocked}
                       onClick={() => (custodialActive ? setSendOpen(true) : setWithdrawOpen(true))}
                       title={
                         demoMode
