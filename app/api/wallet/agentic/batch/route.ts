@@ -69,7 +69,11 @@ import { runHooks } from "@/app/lib/hooks";
 import type { Address, Hex } from "viem";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+// 5 rows can take ~20s each: the relayer signs every row from ONE EOA, so
+// parallel rows collide on the nonce and effectively serialize (retry+backoff).
+// At 60s the function died mid-batch with a bodyless 504 while rows kept
+// settling — the caller saw "aborted" for money that had already moved.
+export const maxDuration = 300;
 
 const MAX_RECIPIENTS = 20;
 /** Chains the free trial can batch on — the same sponsored set /send allows
