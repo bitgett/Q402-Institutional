@@ -746,7 +746,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // succeeded). The daily-cap reservation reconciliation below refunds
   // the unspent portion automatically.
   const firstResult = await processRow(rows[0]);
-  let restResults: BatchResultRow[] = [];
+  const restResults: BatchResultRow[] = [];
   const row0Aborted = !firstResult.ok;
   if (row0Aborted) {
     for (let i = 1; i < rows.length; i++) {

@@ -44,10 +44,20 @@ import {
 import { requireFreshAuth } from "@/app/lib/auth";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import {
+  ANTI_ABUSE_ENABLED,
   TRIAL_CREDITS,
   TRIAL_DURATION_DAYS,
+  TRIAL_GLOBAL_HARD_THRESHOLD,
+  TRIAL_GLOBAL_SOFT_THRESHOLD,
+  TRIAL_IP_SUCCESS_LIMIT,
   TRIAL_PLAN_NAME,
 } from "@/app/lib/feature-flags";
+import {
+  classifyWalletFreshness,
+  isDisposableEmailDomain,
+  isFreshVelocityBlocked,
+} from "@/app/lib/trial-guards";
+import { sendOpsAlert } from "@/app/lib/ops-alerts";
 import { getSession, pairSessionWithWallet, SESSION_COOKIE } from "@/app/lib/session";
 import { kv } from "@vercel/kv";
 import { writeWalletEmailBridge } from "@/app/lib/wallet-email-bridge";
@@ -63,6 +73,36 @@ export async function POST(req: NextRequest) {
   const ip = getClientIP(req);
   if (!(await rateLimit(ip, "trial-activate", 5, 60))) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
+  // AC-6 (HARD): global velocity circuit breaker. Read before activation so
+  // the check is before the expensive auth + KV work. Counter is incremented
+  // AFTER a successful activation (see bottom of the success path).
+  const globalBucket = Math.floor(Date.now() / 1000 / 3600); // 60-min bucket
+  const globalKey    = `rl:trial-global:${globalBucket}`;
+  if (ANTI_ABUSE_ENABLED) {
+    const globalCount = Number(await kv.get(globalKey)) || 0;
+    if (globalCount >= TRIAL_GLOBAL_HARD_THRESHOLD) {
+      return NextResponse.json(
+        { error: "Trial activation temporarily paused. Please try again shortly.", code: "TRIAL_GLOBAL_VELOCITY" },
+        { status: 429 },
+      );
+    }
+  }
+
+  // AC-5: per-IP successful activation cap (3 / 24h). The counter only
+  // increments on SUCCESS (see bottom of the success path); we read here
+  // to fail fast before expensive auth + KV work.
+  const dayBucket    = Math.floor(Date.now() / 1000 / 86400); // 24h bucket
+  const ipSuccessKey = `rl:trial-ip-success:${ip}:${dayBucket}`;
+  const ipSuccessCount = ANTI_ABUSE_ENABLED
+    ? (Number(await kv.get(ipSuccessKey)) || 0)
+    : 0;
+  if (ANTI_ABUSE_ENABLED && ipSuccessCount >= TRIAL_IP_SUCCESS_LIMIT) {
+    return NextResponse.json(
+      { error: "Too many successful trial activations from this IP today.", code: "TRIAL_IP_VELOCITY" },
+      { status: 429 },
+    );
   }
 
   let body: {
@@ -117,6 +157,16 @@ export async function POST(req: NextRequest) {
       ? adoptedEmail
       : null;
 
+  // AC-8: reject disposable/burner email domains before consuming a trial
+  // slot. Only verified session emails trigger this — unverified body.email
+  // values are already dropped above (finalEmail is null for those).
+  if (ANTI_ABUSE_ENABLED && adoptedEmail && isDisposableEmailDomain(adoptedEmail)) {
+    return NextResponse.json(
+      { error: "Disposable email addresses cannot claim a free trial.", code: "TRIAL_DISPOSABLE_EMAIL" },
+      { status: 422 },
+    );
+  }
+
   // One-shot per wallet — permanent sentinel survives expiry, so an
   // already-used wallet can't claim a second free trial after the first one
   // ended. The intended upgrade path is /api/payment/activate.
@@ -137,13 +187,25 @@ export async function POST(req: NextRequest) {
   // accounts through and the activate path below clobbered their paid
   // sub fields.
   const existing = await getSubscription(addr);
-  if (hasMultichainScope(existing)) {
+  if (hasMultichainScope(existing, addr)) {
     return NextResponse.json(
       {
         error: "This wallet already has Multichain access — trial activation is for new wallets only.",
         code: "ALREADY_PAID",
       },
       { status: 409 },
+    );
+  }
+
+  // AC-7: fresh-wallet + IP velocity combined heuristic. A fresh wallet alone
+  // always passes (legitimate new developers must be able to start). The signal
+  // only blocks when the same IP has already succeeded ≥ TRIAL_IP_FRESH_COMBINED_THRESHOLD
+  // times in the 24h window — a pattern consistent with wallet-factory abuse.
+  const walletFreshness = classifyWalletFreshness(existing);
+  if (isFreshVelocityBlocked(walletFreshness, ipSuccessCount)) {
+    return NextResponse.json(
+      { error: "Too many trial activations from this IP today.", code: "TRIAL_IP_VELOCITY" },
+      { status: 429 },
     );
   }
 
@@ -259,7 +321,7 @@ export async function POST(req: NextRequest) {
     // (race, refactor regression), do not let trial activation degrade
     // paid-side fields. Preserve apiKey/plan/paidAt/amountUSD/txHash
     // verbatim when the existing sub already has Multichain access.
-    const preserveScope = hasMultichainScope(existing);
+    const preserveScope = hasMultichainScope(existing, addr);
 
     await setSubscription(addr, {
       ...(existing ?? {
@@ -334,6 +396,25 @@ export async function POST(req: NextRequest) {
       addTrialSubscriptionToIndex(addr).catch(e =>
         console.error("[trial/activate] trial-index add failed (non-fatal):", e),
       );
+    }
+
+    // AC-5/6: increment per-IP and global success counters after a confirmed
+    // activation. Best-effort — a counter failure must never block activation.
+    // We only count AFTER the full write succeeds so retries that fail before
+    // this point don't inflate the counters.
+    try {
+      const newIpCount = await kv.incr(ipSuccessKey);
+      if (newIpCount === 1) kv.expire(ipSuccessKey, 86400 * 2).catch(() => {});
+      const newGlobalCount = await kv.incr(globalKey);
+      if (newGlobalCount === 1) kv.expire(globalKey, 3600 * 2).catch(() => {});
+      if (ANTI_ABUSE_ENABLED && newGlobalCount > TRIAL_GLOBAL_SOFT_THRESHOLD) {
+        sendOpsAlert(
+          `<b>Trial velocity SOFT alert</b>\nGlobal activations in last 60 min: ${newGlobalCount}\nThreshold: ${TRIAL_GLOBAL_SOFT_THRESHOLD}`,
+          "warn",
+        ).catch(() => {});
+      }
+    } catch {
+      /* non-critical — trial already committed */
     }
 
     // Best-effort operator alert. Same fail-soft pattern as /api/payment/activate.

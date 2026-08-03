@@ -132,10 +132,10 @@ export default function DashboardPage() {
   const [sessionTrial, setSessionTrial] = useState<{
     apiKey: string | null;
     sandboxApiKey: string | null;
-    credits: number;
+    credits: number | null;
     totalCredits: number;
     trialExpiresAt: string | null;
-  }>({ apiKey: null, sandboxApiKey: null, credits: 0, totalCredits: 2000, trialExpiresAt: null });
+  }>({ apiKey: null, sandboxApiKey: null, credits: null, totalCredits: 2000, trialExpiresAt: null });
   const [sessionLiveCopied, setSessionLiveCopied] = useState(false);
   const [sessionSandboxCopied, setSessionSandboxCopied] = useState(false);
   // Email-only users click "Multichain →" → triggers wallet-connect modal.
@@ -278,7 +278,7 @@ export default function DashboardPage() {
         setSessionTrial({
           apiKey: data.apiKey ?? null,
           sandboxApiKey: data.sandboxApiKey ?? null,
-          credits: typeof data.credits === "number" ? data.credits : 0,
+          credits: typeof data.credits === "number" ? data.credits : null,
           totalCredits: typeof data.totalCredits === "number" ? data.totalCredits : 2000,
           trialExpiresAt: data.trialExpiresAt ?? null,
         });
@@ -682,7 +682,9 @@ export default function DashboardPage() {
     const trialDaysLeft = sessionTrial.trialExpiresAt
       ? Math.max(0, Math.ceil((new Date(sessionTrial.trialExpiresAt).getTime() - Date.now()) / 86_400_000))
       : null;
-    const creditsPct = Math.min(100, Math.max(0, Math.round((sessionTrial.credits / Math.max(1, sessionTrial.totalCredits)) * 100)));
+    const creditsPct = sessionTrial.credits == null
+      ? 100
+      : Math.min(100, Math.max(0, Math.round((sessionTrial.credits / Math.max(1, sessionTrial.totalCredits)) * 100)));
 
     return (
       <div className="min-h-screen text-white px-6 py-12" style={{ background: "linear-gradient(160deg, #05070A 0%, #0B1220 100%)" }}>
@@ -741,7 +743,7 @@ export default function DashboardPage() {
               <div>
                 <div className="text-[10px] uppercase tracking-widest text-yellow font-bold mb-1">Sponsored TX</div>
                 <div className="text-3xl font-display font-extrabold text-yellow leading-none">
-                  {sessionTrial.credits.toLocaleString()}
+                  {(sessionTrial.credits ?? TRIAL_CREDITS).toLocaleString()}
                   <span className="text-white/30 text-base ml-1">/ {sessionTrial.totalCredits.toLocaleString()}</span>
                 </div>
               </div>
@@ -939,7 +941,7 @@ export default function DashboardPage() {
   const isTrialOnlySub = subscription?.plan === "trial";
   const hasEmailTrial = !!emailSession && !!sessionTrial.apiKey;
   const trialCredits = hasEmailTrial
-    ? sessionTrial.credits
+    ? (sessionTrial.credits ?? TRIAL_CREDITS)
     : hasScopedMirrors
       ? trialPoolCredits
       : (isTrialOnlySub ? legacyTotalCredits : (boundEmailTrial?.credits ?? 0));

@@ -9,7 +9,7 @@
  * grid; address + tokens + the scoped explorer link fold below.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ChainKey } from "@/app/lib/relayer";
 import { explorerAddressUrl, explorerLabel } from "@/app/lib/eip7702";
 import { ModalShell, Field, Segmented, AlertBox, INPUT_FILL, GOLD, GOLD_TEXT, CYAN } from "./modal-kit";
@@ -68,12 +68,10 @@ export function AgenticWalletReceiveModal({
     );
     return narrowed.length > 0 ? narrowed : RECEIVE_CHAINS;
   }, [allowedChains, tokenOverride]);
-  // Snap out of a chain that isn't offered (e.g. the default "bnb" when the
-  // caller allows something else).
-  useEffect(() => {
-    if (!chains.some((c) => c.key === chain)) setChain(chains[0].key);
-  }, [chains, chain]);
-  const chainCfg = chains.find((c) => c.key === chain) ?? chains[0];
+  // Derive the active chain — if stored value isn't offered (e.g. default "bnb"
+  // when caller restricts to other chains) fall back without setState in effect.
+  const activeChain = chains.some((c) => c.key === chain) ? chain : chains[0].key;
+  const chainCfg = chains.find((c) => c.key === activeChain)!;
 
   async function copy() {
     try {
@@ -104,13 +102,13 @@ export function AgenticWalletReceiveModal({
             {copied ? "Copied" : "Copy address"}
           </button>
           <a
-            href={explorerAddressUrl(chain, walletAddress)}
+            href={explorerAddressUrl(activeChain, walletAddress)}
             target="_blank"
             rel="noopener noreferrer"
             className="transition-colors"
             style={{ flex: 1, padding: "11px 14px", borderRadius: 11, border: "1px solid rgba(255,255,255,.1)", color: "rgba(255,255,255,.7)", fontSize: 13, fontWeight: 600, textAlign: "center" }}
           >
-            View on {explorerLabel(chain)}
+            View on {explorerLabel(activeChain)}
           </a>
         </div>
       }
@@ -118,7 +116,7 @@ export function AgenticWalletReceiveModal({
       <Field label="Deposit on">
         <Segmented
           cols={3}
-          value={chain}
+          value={activeChain}
           onChange={setChain}
           options={chains.map((c) => ({ value: c.key, label: c.label, sub: c.tokens.join(" + ") }))}
         />

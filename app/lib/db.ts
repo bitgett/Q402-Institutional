@@ -8,7 +8,7 @@
  */
 import { kv } from "@vercel/kv";
 import { TIER_CREDITS, TIER_PLANS } from "@/app/lib/blockchain";
-import { TRIAL_PLAN_NAME } from "@/app/lib/feature-flags";
+import { COMPED_WALLETS, TRIAL_PLAN_NAME } from "@/app/lib/feature-flags";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
 
 export interface Subscription {
@@ -258,7 +258,11 @@ export async function setSubscription(address: string, data: Subscription) {
  * account or a half-provisioned stub cannot use the Multichain surface
  * regardless of the other signals.
  */
-export function hasMultichainScope(sub?: Subscription | null): boolean {
+export function hasMultichainScope(sub?: Subscription | null, address?: string): boolean {
+  // AC-9: code-level comped allowlist — these wallets always have multichain
+  // scope regardless of subscription state, plan, or pool balance.
+  if (address && COMPED_WALLETS.has(address.toLowerCase())) return true;
+
   if (!sub) return false;
   if (sub.plan === TRIAL_PLAN_NAME) return false;
   if (!sub.apiKey) return false;

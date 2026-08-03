@@ -170,7 +170,7 @@ export async function POST(req: NextRequest) {
     // grants (admin-grant.mjs leaves amountUSD === 0 by design). The helper
     // also handles the legacy trial-in-apiKey-slot shape by short-circuiting
     // on plan === "trial".
-    const isPaid = hasMultichainScope(existing);
+    const isPaid = hasMultichainScope(existing, addr);
     const paidApiKey = isPaid ? (existing.apiKey || "") : "";
 
     // Read-side bridge to the email pseudo-account, if one is linked.

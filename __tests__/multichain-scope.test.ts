@@ -233,6 +233,41 @@ describe("hasMultichainScope — access axis predicate", () => {
     };
     expect(hasMultichainScope(sub)).toBe(false);
   });
+
+  // AC-9: code-level comped wallet allowlist
+  it("AC-9: comped wallet (no sub) → true regardless of subscription state", () => {
+    const COMPED = "0xc79a25a96f64d9bd00630b1c946bbfb25dc3e5cd";
+    expect(hasMultichainScope(null, COMPED)).toBe(true);
+    expect(hasMultichainScope(undefined, COMPED)).toBe(true);
+  });
+
+  it("AC-9: comped wallet with trial-only sub → true (allowlist overrides plan gate)", () => {
+    const COMPED = "0xc79a25a96f64d9bd00630b1c946bbfb25dc3e5cd";
+    const trialSub = makeSub({
+      plan: "trial",
+      amountUSD: 0,
+      paidAt: "",
+      apiKey: "",
+      paidQuotaBonus: undefined,
+      trialExpiresAt: "2027-01-01T00:00:00.000Z",
+    });
+    expect(hasMultichainScope(trialSub, COMPED)).toBe(true);
+  });
+
+  it("AC-9: comped wallet check is case-insensitive", () => {
+    const COMPED_UPPER = "0xC79A25A96f64d9BD00630b1C946BBfB25DC3E5cd";
+    expect(hasMultichainScope(null, COMPED_UPPER)).toBe(true);
+  });
+
+  it("AC-9: non-comped wallet with no sub → false (unaffected by allowlist)", () => {
+    const OTHER = "0x1234567890abcdef1234567890abcdef12345678";
+    expect(hasMultichainScope(null, OTHER)).toBe(false);
+  });
+
+  it("AC-9: hasMultichainScope without address param still works (backward compat)", () => {
+    expect(hasMultichainScope(makeSub())).toBe(true);
+    expect(hasMultichainScope(null)).toBe(false);
+  });
 });
 
 // ── isCashPaidSubscription — money axis ──────────────────────────────────────

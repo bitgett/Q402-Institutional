@@ -209,7 +209,7 @@ describe("trial — /api/keys/provision exposes trial + paid keys separately", (
     // Operational grants leave amountUSD === 0 by design, and paid
     // customers who drain their pool still own the access; gating on
     // amountUSD alone broke both cases.
-    expect(provisionSource).toMatch(/isPaid\s*=\s*hasMultichainScope\(existing\)/);
+    expect(provisionSource).toMatch(/isPaid\s*=\s*hasMultichainScope\(existing,\s*addr\)/);
     expect(provisionSource).toMatch(/paidApiKey\s*=\s*isPaid\s*\?\s*\(?existing\.apiKey/);
   });
 });

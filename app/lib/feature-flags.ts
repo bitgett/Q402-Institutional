@@ -63,3 +63,75 @@ export function getSprintAllowedTokens(chain: string): readonly string[] {
 export const TRIAL_DURATION_DAYS = 30;
 export const TRIAL_CREDITS = 2_000;
 export const TRIAL_PLAN_NAME = "trial";
+
+/**
+ * Anti-abuse rollback switch (AC-5..8). All new trial guards sit behind this
+ * single flag. Set ANTI_ABUSE_ENABLED=false in Vercel env to roll back all
+ * guards at once without a code deploy.
+ */
+export const ANTI_ABUSE_ENABLED = process.env.ANTI_ABUSE_ENABLED !== "false";
+
+/** AC-5: max successful trial activations per IP per 24-hour rolling window. */
+export const TRIAL_IP_SUCCESS_LIMIT = 3;
+
+/**
+ * AC-7: fresh-wallet + IP combined threshold. A fresh wallet (no prior Q402
+ * subscription) is still allowed through alone, but blocks when the same IP
+ * has already succeeded at least this many times in the 24-hour window.
+ */
+export const TRIAL_IP_FRESH_COMBINED_THRESHOLD = 2;
+
+/**
+ * AC-6: global velocity circuit-breaker thresholds (per 60-minute window).
+ * SOFT: ops alert (optional throttle). HARD: auto-pause issuance + alert.
+ * Baseline from the 2026-07-24 pulse: 162 activations in 63 min (~154/hr).
+ */
+export const TRIAL_GLOBAL_SOFT_THRESHOLD = 40;
+export const TRIAL_GLOBAL_HARD_THRESHOLD = 120;
+
+/**
+ * AC-9: code-level comped wallet allowlist. Addresses in this set always
+ * satisfy hasMultichainScope() regardless of subscription state, plan, or
+ * pool balance. Format: lowercase hex (lookup is case-insensitive).
+ * Use for internal demo / regression accounts only — not for revenue grants.
+ */
+export const COMPED_WALLETS: ReadonlySet<string> = new Set([
+  "0xc79a25a96f64d9bd00630b1c946bbfb25dc3e5cd",
+]);
+
+/**
+ * AC-8: disposable / one-time email domain blacklist. Verified-email trial
+ * activations whose domain appears here are rejected before credits are
+ * issued. Domains are matched case-insensitively against the right side
+ * of the @ sign.
+ */
+export const DISPOSABLE_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
+  "mailinator.com",
+  "guerrillamail.com",
+  "guerrillamailblock.com",
+  "grr.la",
+  "sharklasers.com",
+  "throwaway.email",
+  "yopmail.com",
+  "yopmail.fr",
+  "tempmail.com",
+  "10minutemail.com",
+  "10minutemail.net",
+  "spam4.me",
+  "trashmail.com",
+  "trashmail.me",
+  "dispostable.com",
+  "maildrop.cc",
+  "getnada.com",
+  "burnermail.io",
+  "fakeinbox.com",
+  "spamgourmet.com",
+  "mailnull.com",
+  "mintemail.com",
+  "tempr.email",
+  "discard.email",
+  "spamfree24.org",
+  "byom.de",
+  "nwldx.com",
+  "zetmail.com",
+]);
