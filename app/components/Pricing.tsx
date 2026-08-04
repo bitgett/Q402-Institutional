@@ -1,5 +1,7 @@
 "use client";
 
+import { TRIAL_CREDITS } from "../lib/feature-flags";
+
 const tiers = [
   {
     name: "Free Trial",
@@ -7,7 +9,7 @@ const tiers = [
     period: "/30-day · no card",
     description: "Start in one signature. Email or wallet, no payment up-front.",
     features: [
-      "2,000 sponsored transactions",
+      `${TRIAL_CREDITS.toLocaleString()} sponsored transactions`,
       "BNB Chain · USDC + USDT",
       "Live + sandbox API keys",
       "Q402 covers the gas",
@@ -24,7 +26,7 @@ const tiers = [
     period: "/30-day access",
     description: "For indie developers and early-stage projects.",
     features: [
-      "500 sponsored transactions",
+      `${TRIAL_CREDITS.toLocaleString()} sponsored transactions`,
       "All 12 EVM chains",
       "Full API access",
       "Community support",

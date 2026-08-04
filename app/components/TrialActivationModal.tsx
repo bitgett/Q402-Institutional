@@ -2,7 +2,7 @@
 
 /**
  * TrialActivationModal — entry point for the Free Trial program (BNB Chain +
- * Avalanche, 2,000 sponsored TX, 30-day window).
+ * Avalanche, 500 sponsored TX, 30-day window).
  *
  * Three states by step:
  *   1. wallet picker          (no connected wallet)

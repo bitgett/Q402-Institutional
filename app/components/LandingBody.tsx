@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MCP_CLIENTS as AI_CLIENTS } from '@/app/lib/mcp-clients';
+import { TRIAL_CREDITS } from '@/app/lib/feature-flags';
 
 /* ============================================================================
    Q402 by Quack AI - landing body, "keep-recolor" (depth pass)
@@ -61,7 +62,7 @@ const USE_CASES = [
   {
     key: 'ai', label: 'AI Agents', tag: 'NEW',
     hook: 'Tell your agent. It pays.',
-    body: 'Let Claude, Codex, Cursor, Cline, or your own agent call Q402 through MCP. Start with 2,000 sponsored BNB transactions on a free Trial key, then upgrade to a Multichain Gas Tank when you outgrow it. Forty-six tools (q402_doctor for one-prompt setup, q402_agentic_info for Agent-Wallet introspection, treasury Memory for spend intelligence, recurring schedule with per-rule fire history, RedStone NAV/price triggers, stablecoin yield, Q staking, CCIP bridge, payment requests, gasless escrow), signed Trust Receipts on every settlement, sandbox-safe defaults.',
+    body: `Let Claude, Codex, Cursor, Cline, or your own agent call Q402 through MCP. Start with ${TRIAL_CREDITS.toLocaleString()} sponsored BNB transactions on a free Trial key, then upgrade to a Multichain Gas Tank when you outgrow it. Forty-six tools (q402_doctor for one-prompt setup, q402_agentic_info for Agent-Wallet introspection, treasury Memory for spend intelligence, recurring schedule with per-rule fire history, RedStone NAV/price triggers, stablecoin yield, Q staking, CCIP bridge, payment requests, gasless escrow), signed Trust Receipts on every settlement, sandbox-safe defaults.`,
     chips: ['46 MCP tools', 'Batch × 20', 'Trust Receipts'],
     chat: [
       { who: 'you', t: 'Send 5 USDC to 0xd8dA…6045 on BNB.' },
@@ -106,7 +107,7 @@ const PRICING = [
   {
     name: 'Free Trial', price: '$0', period: 'per 30 days · no card',
     desc: 'Start in one signature. Email or wallet, no payment up-front.',
-    feats: ['2,000 sponsored transactions', 'BNB Chain · USDC + USDT', 'Live + sandbox API keys', 'Q402 covers the gas'],
+    feats: [`${TRIAL_CREDITS.toLocaleString()} sponsored transactions`, 'BNB Chain · USDC + USDT', 'Live + sandbox API keys', 'Q402 covers the gas'],
     cta: 'Start free trial', href: '/event', accent: true,
   },
   {

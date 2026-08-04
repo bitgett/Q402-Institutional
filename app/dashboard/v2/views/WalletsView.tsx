@@ -52,6 +52,7 @@ import { useDashboardIdentity, type DashboardCustodial } from "../identity-conte
 import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
+import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
 import { explorerTxUrl, explorerLabel, CHAIN_KEYS } from "@/app/lib/eip7702";
 import type { ChainKey } from "@/app/lib/relayer";
 import type { AgenticWalletPublic } from "@/app/dashboard/components/AgenticWalletTab";
@@ -1183,7 +1184,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       Activate your free trial
                     </strong>
                     <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 2 }}>
-                      2,000 sponsored TX on BNB + Avalanche. No card required.
+                      {`${TRIAL_CREDITS.toLocaleString()} sponsored TX on BNB + Avalanche. No card required.`}
                     </span>
                   </span>
                   <span style={styles.trialCtaArrow}>Activate →</span>
@@ -1549,7 +1550,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         Activate your free trial
                       </strong>
                       <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 2 }}>
-                        2,000 sponsored TX on BNB + Avalanche. No card required.
+                        {`${TRIAL_CREDITS.toLocaleString()} sponsored TX on BNB + Avalanche. No card required.`}
                       </span>
                     </span>
                     <span style={styles.trialCtaArrow}>Activate →</span>

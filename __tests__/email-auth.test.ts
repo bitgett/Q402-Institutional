@@ -114,7 +114,7 @@ describe("/api/auth/google — signup ↔ session bridge", () => {
     expect(googleRouteSource).toMatch(/email:\$\{googleSub\}/);
   });
 
-  it("grants the trial bundle on first signup (live + sandbox keys + 2k credits)", () => {
+  it("grants the trial bundle on first signup (live + sandbox keys + 500 credits)", () => {
     // First-time Google signup mints both keys at plan=TRIAL_PLAN_NAME and
     // calls addScopedCredits(pseudoAddr, "trial", TRIAL_CREDITS). Two-pool
     // migration: the grant must land in the trial pool, never the paid pool.

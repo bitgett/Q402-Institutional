@@ -1,7 +1,7 @@
 /**
  * POST /api/trial/activate
  *
- * Free 30-day / 2,000 TX trial entry point (Free Trial program).
+ * Free 30-day / 500 TX trial entry point (Free Trial program).
  *
  * Differences from /api/payment/activate:
  *   - No on-chain TX scan (it's free)
@@ -14,7 +14,7 @@
  *   - Same wallet challenge auth (requireFreshAuth) so spam costs at least
  *     a wallet signature
  *   - Same atomic `decrementCredit` quota counter (reuses the live relay
- *     route's ordering tests for free) — trial credits == 2,000 INCRBY
+ *     route's ordering tests for free) — trial credits == 500 INCRBY
  *   - Same generateApiKey/generateSandboxKey flow — the user gets both keys
  *     so they can start in sandbox immediately
  *

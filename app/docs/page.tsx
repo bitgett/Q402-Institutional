@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { SDK_VERSION, MCP_VERSION } from "@/app/lib/version";
+import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
 
 const NAV = [
   { id: "overview",       label: "Overview",        icon: "○" },
@@ -475,7 +476,7 @@ export default function DocsPage() {
               <div className="rounded-xl border border-yellow/20 bg-yellow/[0.04] px-4 py-3">
                 <p className="text-yellow font-semibold text-sm mb-1">Trial API Key</p>
                 <p className="text-white/70 text-xs leading-relaxed">
-                  BNB + Avalanche · 2,000 sponsored TX · Q402 pays gas. <a className="text-yellow hover:underline" href="/event">/event</a>.
+                  BNB + Avalanche · {TRIAL_CREDITS.toLocaleString()} sponsored TX · Q402 pays gas. <a className="text-yellow hover:underline" href="/event">/event</a>.
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
@@ -1222,7 +1223,7 @@ const signature = await signer.signTypedData(domain, types, {
               },
               {
                 q: "How do I get an API key?",
-                a: "Connect a wallet → sandbox key (q402_test_*). For a live key: /event (Trial, BNB + Avalanche, 2,000 TX free) or /payment (Multichain, 12 chains)."
+                a: `Connect a wallet → sandbox key (q402_test_*). For a live key: /event (Trial, BNB + Avalanche, ${TRIAL_CREDITS.toLocaleString()} TX free) or /payment (Multichain, 12 chains).`
               },
               {
                 q: "How does billing work?",
