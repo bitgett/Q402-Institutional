@@ -51,6 +51,7 @@ import {
 import { getSession, pairSessionWithWallet, SESSION_COOKIE } from "@/app/lib/session";
 import { kv } from "@vercel/kv";
 import { writeWalletEmailBridge } from "@/app/lib/wallet-email-bridge";
+import { normalizeSource, SIGNUP_SOURCE_COOKIE } from "@/app/lib/signup-source";
 
 const TRIAL_USED_TTL = 10 * 365 * 24 * 60 * 60; // 10y — same horizon as used_txhash
 const trialUsedKey = (addr: string) => `trial_used:${addr.toLowerCase()}`;
@@ -261,6 +262,8 @@ export async function POST(req: NextRequest) {
     // verbatim when the existing sub already has Multichain access.
     const preserveScope = hasMultichainScope(existing);
 
+    const signupSource = normalizeSource(req.cookies.get(SIGNUP_SOURCE_COOKIE)?.value ?? "");
+
     await setSubscription(addr, {
       ...(existing ?? {
         apiKey: "",
@@ -274,6 +277,7 @@ export async function POST(req: NextRequest) {
       quotaBonus:      totalTxs, // legacy sum mirror
       trialExpiresAt: trialExpiresAt.toISOString(),
       ...(finalEmail ? { email: finalEmail } : {}),
+      signupSource,
       // Paid-side fields — preserve if Multichain scope exists, otherwise
       // initialize to the trial defaults. The ALREADY_PAID guard normally
       // prevents this branch from running on paid subs, but the conditional

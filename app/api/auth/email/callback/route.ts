@@ -34,6 +34,7 @@ import {
   TRIAL_DURATION_DAYS,
   TRIAL_PLAN_NAME,
 } from "@/app/lib/feature-flags";
+import { normalizeSource, SIGNUP_SOURCE_COOKIE } from "@/app/lib/signup-source";
 
 const TOKEN_TTL_SEC = 15 * 60;
 const TRIAL_USED_TTL = 10 * 365 * 24 * 60 * 60;
@@ -98,6 +99,8 @@ export async function GET(req: NextRequest) {
     // Email-only signup — full parity with /api/auth/google: pseudo-account
     // gets BOTH live + sandbox keys, 2,000 sponsored TX credits, plan="trial",
     // 30-day expiry. Server enforces BNB-only at relay time for plan==="trial".
+    const signupSource = normalizeSource(req.cookies.get(SIGNUP_SOURCE_COOKIE)?.value ?? "");
+
     let pseudoAddr = await kv.get<string>(emailToAddrKey(email));
     if (!pseudoAddr) {
       pseudoAddr = `email:${email}`;
@@ -148,6 +151,7 @@ export async function GET(req: NextRequest) {
         quotaBonus:      credits, // legacy sum mirror
         trialExpiresAt: expiry.toISOString(),
         email,
+        signupSource,
       });
 
       await kv.set(trialUsedByEmailKey(email), pseudoAddr, { ex: TRIAL_USED_TTL });

@@ -105,6 +105,21 @@ interface SubRecord {
   paidAt?: unknown;
   amountUSD?: unknown;
   txHash?: unknown;
+  signupSource?: unknown;
+}
+
+interface BySourceEntry {
+  signups: number;
+  connected: number;
+  activated: number;
+  paid: number;
+  rates: {
+    signup_to_connected: number;
+    connected_to_activated: number;
+    signup_to_activated: number;
+    activated_to_paid: number;
+    signup_to_paid: number;
+  };
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
@@ -182,15 +197,27 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (d && dateSet.has(d)) activatedByDay.set(d, (activatedByDay.get(d) ?? 0) + 1);
   }
 
-  // ── 3. sub:* → paid accounts ─────────────────────────────────────────────
+  // ── 3. sub:* → paid accounts + source index ──────────────────────────────
   // D4: paidAt non-empty AND (amountUSD > 0 OR txHash non-empty).
   // Bucketed by paidAt date.
+  // Also builds addrToSource for bySource aggregation (AC-9 through AC-12).
   const subKeys = await scanKeys("sub:*");
   const subVals = await mgetChunked<SubRecord>(subKeys);
 
+  // addr → normalised signupSource (or "unknown" when field absent/empty)
+  const addrToSource = new Map<string, string>();
   let cumPaid = 0;
-  for (const sub of subVals) {
+  // Track paid addresses and their sources for bySource.paid
+  const paidAddrToSource = new Map<string, string>();
+  for (let i = 0; i < subKeys.length; i++) {
+    const sub = subVals[i];
     if (!sub || typeof sub !== "object") continue;
+    const addr = subKeys[i].slice("sub:".length).toLowerCase();
+    const src = typeof sub.signupSource === "string" && sub.signupSource
+      ? sub.signupSource
+      : "unknown";
+    addrToSource.set(addr, src);
+
     const paidAt = typeof sub.paidAt === "string" ? sub.paidAt : "";
     if (!paidAt) continue;
     const hasMoney = (typeof sub.amountUSD === "number" && sub.amountUSD > 0)
@@ -199,9 +226,48 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     cumPaid++;
     const d = isoToDate(paidAt);
     if (d && dateSet.has(d)) paidByDay.set(d, (paidByDay.get(d) ?? 0) + 1);
+    paidAddrToSource.set(addr, src);
   }
 
-  // ── 4. Build response ─────────────────────────────────────────────────────
+  // ── 4. bySource aggregation ───────────────────────────────────────────────
+  // Groups all four funnel stages by signupSource without extra scan passes.
+  const bsCounters = new Map<string, { signups: number; connected: number; activated: number; paid: number }>();
+  function bsGet(src: string) {
+    let e = bsCounters.get(src);
+    if (!e) { e = { signups: 0, connected: 0, activated: 0, paid: 0 }; bsCounters.set(src, e); }
+    return e;
+  }
+  for (const [addr] of earliestKey) {
+    bsGet(addrToSource.get(addr) ?? "unknown").signups++;
+  }
+  for (const [addr] of earliestUsed) {
+    bsGet(addrToSource.get(addr) ?? "unknown").connected++;
+  }
+  for (const key of firstcallKeys) {
+    const addr = key.slice("firstcall:".length).toLowerCase();
+    bsGet(addrToSource.get(addr) ?? "unknown").activated++;
+  }
+  for (const [, src] of paidAddrToSource) {
+    bsGet(src).paid++;
+  }
+  const bySource: Record<string, BySourceEntry> = {};
+  for (const [src, c] of bsCounters) {
+    bySource[src] = {
+      signups:   c.signups,
+      connected: c.connected,
+      activated: c.activated,
+      paid:      c.paid,
+      rates: {
+        signup_to_connected:    safeDivide(c.connected, c.signups),
+        connected_to_activated: safeDivide(c.activated, c.connected),
+        signup_to_activated:    safeDivide(c.activated, c.signups),
+        activated_to_paid:      safeDivide(c.paid,      c.activated),
+        signup_to_paid:         safeDivide(c.paid,      c.signups),
+      },
+    };
+  }
+
+  // ── 5. Build response ─────────────────────────────────────────────────────
   const daily = dateList.map(date => ({
     date,
     signups:   signupsByDay.get(date)   ?? 0,
@@ -235,7 +301,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     as_of:              asOf,
   };
 
-  const body = JSON.stringify({ daily, cumulative, rates, meta });
+  const body = JSON.stringify({ daily, cumulative, rates, meta, bySource });
 
   // AC-10: assert no PII leaked before sending
   const PII_ADDR  = /0x[0-9a-fA-F]{40}/;
