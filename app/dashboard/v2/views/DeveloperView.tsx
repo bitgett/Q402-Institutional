@@ -2315,7 +2315,7 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
                 tagColor={v2.yellow}
                 sub={
                   custodialActive
-                    ? "2,000 sponsored TX · 30-day trial · BNB + Avalanche"
+                    ? `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · BNB + Avalanche`
                     : demoMode
                     ? DEMO.trialSub
                     : `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial${

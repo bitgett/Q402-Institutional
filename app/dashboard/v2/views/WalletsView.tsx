@@ -1214,7 +1214,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   <strong>
                     {custodialTrialExpired
                       ? "This account's free trial has ended."
-                      : "You've used all 2,000 sponsored transactions."}
+                      : `You've used all ${TRIAL_CREDITS.toLocaleString()} sponsored transactions.`}
                   </strong>{" "}
                   <span style={{ color: v2.muted }}>
                     Sending is disabled, so don&apos;t deposit into this wallet — a
