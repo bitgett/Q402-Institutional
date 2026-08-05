@@ -67,6 +67,10 @@ export interface Subscription {
    *  The authoritative record lives at `firstcall:{addr}` (NX-guarded SET);
    *  this field is a display mirror kept in sync by the relay quota-sync write. */
   firstCallAt?: string;
+  /** Normalised channel source at signup time (e.g. "alpha", "direct").
+   *  Written once at registration; never back-filled onto historical records.
+   *  Missing on pre-SCA-302 accounts — funnel-metrics buckets those as "unknown". */
+  signupSource?: string;
 }
 
 interface ApiKeyRecord {

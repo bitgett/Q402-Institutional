@@ -46,6 +46,7 @@ import {
   TRIAL_PLAN_NAME,
 } from "@/app/lib/feature-flags";
 import { kv } from "@vercel/kv";
+import { normalizeSource, SIGNUP_SOURCE_COOKIE } from "@/app/lib/signup-source";
 
 const TRIAL_USED_TTL = 10 * 365 * 24 * 60 * 60;
 const emailToAddrKey = (email: string) => `email_to_addr:${email.toLowerCase()}`;
@@ -104,6 +105,8 @@ export async function POST(req: NextRequest) {
 
   if (eligibleForFirstGrant) {
     isNew = true;
+    const signupSource = normalizeSource(req.cookies.get(SIGNUP_SOURCE_COOKIE)?.value ?? "");
+
     // Mint keys if missing (idempotent against partial-failure retry).
     if (!trialApiKey) trialApiKey = await generateApiKey(pseudoAddr, TRIAL_PLAN_NAME);
     if (!trialSandboxApiKey) trialSandboxApiKey = await generateSandboxKey(pseudoAddr, TRIAL_PLAN_NAME);
@@ -138,6 +141,7 @@ export async function POST(req: NextRequest) {
       quotaBonus:      credits,   // legacy sum mirror
       trialExpiresAt,
       email,
+      signupSource,
     });
 
     // Permanent email-keyed sentinel — same email can't claim a second trial
