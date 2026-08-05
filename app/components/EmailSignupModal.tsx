@@ -13,6 +13,7 @@
  */
 
 import { useState } from "react";
+import { TRIAL_CREDITS } from "../lib/feature-flags";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface Props {
@@ -90,7 +91,7 @@ export default function EmailSignupModal({ onClose }: Props) {
               </div>
               <h2 className="text-2xl font-bold mb-2">Start your free trial</h2>
               <p className="text-white/45 text-sm mb-6">
-                We&apos;ll send a one-time sign-in link. Click it and the 30-day / 2,000-TX
+                We&apos;ll send a one-time sign-in link. Click it and the 30-day / {TRIAL_CREDITS.toLocaleString()}-TX
                 trial activates immediately on the email account — live + sandbox API keys
                 ready to use. Connecting a wallet later is optional, only needed if you
                 want the trial to follow a wallet identity too.

@@ -45,7 +45,7 @@ import { custodialOnboardingEnabled } from "../lib/custodial-flags";
 // Must mirror TIER_CREDITS / TIER_PLANS in app/lib/blockchain.ts — the server
 // grants these values, so the UI display must match to the tx count.
 const PLAN_QUOTA: Record<string, number> = {
-  trial:          2_000,
+  trial:          TRIAL_CREDITS,
   starter:          500,
   basic:          1_000,
   growth:         5_000,
@@ -135,7 +135,7 @@ export default function DashboardPage() {
     credits: number | null;
     totalCredits: number;
     trialExpiresAt: string | null;
-  }>({ apiKey: null, sandboxApiKey: null, credits: null, totalCredits: 2000, trialExpiresAt: null });
+  }>({ apiKey: null, sandboxApiKey: null, credits: null, totalCredits: TRIAL_CREDITS, trialExpiresAt: null });
   const [sessionLiveCopied, setSessionLiveCopied] = useState(false);
   const [sessionSandboxCopied, setSessionSandboxCopied] = useState(false);
   // Email-only users click "Multichain →" → triggers wallet-connect modal.
@@ -279,7 +279,7 @@ export default function DashboardPage() {
           apiKey: data.apiKey ?? null,
           sandboxApiKey: data.sandboxApiKey ?? null,
           credits: typeof data.credits === "number" ? data.credits : null,
-          totalCredits: typeof data.totalCredits === "number" ? data.totalCredits : 2000,
+          totalCredits: typeof data.totalCredits === "number" ? data.totalCredits : TRIAL_CREDITS,
           trialExpiresAt: data.trialExpiresAt ?? null,
         });
       } catch {
@@ -733,7 +733,7 @@ export default function DashboardPage() {
 
           <h1 className="text-2xl font-bold mb-1">Welcome, {emailSession.email.split("@")[0]}</h1>
           <p className="text-white/60 text-sm mb-8">
-            Free trial active. 2,000 sponsored TX on BNB Chain + Avalanche.
+            Free trial active — {TRIAL_CREDITS.toLocaleString()} sponsored TX on BNB Chain + Avalanche.
           </p>
 
           {/* Trial summary card — sponsored TX gauge + days left + chain badge */}

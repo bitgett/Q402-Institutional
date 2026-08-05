@@ -66,8 +66,17 @@ const cronUsageAlertSource = readFileSync(
 const emailLibSource = readFileSync(resolve(ROOT, "app", "lib", "email.ts"), "utf8");
 
 describe("trial — feature-flags constants", () => {
-  it("TRIAL_CREDITS is 2,000 (matches sprint plan + Hero CTA copy)", () => {
-    expect(TRIAL_CREDITS).toBe(2_000);
+  it("TRIAL_CREDITS is 500 (reduced from 2,000 to limit abuse — only affects new activations)", () => {
+    expect(TRIAL_CREDITS).toBe(500);
+  });
+
+  it("does not cap or truncate existing trial balances — only affects new activations", () => {
+    // An account activated before this change (e.g. balance: 1,500) must retain
+    // its balance after the constant drops to 500. TRIAL_CREDITS is only used
+    // at grant time (addScopedCredits) — never to clamp existing balances.
+    expect(trialRouteSource).not.toMatch(/Math\.min[\s\S]{0,60}?TRIAL_CREDITS/);
+    expect(trialRouteSource).not.toMatch(/TRIAL_CREDITS[\s\S]{0,60}?Math\.min/);
+    expect(trialRouteSource).not.toMatch(/getScopedCredits[\s\S]{0,200}?TRIAL_CREDITS/);
   });
 
   it("TRIAL_DURATION_DAYS is 30 (matches paid subscription window)", () => {

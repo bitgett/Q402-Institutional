@@ -573,7 +573,7 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   // Defense against API-key leak is operational:
   //   - Per-API-key rate limit (section 3b — 30 relay calls / 60s).
   //   - Daily TX cap via the atomic credit decrement (section 7c).
-  //   - Trial-scope 2,000-credit ceiling; paid-scope gas-tank balance gate.
+  //   - Trial-scope 500-credit ceiling; paid-scope gas-tank balance gate.
   //   - Fresh-auth required for state-changing dashboard actions, so a
   //     leaked key alone cannot rotate the key or top up the gas tank.
   //   - One-click rotation in /dashboard → Developer.

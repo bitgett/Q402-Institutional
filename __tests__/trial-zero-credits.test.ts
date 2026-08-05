@@ -7,7 +7,7 @@
  * as 0 (a number), not null. Before the /api/keys/email-sandbox fetch
  * returned, this 0 flowed into the custodial context as credits=0. The
  * WalletsView gate `typeof custodial?.credits === "number" && custodial.credits
- * <= 0` then fired — showing the "used all 2,000 credits" banner and
+ * <= 0` then fired — showing the "used all 500 credits" banner and
  * disabling Send even though the actual trial credits were intact in KV.
  *
  * Fix: change the initial type to `number | null` and initialise to null.
@@ -43,8 +43,8 @@ describe("AC-1: trial/activate returns credits = TRIAL_CREDITS in the response",
     expect(activateSource).toMatch(/credits:\s*TRIAL_CREDITS/);
   });
 
-  it("TRIAL_CREDITS is 2000", () => {
-    expect(TRIAL_CREDITS).toBe(2_000);
+  it("TRIAL_CREDITS is 500", () => {
+    expect(TRIAL_CREDITS).toBe(500);
   });
 
   it("activate route imports TRIAL_CREDITS from feature-flags", () => {

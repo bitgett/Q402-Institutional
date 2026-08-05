@@ -2,7 +2,7 @@
  * POST /api/auth/google
  *
  * Exchange a Google ID token for a Q402 trial account in one shot:
- *   - 2,000 sponsored TX credits (plan = "trial")
+ *   - 500 sponsored TX credits (plan = "trial")
  *   - Live API key (`q402_live_*`) + sandbox key (`q402_test_*`)
  *   - 30-day trial window (`trialExpiresAt`)
  *   - BNB-only enforcement at the relay layer (server-side, see

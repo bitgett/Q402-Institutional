@@ -13,7 +13,7 @@
  *   Col 2  .view-main: title "Developer access", desc, then
  *          .developer-grid - but the KEY trial/multichain IA FIX is that BOTH
  *          API keys render SIDE BY SIDE (Multichain · 12 chains · paid Gas
- *          Tank scope  AND  Trial · 2,000 sponsored TX · 30-day · BNB + Avax)
+ *          Tank scope  AND  Trial · 500 sponsored TX · 30-day · BNB + Avax)
  *          so the user never has to switch "mode" to find a key. The card
  *          matching the active `scope` prop is highlighted (yellow ring).
  *          The 3rd grid cell is the Webhook status card. Below: MCP setup
@@ -57,6 +57,7 @@ import { useDashboardIdentity, type DashboardCustodial } from "../identity-conte
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { MCP_VERSION as MCP_PKG_VERSION } from "@/app/lib/version";
+import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
 
 /** Published @quackai/q402-mcp version surfaced on the MCP setup card.
  *  Derived from the single source of truth in app/lib/version.ts so a
@@ -182,7 +183,7 @@ const DEMO = {
   /** Trial live key - masked sample, never a real secret. */
   trialKey: "q402_live_4479df8••••",
   multichainSub: "12 EVM chains · paid Gas Tank scope",
-  trialSub: "2,000 sponsored TX · 30-day trial · 1,847 left · 14d left",
+  trialSub: `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · 347 left · 14d left`,
   webhookSub: "Signed POST after each settlement",
   /** Sandbox key shown inside the MCP config JSON (safe-to-paste tier). */
   sandboxKey: "q402_test_demo0000••••",
@@ -2143,7 +2144,7 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
   // Prefer the canonical scoped quota the legacy page publishes (used/total/
   // pct); fall back to the provision-derived trial credits so the gauge still
   // renders in isolation. Days-left likewise prefers identity.daysLeft.
-  const TRIAL_GRANT = 2000;
+  const TRIAL_GRANT = TRIAL_CREDITS;
   const gaugeTotal = identity.quota?.total ?? TRIAL_GRANT;
   const gaugeUsed = identity.quota?.used ?? Math.max(0, gaugeTotal - trialCredits);
   const gaugePct =
@@ -2314,10 +2315,10 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
                 tagColor={v2.yellow}
                 sub={
                   custodialActive
-                    ? "2,000 sponsored TX · 30-day trial · BNB + Avalanche"
+                    ? `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · BNB + Avalanche`
                     : demoMode
                     ? DEMO.trialSub
-                    : `2,000 sponsored TX · 30-day trial${
+                    : `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial${
                         isTrialActive && !showTrialGauge ? ` · ${trialCredits.toLocaleString()} left` : ""
                       }${trialDaysLeft != null && !showTrialGauge ? ` · ${trialDaysLeft}d left` : ""}`
                 }

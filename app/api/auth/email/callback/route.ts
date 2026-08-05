@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
 
   if (isEmailOnly) {
     // Email-only signup — full parity with /api/auth/google: pseudo-account
-    // gets BOTH live + sandbox keys, 2,000 sponsored TX credits, plan="trial",
+    // gets BOTH live + sandbox keys, 500 sponsored TX credits, plan="trial",
     // 30-day expiry. Server enforces BNB-only at relay time for plan==="trial".
     let pseudoAddr = await kv.get<string>(emailToAddrKey(email));
     if (!pseudoAddr) {

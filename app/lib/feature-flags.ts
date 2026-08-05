@@ -57,11 +57,11 @@ export function getSprintAllowedTokens(chain: string): readonly string[] {
 /**
  * Free-trial parameters — independent of EVENT_MODE so the trial program
  * itself keeps working after the event-page visibility flips off. The
- * 30 days × 2,000 TX shape matches the plan's no-friction onboarding
+ * 30 days × 500 TX shape matches the plan's no-friction onboarding
  * pitch and the paid 30-day subscription window.
  */
 export const TRIAL_DURATION_DAYS = 30;
-export const TRIAL_CREDITS = 2_000;
+export const TRIAL_CREDITS = 500;
 export const TRIAL_PLAN_NAME = "trial";
 
 /**
