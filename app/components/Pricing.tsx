@@ -26,8 +26,7 @@ const tiers = [
     period: "/30-day access",
     description: "For indie developers and early-stage projects.",
     features: [
-      `${TRIAL_CREDITS.toLocaleString()} sponsored transactions`,
-      "All 12 EVM chains",
+      "500 sponsored transactions"      "All 12 EVM chains",
       "Full API access",
       "Community support",
     ],
