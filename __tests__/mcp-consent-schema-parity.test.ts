@@ -36,7 +36,7 @@ const JSON_CONSENT = /^\s*consentToken:\s*\{/m;
 describe.skipIf(!available)("MCP two-phase consent Zod<->JSON schema parity", () => {
   const twoPhase = toolFiles.filter((f) => ZOD_CONSENT.test(readLF(resolve(TOOLS_DIR, f))));
 
-  it("finds the ten fund-moving consent tools plus clear-delegation", () => {
+  it("finds the eleven fund-moving consent tools plus clear-delegation", () => {
     // Ten FUND-MOVING tools use two-phase consent - pay, batch_pay,
     // bridge_send (CCIP), oft_send (LayerZero OFT), request_pay, yield_deposit,
     // yield_withdraw, stake + unstake (both live in stake.ts), and
@@ -54,6 +54,7 @@ describe.skipIf(!available)("MCP two-phase consent Zod<->JSON schema parity", ()
         "request-pay.ts",
         "stake.ts",
         "travel-book-hotel.ts",
+        "x402-fetch.ts",
         "yield-deposit.ts",
         "yield-withdraw.ts",
       ].sort(),
