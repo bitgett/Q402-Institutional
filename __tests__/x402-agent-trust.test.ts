@@ -1,0 +1,418 @@
+/**
+ * x402-agent-trust.test.ts
+ *
+ * Unit tests for GET /api/x402/agent-trust/{address}.
+ *
+ * Coverage:
+ *   AC-1  — 402 challenge shape (scheme, asset, network, payTo, price)
+ *   AC-2  — settle failure never returns 200 or trust data
+ *   AC-3  — 200 path includes receipt field
+ *   AC-4  — every field has source; q402Wallet has no amounts or counterparties
+ *   AC-5  — second request within 60 s served from KV cache (no extra RPC)
+ *   AC-6  — rate-limit exceeded → 429
+ *   AC-7  — kv.lpush called for stats on paid call
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { NextRequest } from "next/server";
+
+// ── Module mocks ──────────────────────────────────────────────────────────────
+
+vi.mock("@vercel/kv", () => {
+  const store = new Map<string, unknown>();
+  return {
+    kv: {
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      set: vi.fn(async (key: string, value: unknown) => { store.set(key, value); return "OK"; }),
+      lpush: vi.fn(async () => 1),
+      expire: vi.fn(async () => 1),
+    },
+  };
+});
+
+vi.mock("@/app/lib/ratelimit", () => ({
+  rateLimit: vi.fn(async () => true),
+  getClientIP: vi.fn(() => "127.0.0.1"),
+}));
+
+vi.mock("@/app/lib/erc8004-reputation", () => ({
+  readReputationSummary: vi.fn(async () => null),
+}));
+
+vi.mock("@/app/lib/relayer-key", () => ({
+  loadRelayerKey: vi.fn(() => ({
+    ok: true,
+    privateKey: "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+    address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  })),
+}));
+
+vi.mock("@/app/lib/db", () => ({
+  getRelayedTxs: vi.fn(async () => []),
+}));
+
+// Avoid actual RPC calls: mock viem createPublicClient to return balanceOf=0
+vi.mock("viem", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("viem")>();
+  return {
+    ...orig,
+    createPublicClient: vi.fn(() => ({
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        if (functionName === "balanceOf") return 0n;
+        return undefined;
+      }),
+    })),
+  };
+});
+
+// Avoid actual Base RPC calls: mock ethers JsonRpcProvider as a proper constructor.
+// Arrow functions cannot be used with `new`, so we use a regular function here.
+vi.mock("ethers", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("ethers")>();
+  function MockProvider() {
+    return {
+      getBlockNumber: vi.fn(async () => 10000),
+      getTransactionCount: vi.fn(async () => 5),
+    };
+  }
+  return {
+    ...orig,
+    ethers: {
+      ...orig.ethers,
+      isAddress: orig.ethers.isAddress,
+      JsonRpcProvider: MockProvider,
+    },
+  };
+});
+
+// ── Imports ───────────────────────────────────────────────────────────────────
+
+import {
+  buildAgentTrustChallenge,
+  hasX402Payment,
+  settleViaFacilitator,
+  txCountBucket,
+  settlementBucket,
+  gatherTrustData,
+  logPaidCall,
+  AGENT_TRUST_NETWORK,
+  USDC_BASE_ADDRESS,
+  X402_PRICE_ATOMIC,
+  USDC_DECIMALS,
+  CACHE_TTL_SEC,
+} from "@/app/lib/x402-agent-trust";
+import * as x402Lib from "@/app/lib/x402-agent-trust";
+import { GET } from "@/app/api/x402/agent-trust/[address]/route";
+import { rateLimit } from "@/app/lib/ratelimit";
+import { kv } from "@vercel/kv";
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+const TEST_ADDRESS = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+
+function makeReq(address: string, extraHeaders: Record<string, string> = {}): NextRequest {
+  return new NextRequest(`http://localhost/api/x402/agent-trust/${address}`, {
+    headers: { "x-real-ip": "127.0.0.1", ...extraHeaders },
+  });
+}
+
+function makeParams(address: string) {
+  return { params: Promise.resolve({ address }) };
+}
+
+// ── AC-1: 402 challenge shape ─────────────────────────────────────────────────
+
+describe("AC-1: 402 challenge shape", () => {
+  it("returns HTTP 402 for a valid address without payment header", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(402);
+  });
+
+  it("challenge body has x402Version=1 and an accepts array", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.x402Version).toBe(1);
+    expect(Array.isArray(body.accepts)).toBe(true);
+    expect(body.accepts.length).toBeGreaterThan(0);
+  });
+
+  it("accepts[0] carries correct scheme, network, asset, decimals, amount", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const { accepts } = await res.json();
+    const entry = accepts[0];
+    expect(entry.scheme).toBe("exact");
+    expect(entry.network).toBe(AGENT_TRUST_NETWORK);          // eip155:8453 — AC-9 row-1
+    expect(entry.asset).toBe(USDC_BASE_ADDRESS);               // 0x833...2913 — AC-9 row-2
+    expect(entry.decimals).toBe(USDC_DECIMALS);                // 6
+    expect(entry.maxAmountRequired).toBe(X402_PRICE_ATOMIC);  // AC-9 row-3
+    expect(entry.amount).toBe(X402_PRICE_ATOMIC);
+  });
+
+  it("payTo is a string (value comes from X402_PAYTO_ADDRESS env)", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const { accepts } = await res.json();
+    expect(typeof accepts[0].payTo).toBe("string");
+  });
+
+  it("returns 400 for an invalid address", async () => {
+    const req = makeReq("not-an-address");
+    const res = await GET(req, makeParams("not-an-address"));
+    expect(res.status).toBe(400);
+  });
+
+  it("buildAgentTrustChallenge returns a 402 NextResponse", () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = buildAgentTrustChallenge(TEST_ADDRESS, req);
+    expect(res.status).toBe(402);
+  });
+
+  it("hasX402Payment returns false when no payment header", () => {
+    expect(hasX402Payment(makeReq(TEST_ADDRESS))).toBe(false);
+  });
+
+  it("hasX402Payment returns true when x-payment header is set", () => {
+    expect(hasX402Payment(makeReq(TEST_ADDRESS, { "x-payment": "payload" }))).toBe(true);
+  });
+
+  it("hasX402Payment returns true when payment-signature header is set", () => {
+    expect(hasX402Payment(makeReq(TEST_ADDRESS, { "payment-signature": "payload" }))).toBe(true);
+  });
+});
+
+// ── AC-2: settle failure never returns 200 ────────────────────────────────────
+
+describe("AC-2: settle failure → 402, no trust data in body", () => {
+  it("settleViaFacilitator returns ok=false when CDP_API_KEY_NAME is unset", async () => {
+    const req = makeReq(TEST_ADDRESS, { "x-payment": "base64payload" });
+    const result = await settleViaFacilitator(req, TEST_ADDRESS);
+    expect(result.ok).toBe(false);
+  });
+
+  it("GET with payment header but CDP not configured → 402, body has no erc8004/trust fields", async () => {
+    const req = makeReq(TEST_ADDRESS, { "x-payment": "base64payload" });
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(402);
+    const body = await res.json();
+    expect(body.erc8004).toBeUndefined();
+    expect(body.onChainActivity).toBeUndefined();
+    expect(body.receipt).toBeUndefined();
+  });
+
+  it("settleViaFacilitator returns 402 when payment header is missing", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const result = await settleViaFacilitator(req, TEST_ADDRESS);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+  });
+});
+
+// ── AC-3: 200 path includes receipt field ─────────────────────────────────────
+
+describe("AC-3: 200 path includes receipt field", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(rateLimit).mockResolvedValue(true);
+    vi.mocked(kv.get).mockResolvedValue(null);
+    vi.mocked(kv.set).mockResolvedValue("OK" as unknown as void);
+    vi.mocked(kv.lpush).mockResolvedValue(1);
+    vi.mocked(kv.expire).mockResolvedValue(1);
+  });
+
+  it("GET with successful settlement returns HTTP 200", async () => {
+    const spy = vi.spyOn(x402Lib, "settleViaFacilitator").mockResolvedValueOnce({
+      ok: true,
+      txHash: "0xdeadbeef",
+      payer: "0xabcd1234",
+    });
+    const req = makeReq(TEST_ADDRESS, { "x-payment": "base64payload" });
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(200);
+    spy.mockRestore();
+  });
+
+  it("200 response body includes receipt field pointing to a verification record", async () => {
+    const spy = vi.spyOn(x402Lib, "settleViaFacilitator").mockResolvedValueOnce({
+      ok: true,
+      txHash: "0xdeadbeef",
+      payer: "0xabcd1234",
+    });
+    const req = makeReq(TEST_ADDRESS, { "x-payment": "base64payload" });
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.receipt).toBeDefined();
+    expect(typeof body.receipt).toBe("string");
+    expect(body.receipt).toMatch(/^atx_/);
+    spy.mockRestore();
+  });
+});
+
+// ── AC-4: source fields; zero PII; bucket-only counts ────────────────────────
+
+describe("AC-4: field sources + zero-PII", () => {
+  it("gatherTrustData returns erc8004 with non-empty source", async () => {
+    const data = await gatherTrustData(TEST_ADDRESS);
+    expect(data.erc8004.source.length).toBeGreaterThan(0);
+  });
+
+  it("onChainActivity has non-empty source and txCountBucket is a string", async () => {
+    const data = await gatherTrustData(TEST_ADDRESS);
+    expect(data.onChainActivity.source.length).toBeGreaterThan(0);
+    expect(typeof data.onChainActivity.txCountBucket).toBe("string");
+  });
+
+  it("q402Wallet (when present) has no raw amounts, no counterparty fields", async () => {
+    const data = await gatherTrustData(TEST_ADDRESS);
+    if (data.q402Wallet) {
+      const w = data.q402Wallet as Record<string, unknown>;
+      expect(w.amountUsdc).toBeUndefined();
+      expect(w.recipient).toBeUndefined();
+      expect(w.settlementCount).toBeUndefined();
+      expect(typeof data.q402Wallet.settlementCountBucket).toBe("string");
+      expect(data.q402Wallet.source.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("txCountBucket returns the correct range string for boundary values", () => {
+    expect(txCountBucket(0)).toBe("0");
+    expect(txCountBucket(1)).toBe("1-9");
+    expect(txCountBucket(9)).toBe("1-9");
+    expect(txCountBucket(10)).toBe("10-49");
+    expect(txCountBucket(49)).toBe("10-49");
+    expect(txCountBucket(50)).toBe("50-99");
+    expect(txCountBucket(99)).toBe("50-99");
+    expect(txCountBucket(100)).toBe("100-499");
+    expect(txCountBucket(499)).toBe("100-499");
+    expect(txCountBucket(500)).toBe("500-999");
+    expect(txCountBucket(999)).toBe("500-999");
+    expect(txCountBucket(1000)).toBe("1000+");
+    expect(txCountBucket(1e6)).toBe("1000+");
+  });
+
+  it("settlementBucket returns the correct range string for boundary values", () => {
+    expect(settlementBucket(0)).toBe("0");
+    expect(settlementBucket(1)).toBe("1-4");
+    expect(settlementBucket(4)).toBe("1-4");
+    expect(settlementBucket(5)).toBe("5-9");
+    expect(settlementBucket(9)).toBe("5-9");
+    expect(settlementBucket(10)).toBe("10-49");
+    expect(settlementBucket(49)).toBe("10-49");
+    expect(settlementBucket(50)).toBe("50+");
+    expect(settlementBucket(999)).toBe("50+");
+  });
+});
+
+// ── AC-5: 60 s KV cache ───────────────────────────────────────────────────────
+
+describe("AC-5: per-address 60 s KV cache", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // restore default: rateLimit allows, kv.get returns null
+    vi.mocked(rateLimit).mockResolvedValue(true);
+    vi.mocked(kv.get).mockResolvedValue(null);
+    vi.mocked(kv.set).mockResolvedValue("OK" as unknown as void);
+    vi.mocked(kv.lpush).mockResolvedValue(1);
+    vi.mocked(kv.expire).mockResolvedValue(1);
+  });
+
+  it("gatherTrustData calls kv.set with ex=60 on cache miss", async () => {
+    vi.mocked(kv.get).mockResolvedValueOnce(null);
+    await gatherTrustData(TEST_ADDRESS);
+    expect(kv.set).toHaveBeenCalledWith(
+      expect.stringContaining("x402:agent-trust:"),
+      expect.anything(),
+      { ex: CACHE_TTL_SEC },
+    );
+    expect(CACHE_TTL_SEC).toBe(60);
+  });
+
+  it("second call returns cached value without calling createPublicClient again", async () => {
+    const cachedValue = {
+      address: TEST_ADDRESS,
+      erc8004: { isRegistered: false, registrations: [], source: "cached" },
+      reputation: null,
+      onChainActivity: {
+        txCountBucket: "1-9",
+        recentActivityDetected: false,
+        recentActivityWindowBlocks: 900,
+        source: "cached",
+      },
+      q402Wallet: null,
+    };
+
+    // First call: cache miss
+    vi.mocked(kv.get).mockResolvedValueOnce(null);
+    const { createPublicClient } = await import("viem");
+    vi.mocked(createPublicClient).mockClear();
+
+    await gatherTrustData(TEST_ADDRESS);
+    const callsAfterFirst = vi.mocked(createPublicClient).mock.calls.length;
+
+    // Second call: cache hit
+    vi.mocked(kv.get).mockResolvedValueOnce(cachedValue);
+    const result = await gatherTrustData(TEST_ADDRESS);
+
+    expect(result).toEqual(cachedValue);
+    // createPublicClient should NOT have been called on the cache-hit path
+    expect(vi.mocked(createPublicClient).mock.calls.length).toBe(callsAfterFirst);
+  });
+});
+
+// ── AC-6: rate limit → 429 ────────────────────────────────────────────────────
+
+describe("AC-6: per-IP rate limit → 429", () => {
+  afterEach(() => {
+    vi.mocked(rateLimit).mockResolvedValue(true);
+  });
+
+  it("returns 429 when rate limit is exceeded", async () => {
+    vi.mocked(rateLimit).mockResolvedValueOnce(false);
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(429);
+  });
+
+  it("rateLimit is invoked with the 'x402-agent-trust' endpoint label", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    await GET(req, makeParams(TEST_ADDRESS));
+    expect(rateLimit).toHaveBeenCalledWith(
+      "127.0.0.1",
+      "x402-agent-trust",
+      expect.any(Number),
+      expect.any(Number),
+    );
+  });
+});
+
+// ── AC-7: stats log on paid call ──────────────────────────────────────────────
+
+describe("AC-7: structured stats log", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(kv.lpush).mockResolvedValue(1);
+    vi.mocked(kv.expire).mockResolvedValue(1);
+  });
+
+  it("logPaidCall calls kv.lpush with correct key prefix and record shape", async () => {
+    await logPaidCall("0xpayer", "0xtxhash");
+    expect(kv.lpush).toHaveBeenCalledWith(
+      expect.stringContaining("stats:x402:agent-trust:"),
+      expect.objectContaining({
+        endpoint: "/api/x402/agent-trust/{address}",
+        payer: "0xpayer",
+        network: AGENT_TRUST_NETWORK,
+      }),
+    );
+  });
+
+  it("logPaidCall calls kv.expire to set a long TTL", async () => {
+    await logPaidCall("0xpayer", "0xtxhash");
+    expect(kv.expire).toHaveBeenCalledWith(
+      expect.stringContaining("stats:x402:agent-trust:"),
+      expect.any(Number),
+    );
+  });
+});

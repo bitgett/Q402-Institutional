@@ -18,6 +18,7 @@ const NAV = [
   { id: "gaspool",        label: "Gas Pool",        icon: "○" },
   { id: "eip-7702-delegation", label: "EIP-7702 Delegation", icon: "○" },
   { id: "auth",           label: "Authentication",  icon: "○" },
+  { id: "agent-trust",    label: "Agent Trust Check", icon: "○" },
   { id: "api-ref",        label: "API Reference",   icon: "○" },
   { id: "chains",         label: "Chain Support",   icon: "○" },
   { id: "eip712",         label: "EIP-712 Signing", icon: "○" },
@@ -963,6 +964,171 @@ Claude → q402_receipt → verified: true · signed by 0xfc77...74ff466`} />
               <div className="text-xs text-yellow font-mono mb-1">q402_live_*</div>
               <div className="text-xs text-white/65">Production. Mainnet TX. <strong className="text-white/85">Keep private — tied to your Gas Tank.</strong></div>
             </div>
+          </Section>
+
+          {/* ── AGENT TRUST CHECK ── */}
+          <Section id="agent-trust" title="Agent Trust Check">
+            <p className="text-white/55 text-sm mb-6">
+              A pay-per-query x402 endpoint that returns verifiable trust data for any EVM address or ERC-8004 agent.
+              Pay <strong className="text-white/80">$0.005 USDC</strong> on Base per call via the x402 standard (exact scheme, EIP-3009). No API key required.
+            </p>
+
+            <Callout type="info">
+              Payment settles via the Coinbase CDP x402 facilitator on Base mainnet. USDC arrives at the configured
+              <code className="text-yellow text-xs mx-1">X402_PAYTO_ADDRESS</code>. Only buckets (never raw counts,
+              amounts, or counterparty addresses) are returned. Zero PII.
+            </Callout>
+
+            {/* Endpoint */}
+            <div className="mb-8">
+              <div className="flex items-center gap-3 mb-2">
+                <Badge color="#627EEA">GET</Badge>
+                <span className="font-mono text-sm text-white/70">/api/x402/agent-trust/{"{address}"}</span>
+              </div>
+              <p className="text-white/55 text-sm mb-1">
+                <strong className="text-white/80">Price:</strong> 0.005 USDC (configurable via <code className="text-yellow text-xs">X402_PRICE_USDC</code>)
+              </p>
+              <p className="text-white/55 text-sm mb-1">
+                <strong className="text-white/80">Network:</strong> <code className="text-yellow text-xs">eip155:8453</code> (Base mainnet, x402 v2 CAIP-2)
+              </p>
+              <p className="text-white/55 text-sm mb-1">
+                <strong className="text-white/80">Asset:</strong> <code className="text-yellow text-xs">0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913</code> (USDC on Base, 6 decimals)
+              </p>
+              <p className="text-white/55 text-sm mb-4">
+                <strong className="text-white/80">Cache:</strong> 60 s per address
+              </p>
+            </div>
+
+            {/* Step 1: challenge */}
+            <div className="mb-6">
+              <h3 className="text-sm font-semibold text-white/70 mb-3">Step 1 — Receive 402 Challenge</h3>
+              <CodeBlock lang="json" code={`// GET /api/x402/agent-trust/0xYourAddress  (no payment header)
+// Response: HTTP 402
+{
+  "x402Version": 1,
+  "accepts": [{
+    "scheme":             "exact",
+    "network":            "eip155:8453",
+    "asset":              "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "decimals":           6,
+    "amount":             "5000",
+    "maxAmountRequired":  "5000",
+    "payTo":              "0x<X402_PAYTO_ADDRESS>",
+    "maxTimeoutSeconds":  300,
+    "extra": {
+      "assetTransferMethod": "eip3009",
+      "name":    "USD Coin",
+      "version": "2",
+      "decimals": 6
+    }
+  }]
+}`} />
+            </div>
+
+            {/* Step 2: pay and replay */}
+            <div className="mb-6">
+              <h3 className="text-sm font-semibold text-white/70 mb-3">Step 2 — Sign EIP-3009 &amp; Replay</h3>
+              <CodeBlock lang="bash" code={`# Using the Coinbase payments-mcp client or any x402-compatible client:
+# 1. Sign a USDC TransferWithAuthorization (EIP-3009) on Base
+# 2. Encode as x402 payment payload (base64)
+# 3. Replay the request with X-PAYMENT header
+
+curl https://q402.quackai.ai/api/x402/agent-trust/0xAddress \\
+  -H "X-PAYMENT: <base64-x402-payload>"`} />
+            </div>
+
+            {/* Response */}
+            <div className="mb-6">
+              <h3 className="text-sm font-semibold text-white/70 mb-3">Response 200</h3>
+              <CodeBlock lang="json" code={`{
+  "address": "0x...",
+  "erc8004": {
+    "isRegistered": true,
+    "registrations": [{
+      "network":       "bsc",
+      "agentId":       "1234",
+      "agentUriDomain": "q402.quackai.ai",
+      "source":        "ERC-8004 IdentityRegistry on bsc (0x8004A1...)"
+    }],
+    "source": "ERC-8004 IdentityRegistry — BSC + Base queried"
+  },
+  "reputation": {
+    "feedbackCount":  5,
+    "summaryValue":   "500",
+    "valueDecimals":  0,
+    "source":         "ERC-8004 ReputationRegistry on BSC (proxy 0x8004BAa...)"
+  },
+  "onChainActivity": {
+    "txCountBucket":              "10-49",
+    "recentActivityDetected":     true,
+    "recentActivityWindowBlocks": 900,
+    "source":                     "Base mainnet eth_getTransactionCount (public RPC)"
+  },
+  "q402Wallet": {
+    "settlementCountBucket":      "5-9",
+    "hasVerifiableTrustReceipts": true,
+    "source":                     "Q402 relay history, past 12 months (Vercel KV)"
+  },
+  "receipt":   "atx_<hex>",
+  "paidAt":    "2026-08-07T12:00:00.000Z",
+  "priceUsdc": 0.005
+}`} />
+            </div>
+
+            {/* Field table */}
+            <div className="mb-6">
+              <h3 className="text-sm font-semibold text-white/70 mb-3">Response Fields</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-white/55 border-collapse">
+                  <thead>
+                    <tr className="border-b border-white/8">
+                      <th className="text-left py-2 pr-4 font-semibold text-white/70">Field</th>
+                      <th className="text-left py-2 pr-4 font-semibold text-white/70">Description</th>
+                      <th className="text-left py-2 font-semibold text-white/70">Data source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-b border-white/5">
+                      <td className="py-2 pr-4 font-mono text-yellow/70">erc8004.isRegistered</td>
+                      <td className="py-2 pr-4">ERC-8004 agent NFT owned by address</td>
+                      <td className="py-2">IdentityRegistry (BSC + Base)</td>
+                    </tr>
+                    <tr className="border-b border-white/5">
+                      <td className="py-2 pr-4 font-mono text-yellow/70">erc8004.registrations[].agentId</td>
+                      <td className="py-2 pr-4">NFT token ID on the registry</td>
+                      <td className="py-2">tokenOfOwnerByIndex on-chain read</td>
+                    </tr>
+                    <tr className="border-b border-white/5">
+                      <td className="py-2 pr-4 font-mono text-yellow/70">reputation.feedbackCount</td>
+                      <td className="py-2 pr-4">Total feedback records (0 is valid)</td>
+                      <td className="py-2">ERC-8004 ReputationRegistry BSC</td>
+                    </tr>
+                    <tr className="border-b border-white/5">
+                      <td className="py-2 pr-4 font-mono text-yellow/70">onChainActivity.txCountBucket</td>
+                      <td className="py-2 pr-4">Tx-sent count bucket (never raw count)</td>
+                      <td className="py-2">Base eth_getTransactionCount (nonce)</td>
+                    </tr>
+                    <tr className="border-b border-white/5">
+                      <td className="py-2 pr-4 font-mono text-yellow/70">q402Wallet.settlementCountBucket</td>
+                      <td className="py-2 pr-4">Q402 relay txs, past 12 mo (bucket only)</td>
+                      <td className="py-2">Q402 KV (relaytx:* keys)</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-4 font-mono text-yellow/70">q402Wallet.hasVerifiableTrustReceipts</td>
+                      <td className="py-2 pr-4">Whether EIP-191-signed Trust Receipts exist</td>
+                      <td className="py-2">Q402 KV (receiptId index)</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <Callout type="warn">
+              <strong>Zero PII guarantee.</strong> The endpoint never returns raw settlement counts, transaction amounts,
+              counterparty addresses, email addresses, or any personal data. All numeric fields are bucketed.
+              <code className="text-yellow text-xs mx-1">q402Wallet</code> is omitted entirely if the queried address
+              has no Q402 relay history.
+            </Callout>
           </Section>
 
           {/* ── API REFERENCE ── */}
