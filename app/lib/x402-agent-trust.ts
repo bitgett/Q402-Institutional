@@ -18,6 +18,7 @@ import { kv } from "@vercel/kv";
 import { ethers } from "ethers";
 import { createPublicClient, http, getAddress } from "viem";
 import { randomBytes } from "node:crypto";
+import { generateJwt } from "@coinbase/cdp-sdk/auth";
 
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { ERC8004_NETWORKS, ERC8004_ABI } from "@/app/lib/erc8004";
@@ -71,19 +72,31 @@ export const X402_PRICE_ATOMIC = BigInt(
 export const X402_PAY_TO = (process.env.X402_PAYTO_ADDRESS ?? "").toLowerCase();
 
 /**
- * CDP API key name for the x402 facilitator on Base mainnet.
- * Env: CDP_API_KEY_NAME. AC-10 — set by Lynn in Vercel, never committed.
+ * CDP API key ID for the x402 facilitator.
+ * Env: CDP_API_KEY_ID — set by Lynn in Vercel, never committed.
  * Ref: docs.cdp.coinbase.com/x402 → Getting Started → API key.
  */
-const CDP_API_KEY_NAME = process.env.CDP_API_KEY_NAME ?? "";
+const CDP_API_KEY_ID = process.env.CDP_API_KEY_ID ?? "";
 
 /**
- * CDP x402 facilitator URL on Base mainnet.
- * Pattern from CDP docs: https://api.developer.coinbase.com/rpc/v1/base/{api-key-name}.
+ * CDP API key secret (PEM EC key or base64 Ed25519) for JWT signing.
+ * Env: CDP_API_KEY_SECRET — set by Lynn in Vercel, never committed.
  */
-export const CDP_FACILITATOR_URL = CDP_API_KEY_NAME
-  ? `https://api.developer.coinbase.com/rpc/v1/base/${CDP_API_KEY_NAME}`
-  : "";
+const CDP_API_KEY_SECRET = process.env.CDP_API_KEY_SECRET ?? "";
+
+/**
+ * CDP x402 facilitator verify endpoint.
+ * Ref: docs.cdp.coinbase.com/x402 → Facilitator API → POST /verify.
+ */
+export const CDP_FACILITATOR_VERIFY_URL =
+  "https://api.cdp.coinbase.com/platform/v2/x402/verify";
+
+/**
+ * CDP x402 facilitator settle endpoint.
+ * Ref: docs.cdp.coinbase.com/x402 → Facilitator API → POST /settle.
+ */
+export const CDP_FACILITATOR_SETTLE_URL =
+  "https://api.cdp.coinbase.com/platform/v2/x402/settle";
 
 /** Cache TTL for per-address trust data in seconds. AC-5. */
 export const CACHE_TTL_SEC = 60;
@@ -180,8 +193,8 @@ export async function settleViaFacilitator(
   if (!paymentHeader) {
     return { ok: false, status: 402, error: "missing payment header" };
   }
-  if (!CDP_FACILITATOR_URL) {
-    return { ok: false, status: 503, error: "CDP facilitator not configured (CDP_API_KEY_NAME unset)" };
+  if (!CDP_API_KEY_ID || !CDP_API_KEY_SECRET) {
+    return { ok: false, status: 503, error: "CDP facilitator not configured (CDP_API_KEY_ID or CDP_API_KEY_SECRET unset)" };
   }
   if (!X402_PAY_TO) {
     return { ok: false, status: 503, error: "X402_PAYTO_ADDRESS not configured" };
@@ -208,12 +221,24 @@ export async function settleViaFacilitator(
     },
   };
 
-  // Step 1: verify
+  const CDP_HOST = "api.cdp.coinbase.com";
+
+  // Step 1: verify — ref: docs.cdp.coinbase.com/x402 → Facilitator API → POST /verify
   let verifyResp: { isValid?: boolean; invalidReason?: string | null; payer?: string };
   try {
-    const vr = await fetch(`${CDP_FACILITATOR_URL}/verify`, {
+    const verifyJwt = await generateJwt({
+      apiKeyId: CDP_API_KEY_ID,
+      apiKeySecret: CDP_API_KEY_SECRET,
+      requestMethod: "POST",
+      requestHost: CDP_HOST,
+      requestPath: "/platform/v2/x402/verify",
+    });
+    const vr = await fetch(CDP_FACILITATOR_VERIFY_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${verifyJwt}`,
+      },
       body: JSON.stringify({ header: paymentHeader, paymentRequirements }),
     });
     if (!vr.ok) {
@@ -230,11 +255,22 @@ export async function settleViaFacilitator(
   }
 
   // Step 2: settle — AC-2: only reached after confirmed-valid payment
+  // ref: docs.cdp.coinbase.com/x402 → Facilitator API → POST /settle
   let settleResp: { success?: boolean; txHash?: string; payer?: string; error?: string };
   try {
-    const sr = await fetch(`${CDP_FACILITATOR_URL}/settle`, {
+    const settleJwt = await generateJwt({
+      apiKeyId: CDP_API_KEY_ID,
+      apiKeySecret: CDP_API_KEY_SECRET,
+      requestMethod: "POST",
+      requestHost: CDP_HOST,
+      requestPath: "/platform/v2/x402/settle",
+    });
+    const sr = await fetch(CDP_FACILITATOR_SETTLE_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${settleJwt}`,
+      },
       body: JSON.stringify({ header: paymentHeader, paymentRequirements }),
     });
     if (!sr.ok) {

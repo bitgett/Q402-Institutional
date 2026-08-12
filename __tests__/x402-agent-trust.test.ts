@@ -100,6 +100,8 @@ import {
   X402_PRICE_ATOMIC,
   USDC_DECIMALS,
   CACHE_TTL_SEC,
+  CDP_FACILITATOR_VERIFY_URL,
+  CDP_FACILITATOR_SETTLE_URL,
 } from "@/app/lib/x402-agent-trust";
 import * as x402Lib from "@/app/lib/x402-agent-trust";
 import { GET } from "@/app/api/x402/agent-trust/[address]/route";
@@ -186,7 +188,7 @@ describe("AC-1: 402 challenge shape", () => {
 // ── AC-2: settle failure never returns 200 ────────────────────────────────────
 
 describe("AC-2: settle failure → 402, no trust data in body", () => {
-  it("settleViaFacilitator returns ok=false when CDP_API_KEY_NAME is unset", async () => {
+  it("settleViaFacilitator returns ok=false when CDP_API_KEY_ID/CDP_API_KEY_SECRET are unset", async () => {
     const req = makeReq(TEST_ADDRESS, { "x-payment": "base64payload" });
     const result = await settleViaFacilitator(req, TEST_ADDRESS);
     expect(result.ok).toBe(false);
@@ -207,6 +209,72 @@ describe("AC-2: settle failure → 402, no trust data in body", () => {
     const result = await settleViaFacilitator(req, TEST_ADDRESS);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.status).toBe(402);
+  });
+});
+
+// ── AC-5 (facilitator): target URL + Authorization: Bearer <JWT> header ──────
+
+describe("AC-5 (facilitator): correct URL and Bearer JWT auth header", () => {
+  it("CDP_FACILITATOR_VERIFY_URL points to the CDP platform v2 verify endpoint", () => {
+    expect(CDP_FACILITATOR_VERIFY_URL).toBe(
+      "https://api.cdp.coinbase.com/platform/v2/x402/verify",
+    );
+  });
+
+  it("CDP_FACILITATOR_SETTLE_URL points to the CDP platform v2 settle endpoint", () => {
+    expect(CDP_FACILITATOR_SETTLE_URL).toBe(
+      "https://api.cdp.coinbase.com/platform/v2/x402/settle",
+    );
+  });
+
+  it("settleViaFacilitator sends Authorization: Bearer <JWT> to the correct CDP endpoints", async () => {
+    // CDP_API_KEY_ID/SECRET are module-level consts — reload the module with env set.
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-id-ac5");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac5");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac5");
+    vi.resetModules();
+
+    // Mock generateJwt so no real crypto is attempted.
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac5"),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ isValid: true, payer: "0xpayer", invalidReason: null }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ success: true, txHash: "0xtx", payer: "0xpayer" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "x-payment": "base64payload", "x-real-ip": "127.0.0.1" } },
+    );
+
+    await settle(req, TEST_ADDRESS);
+
+    // ① facilitator called the correct new endpoints
+    const urls = fetchSpy.mock.calls.map(([url]) => url as string);
+    expect(urls).toContain("https://api.cdp.coinbase.com/platform/v2/x402/verify");
+    expect(urls).toContain("https://api.cdp.coinbase.com/platform/v2/x402/settle");
+
+    // ② every facilitator fetch call carries Authorization: Bearer <token>
+    for (const [, init] of fetchSpy.mock.calls) {
+      const headers = (init as RequestInit).headers as Record<string, string>;
+      expect(headers["Authorization"]).toMatch(/^Bearer \S+/);
+    }
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 });
 
