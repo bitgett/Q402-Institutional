@@ -57,6 +57,9 @@ export const metadata: Metadata = {
     description: "Gasless, bounded-spend wallets for AI agents. One signature, any EVM chain. MCP-native.",
     images: ["/opengraph-image"],
   },
+  other: {
+    "base:app_id": "6a7dd2db530f514e5de6ea9a",
+  },
 };
 
 // Explicit viewport so phones render at device width (not a zoomed-out
