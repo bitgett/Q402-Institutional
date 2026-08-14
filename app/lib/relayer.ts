@@ -12,6 +12,52 @@ import { privateKeyToAccount } from "viem/accounts";
 import { loadRelayerKey } from "./relayer-key";
 import { isChainDisabled } from "./chain-status";
 
+// ── Builder Code (ERC-8021 Base attribution) ──────────────────────────────────
+// When Q402_BUILDER_CODE is set, every tx this relayer broadcasts on Base has
+// the ERC-8021 Schema 2 suffix appended to calldata, recording attribution
+// on-chain. Inactive when the env var is unset or fails the format check.
+const Q402_BUILDER_CODE = (() => {
+  const raw = process.env.Q402_BUILDER_CODE ?? "";
+  return /^[a-z0-9_]{1,32}$/.test(raw) ? raw : "";
+})();
+
+/**
+ * Encode an ERC-8021 Schema 2 builder-code data suffix for Base transactions.
+ *
+ * Wire format (appended to calldata; indexers parse from the END):
+ *   [CBOR({"s":code})][cborLen: 2-byte BE][0x02 schemaId][16-byte ERC-8021 marker]
+ *
+ * The 16-byte marker 0x80218021... MUST be the final bytes of calldata.
+ * Spec: eip.tools/eip/8021, x402-foundation/x402 specs/extensions/builder_code.md
+ */
+export function buildErc8021Suffix(builderCode: string): Hex {
+  // 16-byte ERC-8021 magic — MUST be last in calldata so indexers detect it
+  const MARKER = Buffer.from("80218021802180218021802180218021", "hex");
+
+  const codeBytes = Buffer.from(builderCode, "utf8");
+  const len = codeBytes.length;
+  // CBOR major-type 3 (text string) head; codes are 1-32 bytes so len ≤ 32
+  const strHead = len <= 23
+    ? Buffer.from([0x60 + len])         // single-byte head for len 0-23
+    : Buffer.from([0x78, len]);          // two-byte head for len 24-32
+
+  // CBOR: map(1) { "s" => builderCode }
+  const cbor = Buffer.concat([
+    Buffer.from([0xa1]),                 // map of 1 entry
+    Buffer.from([0x61, 0x73]),           // text string "s" (len=1, 's'=0x73)
+    strHead,
+    codeBytes,
+  ]);
+
+  // 2-byte big-endian CBOR payload length, then 1-byte schema ID
+  const cborLen = Buffer.alloc(2);
+  cborLen.writeUInt16BE(cbor.length, 0);
+  const schemaId = Buffer.from([0x02]);  // Schema 2
+
+  const all = Buffer.concat([cbor, cborLen, schemaId, MARKER]);
+  return `0x${all.toString("hex")}` as Hex;
+}
+
 // ── Relayer nonce-collision retry ─────────────────────────────────────────────
 // The relayer EOA is shared across every settlement. When several type-4 TXs
 // from it broadcast near-simultaneously (a batch's parallel rows, or two users
@@ -384,30 +430,48 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
 
     const { v, r, s } = ethers.Signature.from(params.sig);
 
-    const usdc = new ethers.Contract(tokenCfg.address, USDC_EIP3009_ABI, relayer);
+    let tx: { hash: string; wait: () => Promise<{ status: number | null; gasUsed: bigint; gasPrice: bigint; blockNumber: number } | null> };
 
-    const tx = await usdc.transferWithAuthorization(
-      params.from,
-      params.to,
-      params.amount,
-      params.validAfter,
-      params.validBefore,
-      params.nonce,
-      v, r, s,
-      { gasLimit: 200000n }
-    );
+    if (Q402_BUILDER_CODE && params.chainKey === "base") {
+      // Append ERC-8021 Schema 2 suffix: encode calldata manually so we can
+      // concatenate the builder-code suffix before broadcast.
+      const iface = new ethers.Interface(USDC_EIP3009_ABI);
+      const callData = iface.encodeFunctionData("transferWithAuthorization", [
+        params.from, params.to, params.amount,
+        params.validAfter, params.validBefore,
+        params.nonce, v, r, s,
+      ]);
+      const txData = callData + buildErc8021Suffix(Q402_BUILDER_CODE).slice(2);
+      tx = await relayer.sendTransaction({
+        to: tokenCfg.address,
+        data: txData,
+        gasLimit: 200000n,
+      });
+    } else {
+      const usdc = new ethers.Contract(tokenCfg.address, USDC_EIP3009_ABI, relayer);
+      tx = await usdc.transferWithAuthorization(
+        params.from,
+        params.to,
+        params.amount,
+        params.validAfter,
+        params.validBefore,
+        params.nonce,
+        v, r, s,
+        { gasLimit: 200000n }
+      );
+    }
 
     const receipt = await tx.wait();
-    const gasUsed  = receipt.gasUsed  ?? 0n;
-    const gasPrice = receipt.gasPrice ?? 0n;
+    const gasUsed  = receipt?.gasUsed  ?? 0n;
+    const gasPrice = receipt?.gasPrice ?? 0n;
     const gasCostNative = parseFloat(ethers.formatEther(gasUsed * gasPrice));
 
     return {
-      success: receipt.status === 1,
+      success: receipt?.status === 1,
       txHash:      tx.hash,
-      blockNumber: BigInt(receipt.blockNumber),
+      blockNumber: BigInt(receipt?.blockNumber ?? 0),
       gasCostNative,
-      error: receipt.status !== 1 ? "Transaction reverted on-chain" : undefined,
+      error: receipt?.status !== 1 ? "Transaction reverted on-chain" : undefined,
     };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -711,6 +775,11 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
       ],
     });
 
+    // Append ERC-8021 Schema 2 builder-code suffix on Base when configured.
+    const txData = (Q402_BUILDER_CODE && params.chainKey === "base")
+      ? (callData + buildErc8021Suffix(Q402_BUILDER_CODE).slice(2)) as Hex
+      : callData;
+
     // EIP-7702 Type 4 transaction
     // The `to` is the owner's EOA; the authorizationList delegates the impl
     // code to the owner's EOA for this transaction.
@@ -718,7 +787,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
       walletClient.sendTransaction({
         chain: null,
         to: params.owner,        // call the owner's EOA (which now runs impl code)
-        data: callData,
+        data: txData,
         gas: BigInt(300000),
         authorizationList: [
           {

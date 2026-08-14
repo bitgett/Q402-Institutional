@@ -72,6 +72,16 @@ export const X402_PRICE_ATOMIC = BigInt(
 export const X402_PAY_TO = (process.env.X402_PAYTO_ADDRESS ?? "").toLowerCase();
 
 /**
+ * Builder code for on-chain ERC-8021 Schema 2 attribution (via CDP facilitator).
+ * Format: 1–32 lowercase letters, digits, or underscores.
+ * Inactive when Q402_BUILDER_CODE is unset or invalid — no effect on requests.
+ */
+export const Q402_BUILDER_CODE = (() => {
+  const raw = process.env.Q402_BUILDER_CODE ?? "";
+  return /^[a-z0-9_]{1,32}$/.test(raw) ? raw : "";
+})();
+
+/**
  * CDP API key ID for the x402 facilitator.
  * Env: CDP_API_KEY_ID — set by Lynn in Vercel, never committed.
  * Ref: docs.cdp.coinbase.com/x402 → Getting Started → API key.
@@ -156,6 +166,7 @@ export function buildAgentTrustChallenge(address: string, req: NextRequest): Nex
           maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
           asset: USDC_BASE_ADDRESS,
           decimals: USDC_DECIMALS,
+          ...(Q402_BUILDER_CODE ? { builderCode: Q402_BUILDER_CODE } : {}),
           extra: {
             assetTransferMethod: "eip3009",
             name: USDC_TOKEN_NAME,
@@ -213,6 +224,7 @@ export async function settleViaFacilitator(
     maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
     asset: USDC_BASE_ADDRESS,
     decimals: USDC_DECIMALS,
+    ...(Q402_BUILDER_CODE ? { builderCode: Q402_BUILDER_CODE } : {}),
     extra: {
       assetTransferMethod: "eip3009",
       name: USDC_TOKEN_NAME,
