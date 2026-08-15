@@ -177,6 +177,13 @@ export interface RelayedTx {
    * the isBaseEIP3009 branch, not stored for any other rail.
    */
   rail?: "q402" | "x402";
+  /**
+   * AC-9: billing tier at settlement time, derived from keyRecord.plan.
+   * "trial"  — free sponsored relay; quota:trial:{addr} counter decremented.
+   * "paid"   — user-funded gas tank; quota:paid:{addr} counter decremented.
+   * Undefined on pre-tagging rows (historical, no backward-compat migration needed).
+   */
+  tier?: "trial" | "paid";
 }
 
 // ── Key helpers ──────────────────────────────────────────────────────────────
@@ -853,16 +860,27 @@ const STATS_HASH_PER_CHAIN      = "stats:hash:perChain";
  * Sandbox calls MUST be filtered upstream — these counters are the public
  * panel's "real settlements" view.
  */
+// AC-10: tier-split hash — fields: "trial:settlements", "trial:volumeUsd",
+//                                   "paid:settlements",  "paid:volumeUsd"
+const STATS_HASH_TIER_SPLIT = "stats:hash:tierSplit";
+
 export async function incrStatsCounters(opts: {
   payer:      string;
   recipient:  string;
   chain:      string;
   amountUsd:  number;
+  tier?:      "trial" | "paid";
 }): Promise<void> {
   const usd = Number.isFinite(opts.amountUsd) && opts.amountUsd > 0 ? opts.amountUsd : 0;
   const payer     = opts.payer.toLowerCase();
   const recipient = opts.recipient.toLowerCase();
   const chain     = opts.chain && opts.chain.length > 0 ? opts.chain : "unknown";
+  const tierOps = opts.tier
+    ? [
+        kv.hincrby(STATS_HASH_TIER_SPLIT, `${opts.tier}:settlements`, 1),
+        kv.hincrbyfloat(STATS_HASH_TIER_SPLIT, `${opts.tier}:volumeUsd`, usd),
+      ]
+    : [];
   await Promise.all([
     kv.incr(STATS_COUNTER_SETTLEMENTS),
     kv.incrbyfloat(STATS_COUNTER_VOLUME_USD, usd),
@@ -870,6 +888,7 @@ export async function incrStatsCounters(opts: {
     kv.sadd(STATS_SET_RECIPIENTS, recipient),
     kv.hincrby(STATS_HASH_PER_CHAIN, `${chain}:settlements`, 1),
     kv.hincrbyfloat(STATS_HASH_PER_CHAIN, `${chain}:volumeUsd`, usd),
+    ...tierOps,
   ]);
 }
 
@@ -879,6 +898,7 @@ export interface StatsCounters {
   uniquePayers:     number;
   uniqueRecipients: number;
   perChain:         Record<string, { settlements: number; volumeUsd: number }>;
+  tierSplit:        { trial: { settlements: number; volumeUsd: number }; paid: { settlements: number; volumeUsd: number } };
 }
 
 /**
@@ -887,12 +907,13 @@ export interface StatsCounters {
  * public panel before the first backfill or relay has had a chance to write.
  */
 export async function getStatsCounters(): Promise<StatsCounters> {
-  const [settlements, volume, payersCount, recipientsCount, hash] = await Promise.all([
+  const [settlements, volume, payersCount, recipientsCount, hash, tierHash] = await Promise.all([
     kv.get<number>(STATS_COUNTER_SETTLEMENTS),
     kv.get<string | number>(STATS_COUNTER_VOLUME_USD),
     kv.scard(STATS_SET_PAYERS),
     kv.scard(STATS_SET_RECIPIENTS),
     kv.hgetall<Record<string, string | number>>(STATS_HASH_PER_CHAIN),
+    kv.hgetall<Record<string, string | number>>(STATS_HASH_TIER_SPLIT),
   ]);
 
   const perChain: Record<string, { settlements: number; volumeUsd: number }> = {};
@@ -912,6 +933,18 @@ export async function getStatsCounters(): Promise<StatsCounters> {
     }
   }
 
+  function tierBucket(rawHash: Record<string, string | number> | null, scope: "trial" | "paid") {
+    if (!rawHash) return { settlements: 0, volumeUsd: 0 };
+    const s = rawHash[`${scope}:settlements`];
+    const v = rawHash[`${scope}:volumeUsd`];
+    const sNum = typeof s === "string" ? Number(s) : (s ?? 0);
+    const vNum2 = typeof v === "string" ? Number(v) : (v ?? 0);
+    return {
+      settlements: Number.isFinite(sNum) && sNum > 0 ? sNum : 0,
+      volumeUsd:   Number.isFinite(vNum2) ? Math.round(vNum2 * 100) / 100 : 0,
+    };
+  }
+
   const vNum = typeof volume === "string" ? Number(volume) : volume;
   const settlementsNum = typeof settlements === "number" ? settlements : Number(settlements);
   return {
@@ -920,6 +953,10 @@ export async function getStatsCounters(): Promise<StatsCounters> {
     uniquePayers:     payersCount ?? 0,
     uniqueRecipients: recipientsCount ?? 0,
     perChain,
+    tierSplit: {
+      trial: tierBucket(tierHash, "trial"),
+      paid:  tierBucket(tierHash, "paid"),
+    },
   };
 }
 
@@ -2147,4 +2184,51 @@ export async function getLinkBalance(address: string): Promise<Record<CCIPLinkCh
     if (totals[c] < 0) totals[c] = 0;
   }
   return totals;
+}
+
+// ── AC-8: Trial anti-farming — funding-parent tracking + suspension ──────────
+//
+// KV keys:
+//   trial:funder:{walletAddr}      → string (first fromUser seen for this trial key)
+//   trial:suspended:{walletAddr}   → "1"    (trial gas sponsorship suspended)
+//
+// SET NX on the funder key so only the FIRST relay's fromUser is recorded.
+// The weekly anti-farming cron scans these keys, groups by funder value,
+// and calls suspendTrialSponsorship on any cluster of ≥5.
+//
+// The relay route checks isTrialSponsorshipSuspended BEFORE decrementing
+// credits so a suspended wallet never drains the trial pool.
+
+const trialFunderKey    = (addr: string) => `trial:funder:${addr.toLowerCase()}`;
+const trialSuspendedKey = (addr: string) => `trial:suspended:${addr.toLowerCase()}`;
+
+/**
+ * Record the first `fromUser` address seen on a trial wallet's relay calls.
+ * SET NX — only captures the very first call; subsequent calls are no-ops.
+ */
+export async function setTrialFundingParent(walletAddr: string, fromUser: string): Promise<void> {
+  await kv.set(trialFunderKey(walletAddr), fromUser.toLowerCase(), { nx: true });
+}
+
+/**
+ * Return the recorded first funding parent for a trial wallet, or null if not yet seen.
+ */
+export async function getTrialFundingParent(walletAddr: string): Promise<string | null> {
+  return kv.get<string>(trialFunderKey(walletAddr));
+}
+
+/**
+ * Suspend trial gas sponsorship for a wallet. Idempotent.
+ * The relay gate checks this before allowing a trial relay to proceed.
+ */
+export async function suspendTrialSponsorship(walletAddr: string): Promise<void> {
+  await kv.set(trialSuspendedKey(walletAddr), "1");
+}
+
+/**
+ * Returns true when trial gas sponsorship has been suspended for this wallet.
+ */
+export async function isTrialSponsorshipSuspended(walletAddr: string): Promise<boolean> {
+  const v = await kv.get<string>(trialSuspendedKey(walletAddr));
+  return v === "1";
 }

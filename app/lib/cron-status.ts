@@ -86,6 +86,7 @@ export const CRON_NAMES = {
   TREASURY_REBALANCE: "treasury-rebalance",
   OFAC_REFRESH: "ofac-refresh",
   CRON_WATCHDOG: "cron-watchdog",
+  TRIAL_ANTIFARMING: "trial-antifarming",
 } as const;
 export type CronName = typeof CRON_NAMES[keyof typeof CRON_NAMES];
 
@@ -178,5 +179,11 @@ export const CRON_META: Record<CronName, CronMeta> = {
   [CRON_NAMES.CRON_WATCHDOG]: {
     expectedIntervalMs: 30 * 60 * 1000,
     staleAfterMs: 75 * 60 * 1000,
+  },
+  // Weekly anti-farming self-audit — Vercel cron Sunday 04:00 UTC.
+  // Stale window 8 days so a single missed Sunday trips the watchdog.
+  [CRON_NAMES.TRIAL_ANTIFARMING]: {
+    expectedIntervalMs: 7 * 24 * 60 * 60 * 1000,
+    staleAfterMs: 8 * 24 * 60 * 60 * 1000,
   },
 };

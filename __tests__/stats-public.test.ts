@@ -22,6 +22,7 @@ const counters = {
   payers: new Set<string>(),
   recipients: new Set<string>(),
   perChain: {} as Record<string, string | number>,
+  tierSplit: {} as Record<string, string | number>,
 };
 
 const mockKv = vi.hoisted(() => ({
@@ -38,6 +39,7 @@ beforeEach(() => {
   counters.payers = new Set();
   counters.recipients = new Set();
   counters.perChain = {};
+  counters.tierSplit = {};
   vi.clearAllMocks();
 
   // Only `stats:counter:*` GETs are allowed — any other key being
@@ -54,7 +56,8 @@ beforeEach(() => {
     throw new Error(`unexpected kv.scard key: ${key}`);
   });
   mockKv.hgetall.mockImplementation((key: string) => {
-    if (key === "stats:hash:perChain") return Promise.resolve(counters.perChain);
+    if (key === "stats:hash:perChain")  return Promise.resolve(counters.perChain);
+    if (key === "stats:hash:tierSplit") return Promise.resolve(counters.tierSplit);
     throw new Error(`unexpected kv.hgetall key: ${key}`);
   });
 });
@@ -74,6 +77,7 @@ describe("GET /api/stats/public — aggregate behaviour", () => {
       uniqueRecipients: 0,
       totalVolumeUsd:   0,
       perChain:         {},
+      tierSplit:        { trial: { settlements: 0, volumeUsd: 0 }, paid: { settlements: 0, volumeUsd: 0 } },
     });
     expect(typeof body.asOf).toBe("string");
     expect(new Date(body.asOf).toString()).not.toBe("Invalid Date");

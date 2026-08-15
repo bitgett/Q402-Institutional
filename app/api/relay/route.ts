@@ -17,6 +17,8 @@ import {
   recordWebhookDelivery,
   isCashPaidSubscription,
   incrStatsCounters,
+  setTrialFundingParent,
+  isTrialSponsorshipSuspended,
   type CreditScope,
   type RelayedTx,
 } from "@/app/lib/db";
@@ -544,6 +546,29 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
       if (!subscription.trialExpiresAt || new Date() >= new Date(subscription.trialExpiresAt)) {
         return NextResponse.json({ error: "Trial expired. Upgrade at /payment to continue." }, { status: 403 });
       }
+    }
+  }
+
+  // ── 4b-anti-farming. Trial suspension gate (AC-8) ───────────────────────────
+  // The weekly anti-farming cron suspends trial keys whose funding parent
+  // belongs to a cluster of ≥5 wallets. A suspended wallet must be reviewed
+  // by ops before resuming — the relay returns 403 to fail closed.
+  if (!isSandbox && isTrialScopedKey) {
+    let suspended = false;
+    try {
+      suspended = await isTrialSponsorshipSuspended(keyRecord.address);
+    } catch {
+      // KV blip — fail CLOSED for trial to prevent sponsored drain.
+      return NextResponse.json(
+        { error: "Relay temporarily unavailable — please retry shortly." },
+        { status: 503, headers: { "Retry-After": "30" } },
+      );
+    }
+    if (suspended) {
+      return NextResponse.json(
+        { error: "Trial gas sponsorship suspended pending review. Contact support@quackai.ai.", code: "TRIAL_SUSPENDED" },
+        { status: 403 },
+      );
     }
   }
 
@@ -1187,9 +1212,19 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
         // Tag only the Coinbase x402 (Base USDC EIP-3009) rail so the activity
         // feed can badge it; q402 (the default EIP-7702 rail) stays untagged.
         ...(isBaseEIP3009 ? { rail: "x402" as const } : {}),
+        // AC-9: billing tier derived from key scope.
+        tier: isTrialScopedKey ? "trial" : "paid",
       });
     } catch (e) {
       console.error("[relay] TX record failed (after-response):", e);
+    }
+    // AC-8: record first fromUser (funding parent) for anti-farming cron.
+    if (!isSandbox && isTrialScopedKey) {
+      try {
+        await setTrialFundingParent(keyRecord.address, from);
+      } catch {
+        // Best-effort — farming detection is async; don't block or alert here.
+      }
     }
   });
 
@@ -1215,6 +1250,7 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
           recipient: to,
           chain,
           amountUsd: volumeUsd,
+          tier:      isTrialScopedKey ? "trial" : "paid",
         });
       } catch (e) {
         console.error("[relay] stats counter incr failed (after-response):", e);

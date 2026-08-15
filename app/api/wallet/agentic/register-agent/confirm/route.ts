@@ -69,7 +69,9 @@ interface RegisterTxRecord {
   confirmedAt: number;
 }
 
-const ALLOWED_NETWORKS: Erc8004Network[] = ["bsc"];
+// AC-6: "base" enabled after confirming registry 0x8004A169FB4a3325136EB29fA0ceB6D2e539a432
+// is live on Base mainnet (chainId 8453) — eth_getCode returns non-empty proxy bytecode.
+const ALLOWED_NETWORKS: Erc8004Network[] = ["bsc", "base"];
 
 function isTxHash(s: unknown): s is `0x${string}` {
   return typeof s === "string" && /^0x[0-9a-fA-F]{64}$/.test(s);

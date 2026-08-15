@@ -55,6 +55,7 @@ interface PublicStats {
   uniqueRecipients: number;
   totalVolumeUsd:   number;
   perChain:         Record<string, { settlements: number; volumeUsd: number }>;
+  tierSplit:        { trial: { settlements: number; volumeUsd: number }; paid: { settlements: number; volumeUsd: number } };
   asOf:             string;
 }
 
@@ -67,6 +68,7 @@ export async function GET() {
       uniqueRecipients: c.uniqueRecipients,
       totalVolumeUsd:   c.totalVolumeUsd,
       perChain:         c.perChain,
+      tierSplit:        c.tierSplit,
       asOf:             new Date().toISOString(),
     };
     return NextResponse.json(out, { headers: RESPONSE_HEADERS });

@@ -51,6 +51,10 @@
     {
       "path": "/api/cron/a2mcp-key-refresh",
       "schedule": "11 4 * * *"
+    },
+    {
+      "path": "/api/cron/trial-antifarming",
+      "schedule": "0 4 * * 0"
     }
   ]
 }
