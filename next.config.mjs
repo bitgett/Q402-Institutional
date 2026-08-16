@@ -17,7 +17,17 @@ const nextConfig = {
   },
   // Clean URL for the standalone Vision page (static file in /public).
   async rewrites() {
-    return [{ source: "/vision", destination: "/vision.html" }];
+    return [
+      { source: "/vision", destination: "/vision.html" },
+      // x402 resource under the brand domain. The 402 challenge, the X-PAYMENT
+      // retry, and the X-PAYMENT-RESPONSE receipt are all served by the
+      // visualization backend; this only fixes the public URL so it stays
+      // stable if that backend ever moves. Indexers register a URL once.
+      {
+        source: "/x402/:path*",
+        destination: "https://q402-viz-backend.onrender.com/x402/:path*",
+      },
+    ];
   },
   async headers() {
     return [
@@ -30,6 +40,18 @@ const nextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
           { key: "X-DNS-Prefetch-Control", value: "on" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
+      {
+        // x402 clients read the settlement receipt out of a custom response
+        // header. Without Access-Control-Expose-Headers a browser-side payer
+        // gets 200 but cannot see X-PAYMENT-RESPONSE at all.
+        source: "/x402/:path*",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Access-Control-Allow-Methods", value: "GET, POST, OPTIONS" },
+          { key: "Access-Control-Allow-Headers", value: "Content-Type, X-PAYMENT, PAYMENT-SIGNATURE" },
+          { key: "Access-Control-Expose-Headers", value: "X-PAYMENT-RESPONSE, PAYMENT-RESPONSE" },
         ],
       },
       {
