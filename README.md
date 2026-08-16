@@ -11,6 +11,11 @@
 
 **Live**: https://q402.quackai.ai &nbsp;·&nbsp; **MCP**: https://q402.quackai.ai/claude &nbsp;·&nbsp; **Free trial**: https://q402.quackai.ai/event &nbsp;·&nbsp; **Docs**: https://q402.quackai.ai/docs
 
+> **[→ x402 on Base is live](X402.md)** — the full protocol, not just the settlement
+> primitive. `q402.quackai.ai/x402/stats` answers 402, takes an `X-PAYMENT` retry, and
+> returns the settlement tx. **Needs one person**: submitting the URL to x402scan.
+> Two open items for the team are noted at the end of that page.
+
 ---
 
 ## What is Q402
