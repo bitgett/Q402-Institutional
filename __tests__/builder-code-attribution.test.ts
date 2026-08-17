@@ -87,14 +87,14 @@ describe("6b: agent-trust seller route — builderCode in payment requirements",
     vi.resetModules();
   });
 
-  it("builderCode is absent from challenge when Q402_BUILDER_CODE is unset", async () => {
+  it("builderCode falls back to bc_fu2v7kgf when Q402_BUILDER_CODE is unset", async () => {
     vi.stubEnv("Q402_BUILDER_CODE", "");
     const { buildAgentTrustChallenge } = await import("@/app/lib/x402-agent-trust");
     const { NextRequest } = await import("next/server");
     const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234");
     const res = buildAgentTrustChallenge("0x1234", req);
     const body = await res.json();
-    expect(body.accepts[0].builderCode).toBeUndefined();
+    expect(body.accepts[0].builderCode).toBe("bc_fu2v7kgf");
     vi.unstubAllEnvs();
   });
 
@@ -158,7 +158,7 @@ describe("6b: agent-trust seller route — builderCode in payment requirements",
     vi.unstubAllEnvs();
   });
 
-  it("builderCode absent from CDP calls when Q402_BUILDER_CODE is unset", async () => {
+  it("builderCode falls back to bc_fu2v7kgf in CDP calls when Q402_BUILDER_CODE is unset", async () => {
     vi.stubEnv("Q402_BUILDER_CODE", "");
     vi.stubEnv("CDP_API_KEY_ID", "test-key");
     vi.stubEnv("CDP_API_KEY_SECRET", "test-secret");
@@ -193,20 +193,20 @@ describe("6b: agent-trust seller route — builderCode in payment requirements",
     const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string) as {
       paymentRequirements: Record<string, unknown>;
     };
-    expect(verifyBody.paymentRequirements.builderCode).toBeUndefined();
+    expect(verifyBody.paymentRequirements.builderCode).toBe("bc_fu2v7kgf");
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
   });
 
-  it("invalid Q402_BUILDER_CODE (uppercase) is ignored — no builderCode in challenge", async () => {
+  it("invalid Q402_BUILDER_CODE (uppercase) falls back to bc_fu2v7kgf in challenge", async () => {
     vi.stubEnv("Q402_BUILDER_CODE", "BC_FU2V7KGF"); // uppercase, invalid
     const { buildAgentTrustChallenge } = await import("@/app/lib/x402-agent-trust");
     const { NextRequest } = await import("next/server");
     const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234");
     const res = buildAgentTrustChallenge("0x1234", req);
     const body = await res.json();
-    expect(body.accepts[0].builderCode).toBeUndefined();
+    expect(body.accepts[0].builderCode).toBe("bc_fu2v7kgf");
     vi.unstubAllEnvs();
   });
 });

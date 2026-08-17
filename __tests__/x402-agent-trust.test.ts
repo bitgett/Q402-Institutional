@@ -98,6 +98,7 @@ import {
   AGENT_TRUST_NETWORK,
   USDC_BASE_ADDRESS,
   X402_PRICE_ATOMIC,
+  X402_DEFAULT_PRICE_USDC,
   USDC_DECIMALS,
   CACHE_TTL_SEC,
   CDP_FACILITATOR_VERIFY_URL,
@@ -482,5 +483,85 @@ describe("AC-7: structured stats log", () => {
       expect.stringContaining("stats:x402:agent-trust:"),
       expect.any(Number),
     );
+  });
+});
+
+// ── AC-A1: basic check reprice to $0.02 ──────────────────────────────────────
+
+describe("AC-A1: basic check reprice to $0.02", () => {
+  it("X402_DEFAULT_PRICE_USDC is 0.02", () => {
+    expect(X402_DEFAULT_PRICE_USDC).toBe(0.02);
+  });
+  it("X402_PRICE_ATOMIC is '20000'", () => {
+    expect(X402_PRICE_ATOMIC).toBe("20000");
+  });
+});
+
+// ── AC-D1: builderCode always present ─────────────────────────────────────────
+
+describe("AC-D1: builderCode in challenge", () => {
+  it("basic challenge includes builderCode 'bc_fu2v7kgf'", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const { accepts } = await res.json();
+    expect(accepts[0].builderCode).toBe("bc_fu2v7kgf");
+  });
+
+  it("basic challenge includes discoverable: true", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const { accepts } = await res.json();
+    expect(accepts[0].discoverable).toBe(true);
+  });
+});
+
+// ── AC-C2: monitor route bundle rejection ────────────────────────────────────
+
+describe("AC-C2: bundle rejection on monitor route", () => {
+  it("monitor route rejects ?addresses= param with 400", async () => {
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}/monitor?addresses=0x1,0x2`,
+      { headers: { "x-real-ip": "127.0.0.1" } },
+    );
+    const { GET: monitorGET } = await import("@/app/api/x402/agent-trust/[address]/monitor/route");
+    const res = await monitorGET(req, makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(400);
+  });
+});
+
+// ── AC-B4: changeIndicators ───────────────────────────────────────────────────
+
+describe("AC-B4: changeIndicators", () => {
+  it("first deep report check returns empty changeIndicators", async () => {
+    vi.mocked(kv.get).mockResolvedValueOnce(null); // no snapshot
+    const { computeChangeIndicators } = await import("@/app/lib/x402-agent-trust");
+    const trust = await gatherTrustData(TEST_ADDRESS);
+    const flags: import("@/app/lib/x402-agent-trust").RiskFlag[] = [];
+    const indicators = await computeChangeIndicators(TEST_ADDRESS, trust, flags);
+    expect(indicators.reputation_delta).toBeNull();
+    expect(indicators.new_risk_flags).toEqual([]);
+    expect(indicators.activity_delta_7d).toBeNull();
+    expect(indicators.identity_events).toEqual([]);
+  });
+
+  it("second check with changed data populates changeIndicators", async () => {
+    const { computeChangeIndicators } = await import("@/app/lib/x402-agent-trust");
+    const prior: import("@/app/lib/x402-agent-trust").DeepReportSnapshot = {
+      timestamp: new Date(Date.now() - 86400000).toISOString(),
+      reputation_summary_value: "100",
+      risk_flag_ids: [],
+      tx_count_bucket: "1-9",
+      is_registered: false,
+    };
+    // First kv.get is for the trust cache (return null = cache miss), second is for the snapshot
+    vi.mocked(kv.get).mockResolvedValueOnce(null).mockResolvedValueOnce(prior);
+    const trust = await gatherTrustData(TEST_ADDRESS);
+    const flags: import("@/app/lib/x402-agent-trust").RiskFlag[] = [{
+      flag: "no_8004_identity",
+      severity: "low",
+      evidence: "test",
+    }];
+    const indicators = await computeChangeIndicators(TEST_ADDRESS, trust, flags);
+    expect(indicators.new_risk_flags).toContain("no_8004_identity");
   });
 });

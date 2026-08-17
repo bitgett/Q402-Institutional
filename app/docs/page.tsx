@@ -970,7 +970,7 @@ Claude → q402_receipt → verified: true · signed by 0xfc77...74ff466`} />
           <Section id="agent-trust" title="Agent Trust Check">
             <p className="text-white/55 text-sm mb-6">
               A pay-per-query x402 endpoint that returns verifiable trust data for any EVM address or ERC-8004 agent.
-              Pay <strong className="text-white/80">$0.005 USDC</strong> on Base per call via the x402 standard (exact scheme, EIP-3009). No API key required.
+              Pay <strong className="text-white/80">$0.02 USDC</strong> on Base per call via the x402 standard (exact scheme, EIP-3009). No API key required.
             </p>
 
             <Callout type="info">
@@ -986,7 +986,7 @@ Claude → q402_receipt → verified: true · signed by 0xfc77...74ff466`} />
                 <span className="font-mono text-sm text-white/70">/api/x402/agent-trust/{"{address}"}</span>
               </div>
               <p className="text-white/55 text-sm mb-1">
-                <strong className="text-white/80">Price:</strong> 0.005 USDC (configurable via <code className="text-yellow text-xs">X402_PRICE_USDC</code>)
+                <strong className="text-white/80">Price:</strong> 0.02 USDC (configurable via <code className="text-yellow text-xs">X402_PRICE_USDC</code>)
               </p>
               <p className="text-white/55 text-sm mb-1">
                 <strong className="text-white/80">Network:</strong> <code className="text-yellow text-xs">eip155:8453</code> (Base mainnet, x402 v2 CAIP-2)
@@ -1011,8 +1011,8 @@ Claude → q402_receipt → verified: true · signed by 0xfc77...74ff466`} />
     "network":            "eip155:8453",
     "asset":              "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     "decimals":           6,
-    "amount":             "5000",
-    "maxAmountRequired":  "5000",
+    "amount":             "20000",
+    "maxAmountRequired":  "20000",
     "payTo":              "0x<X402_PAYTO_ADDRESS>",
     "maxTimeoutSeconds":  300,
     "extra": {
@@ -1071,7 +1071,7 @@ curl https://q402.quackai.ai/api/x402/agent-trust/0xAddress \\
   },
   "receipt":   "atx_<hex>",
   "paidAt":    "2026-08-07T12:00:00.000Z",
-  "priceUsdc": 0.005
+  "priceUsdc": 0.02
 }`} />
             </div>
 
@@ -1129,6 +1129,29 @@ curl https://q402.quackai.ai/api/x402/agent-trust/0xAddress \\
               <code className="text-yellow text-xs mx-1">q402Wallet</code> is omitted entirely if the queried address
               has no Q402 relay history.
             </Callout>
+          </Section>
+
+          {/* ── AGENT TRUST ADDITIONAL ENDPOINTS ── */}
+          <Section id="agent-trust-tiers" title="Agent Trust — Additional Tiers">
+            <p className="text-white/55 text-sm mb-4">
+              Higher-value tiers with richer data and access controls.
+            </p>
+            <div className="mb-4">
+              <div className="flex items-center gap-3 mb-1">
+                <Badge color="#627EEA">GET</Badge>
+                <span className="font-mono text-sm text-white/70">/api/x402/agent-trust/{"{address}"}/deep</span>
+                <span className="text-white/40 text-xs">$0.49 USDC</span>
+              </div>
+              <p className="text-white/55 text-sm">Deep Report: risk flags, change indicators (ERC-8004, reputation, on-chain activity)</p>
+            </div>
+            <div className="mb-4">
+              <div className="flex items-center gap-3 mb-1">
+                <Badge color="#627EEA">GET</Badge>
+                <span className="font-mono text-sm text-white/70">/api/x402/agent-trust/{"{address}"}/monitor</span>
+                <span className="text-white/40 text-xs">$0.15 USDC</span>
+              </div>
+              <p className="text-white/55 text-sm">Monitoring: per-check ERC-8004, reputation, activity</p>
+            </div>
           </Section>
 
           {/* ── API REFERENCE ── */}

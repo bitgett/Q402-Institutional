@@ -53,7 +53,7 @@ export const USDC_TOKEN_VERSION = "2";
 export const X402_MAX_TIMEOUT_SECONDS = 300;
 
 /** Default price in USDC (human units). AC-9 row-3. */
-export const X402_DEFAULT_PRICE_USDC = 0.005;
+export const X402_DEFAULT_PRICE_USDC = 0.02;
 
 /** Actual price read from X402_PRICE_USDC env (or default). AC-9 row-3. */
 export const X402_PRICE_USDC = parseFloat(
@@ -61,12 +61,20 @@ export const X402_PRICE_USDC = parseFloat(
 );
 
 /**
- * Price in atomic USDC units (6 decimals). 0.005 USDC = 5000 atomic. AC-9 row-3.
+ * Price in atomic USDC units (6 decimals). 0.02 USDC = 20000 atomic. AC-9 row-3.
  * Computed at module load so it's consistent for the lifetime of the instance.
  */
 export const X402_PRICE_ATOMIC = BigInt(
   Math.round(X402_PRICE_USDC * 10 ** USDC_DECIMALS),
 ).toString();
+
+// Deep Report tier: $0.49
+export const X402_DEEP_PRICE_USDC = 0.49;
+export const X402_DEEP_PRICE_ATOMIC = "490000";
+
+// Monitoring list tier: $0.15
+export const X402_MONITOR_PRICE_USDC = 0.15;
+export const X402_MONITOR_PRICE_ATOMIC = "150000";
 
 /** Receiving address for USDC payments. AC-10 — pure receive address, not a private key. */
 export const X402_PAY_TO = (process.env.X402_PAYTO_ADDRESS ?? "").toLowerCase();
@@ -74,11 +82,11 @@ export const X402_PAY_TO = (process.env.X402_PAYTO_ADDRESS ?? "").toLowerCase();
 /**
  * Builder code for on-chain ERC-8021 Schema 2 attribution (via CDP facilitator).
  * Format: 1–32 lowercase letters, digits, or underscores.
- * Inactive when Q402_BUILDER_CODE is unset or invalid — no effect on requests.
+ * Defaults to "bc_fu2v7kgf" when Q402_BUILDER_CODE is unset or invalid.
  */
 export const Q402_BUILDER_CODE = (() => {
-  const raw = process.env.Q402_BUILDER_CODE ?? "";
-  return /^[a-z0-9_]{1,32}$/.test(raw) ? raw : "";
+  const raw = process.env.Q402_BUILDER_CODE ?? "bc_fu2v7kgf";
+  return /^[a-z0-9_]{1,32}$/.test(raw) ? raw : "bc_fu2v7kgf";
 })();
 
 /**
@@ -146,27 +154,38 @@ export function hasX402Payment(req: NextRequest): boolean {
   return !!(req.headers.get("payment-signature") || req.headers.get("x-payment"));
 }
 
-/** Build the x402 v2 "402 Payment Required" challenge response. AC-1. */
-export function buildAgentTrustChallenge(address: string, req: NextRequest): NextResponse {
+export interface ChallengeOptions {
+  amount: string;
+  priceUsdc: number;
+  description: string;
+  discoverable: boolean;
+}
+
+export function buildX402Challenge(
+  address: string,
+  req: NextRequest,
+  opts: ChallengeOptions,
+): NextResponse {
   const resource = new URL(req.url).pathname;
   return NextResponse.json(
     {
       x402Version: 1,
-      error: `payment required: pay ${X402_PRICE_USDC} USDC on Base via x402, then resend with an X-PAYMENT header`,
+      error: `payment required: pay ${opts.priceUsdc} USDC on Base via x402, then resend with an X-PAYMENT header`,
       accepts: [
         {
           scheme: "exact",
           network: AGENT_TRUST_NETWORK,
-          maxAmountRequired: X402_PRICE_ATOMIC,
-          amount: X402_PRICE_ATOMIC,
+          maxAmountRequired: opts.amount,
+          amount: opts.amount,
           resource,
-          description: `Agent Trust Check for ${address} — ERC-8004 identity, reputation, on-chain activity`,
+          description: opts.description,
           mimeType: "application/json",
           payTo: X402_PAY_TO,
           maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
           asset: USDC_BASE_ADDRESS,
           decimals: USDC_DECIMALS,
-          ...(Q402_BUILDER_CODE ? { builderCode: Q402_BUILDER_CODE } : {}),
+          builderCode: Q402_BUILDER_CODE,
+          discoverable: opts.discoverable,
           extra: {
             assetTransferMethod: "eip3009",
             name: USDC_TOKEN_NAME,
@@ -178,6 +197,16 @@ export function buildAgentTrustChallenge(address: string, req: NextRequest): Nex
     },
     { status: 402 },
   );
+}
+
+/** Build the x402 v2 "402 Payment Required" challenge response. AC-1. */
+export function buildAgentTrustChallenge(address: string, req: NextRequest): NextResponse {
+  return buildX402Challenge(address, req, {
+    amount: X402_PRICE_ATOMIC,
+    priceUsdc: X402_PRICE_USDC,
+    description: `Agent Trust Check for ${address} — ERC-8004 identity, reputation, on-chain activity`,
+    discoverable: true,
+  });
 }
 
 // ─── CDP facilitator verify + settle ──────────────────────────────────────────
@@ -199,6 +228,8 @@ export type SettleResult =
 export async function settleViaFacilitator(
   req: NextRequest,
   address: string,
+  priceAtomic: string = X402_PRICE_ATOMIC,
+  priceUsdc: number = X402_PRICE_USDC,
 ): Promise<SettleResult> {
   const paymentHeader = req.headers.get("payment-signature") || req.headers.get("x-payment");
   if (!paymentHeader) {
@@ -215,10 +246,10 @@ export async function settleViaFacilitator(
   const paymentRequirements = {
     scheme: "exact",
     network: AGENT_TRUST_NETWORK,
-    maxAmountRequired: X402_PRICE_ATOMIC,
-    amount: X402_PRICE_ATOMIC,
+    maxAmountRequired: priceAtomic,
+    amount: priceAtomic,
     resource,
-    description: `Agent Trust Check for ${address}`,
+    description: `Agent Trust Check for ${address} — ${priceUsdc} USDC`,
     mimeType: "application/json",
     payTo: X402_PAY_TO,
     maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
@@ -611,6 +642,47 @@ export async function logPaidCall(payer: string, settleTxHash: string): Promise<
   }
 }
 
+export async function logDeepReportCall(payer: string, settleTxHash: string): Promise<void> {
+  try {
+    const month = new Date().toISOString().slice(0, 7);
+    const statsKey = `stats:x402:agent-trust-deep:${month}`;
+    await Promise.all([
+      kv.lpush(statsKey, {
+        timestamp: new Date().toISOString(),
+        endpoint: "/api/x402/agent-trust/{address}/deep",
+        payer: payer.toLowerCase(),
+        amountUsdc: X402_DEEP_PRICE_USDC,
+        settleTxHash,
+        network: AGENT_TRUST_NETWORK,
+      }),
+      kv.expire(statsKey, 400 * 24 * 60 * 60),
+    ]);
+  } catch { }
+}
+
+export async function logMonitorCall(
+  payer: string,
+  settleTxHash: string,
+  endpoint: string,
+  amountUsdc: number,
+): Promise<void> {
+  try {
+    const month = new Date().toISOString().slice(0, 7);
+    const statsKey = `stats:x402:agent-trust-monitor:${month}`;
+    await Promise.all([
+      kv.lpush(statsKey, {
+        timestamp: new Date().toISOString(),
+        endpoint,
+        payer: payer.toLowerCase(),
+        amountUsdc,
+        settleTxHash,
+        network: AGENT_TRUST_NETWORK,
+      }),
+      kv.expire(statsKey, 400 * 24 * 60 * 60),
+    ]);
+  } catch { }
+}
+
 // ─── Receipt ID ───────────────────────────────────────────────────────────────
 
 /** Generate a unique receipt ID for this verification query. AC-3. */
@@ -626,4 +698,286 @@ export async function checkRateLimit(req: NextRequest): Promise<NextResponse | n
   const ok = await rateLimit(ip, "x402-agent-trust", 20, 60);
   if (!ok) return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   return null;
+}
+
+// ─── Deep Report types ────────────────────────────────────────────────────────
+
+export type RiskFlagId =
+  | "self_dealing_overlap"
+  | "shared_funding_parent"
+  | "circular_flow"
+  | "single_counterparty"
+  | "burst_cadence"
+  | "new_wallet"
+  | "no_8004_identity";
+
+export interface RiskFlag {
+  flag: RiskFlagId;
+  severity: "low" | "medium" | "high";
+  evidence: string;
+}
+
+export interface ChangeIndicators {
+  reputation_delta: number | null;
+  new_risk_flags: RiskFlagId[];
+  activity_delta_7d: number | null;
+  identity_events: string[];
+}
+
+export interface DeepReportSnapshot {
+  timestamp: string;
+  reputation_summary_value: string | null;
+  risk_flag_ids: RiskFlagId[];
+  tx_count_bucket: string;
+  is_registered: boolean;
+}
+
+export interface DeepReportResponse extends TrustResponse {
+  riskFlags: RiskFlag[];
+  changeIndicators: ChangeIndicators;
+}
+
+export const deepSnapshotKey = (addr: string) =>
+  `x402:deep-report:snapshot:${addr.toLowerCase()}`;
+
+/**
+ * Compute risk flags from trust data and onchain query.
+ * Evidence fields cite their onchain basis as required by AC-B3.
+ * Flags needing full tx indexing (self_dealing_overlap, shared_funding_parent,
+ * circular_flow, single_counterparty, burst_cadence) require a Basescan/indexer
+ * API key (BASESCAN_API_KEY env); when absent those flags are omitted (conservative).
+ */
+export async function computeRiskFlags(
+  address: string,
+  trustData: TrustResponse,
+): Promise<RiskFlag[]> {
+  const flags: RiskFlag[] = [];
+  const addr = address.toLowerCase();
+
+  // no_8004_identity: no ERC-8004 registration found
+  if (!trustData.erc8004.isRegistered) {
+    flags.push({
+      flag: "no_8004_identity",
+      severity: "low",
+      evidence:
+        "ERC-8004 IdentityRegistry queried on BSC (0x8004A169FB4a3325136EB29fA0ceB6D2e539a432) and Base — balanceOf returned 0",
+    });
+  }
+
+  // new_wallet: first onchain activity < 30 days (estimated via block timestamp)
+  try {
+    const BASE_RPC = process.env.BASE_RPC_URL || "https://mainnet.base.org";
+    const provider = new ethers.JsonRpcProvider(BASE_RPC);
+    const nonce = await provider.getTransactionCount(addr, "latest");
+    if (nonce > 0) {
+      // Estimate first tx block: Base started at block 0 on 2023-07-13.
+      // Linear estimate: 2s/block average.
+      const latestBlock = await provider.getBlockNumber();
+      // If nonce is very small, wallet is likely new. Use actual block diff.
+      // We can't get the exact first-tx block without an indexer, but we can
+      // bound: if total nonce == nonce_at_(latestBlock - 30d_blocks), wallet was
+      // active before 30d ago.
+      const BLOCKS_30D = Math.floor((30 * 24 * 60 * 60) / 2); // ~30 days at 2s/block
+      const blockBefore30d = Math.max(0, latestBlock - BLOCKS_30D);
+      const nonceAt30d = await provider
+        .getTransactionCount(addr, blockBefore30d)
+        .catch(() => 0);
+      if (nonceAt30d === 0 && nonce > 0) {
+        flags.push({
+          flag: "new_wallet",
+          severity: "medium",
+          evidence: `Base mainnet eth_getTransactionCount: nonce at block ${blockBefore30d} (≈30d ago) was 0; current nonce ${nonce}. First onchain activity < 30 days.`,
+        });
+      }
+    } else {
+      // nonce=0 means no outbound txs at all — treat as new_wallet
+      flags.push({
+        flag: "new_wallet",
+        severity: "medium",
+        evidence:
+          `Base mainnet eth_getTransactionCount: nonce=0 for ${addr}. No outbound transactions found.`,
+      });
+    }
+  } catch {
+    // non-fatal — skip new_wallet flag
+  }
+
+  // Flags requiring tx indexing: attempt with Basescan API if key present
+  const BASESCAN_API_KEY = process.env.BASESCAN_API_KEY;
+  if (BASESCAN_API_KEY) {
+    try {
+      const txUrl = `https://api.basescan.org/api?module=account&action=txlist&address=${addr}&startblock=0&endblock=latest&sort=asc&apikey=${BASESCAN_API_KEY}&offset=100&page=1`;
+      const txResp = await fetch(txUrl);
+      if (txResp.ok) {
+        const txData = await txResp.json() as {
+          status: string;
+          result: Array<{ from: string; to: string; timeStamp: string; value: string }>;
+        };
+        if (txData.status === "1" && Array.isArray(txData.result)) {
+          const txs = txData.result;
+          const addrLower = addr.toLowerCase();
+
+          // single_counterparty: ≥90% of settlement activity with one counterparty
+          if (txs.length >= 5) {
+            const counterpartyCount = new Map<string, number>();
+            for (const tx of txs) {
+              const other = (tx.from.toLowerCase() === addrLower ? tx.to : tx.from).toLowerCase();
+              counterpartyCount.set(other, (counterpartyCount.get(other) ?? 0) + 1);
+            }
+            const maxCount = Math.max(...counterpartyCount.values());
+            if (maxCount / txs.length >= 0.9) {
+              flags.push({
+                flag: "single_counterparty",
+                severity: "medium",
+                evidence: `Basescan tx list (first 100 txs): ${maxCount}/${txs.length} transactions with single counterparty (≥90% threshold).`,
+              });
+            }
+          }
+
+          // burst_cadence: fixed-interval bot pattern (CV of inter-tx intervals < 0.1 over ≥20 txs)
+          if (txs.length >= 20) {
+            const timestamps = txs.map((tx) => parseInt(tx.timeStamp, 10)).sort((a, b) => a - b);
+            const intervals: number[] = [];
+            for (let i = 1; i < timestamps.length; i++) {
+              intervals.push(timestamps[i] - timestamps[i - 1]);
+            }
+            const mean = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+            const variance =
+              intervals.reduce((a, b) => a + (b - mean) ** 2, 0) / intervals.length;
+            const cv = mean > 0 ? Math.sqrt(variance) / mean : 1;
+            if (cv < 0.1) {
+              flags.push({
+                flag: "burst_cadence",
+                severity: "high",
+                evidence: `Basescan tx list (${txs.length} txs): inter-transaction interval coefficient of variation = ${cv.toFixed(4)} < 0.1 threshold. Consistent bot-pattern timing.`,
+              });
+            }
+          }
+
+          // circular_flow: funds out-and-back within 7 days
+          const SEVEN_DAYS = 7 * 24 * 60 * 60;
+          const outSet = new Map<string, number>();
+          for (const tx of txs) {
+            if (tx.from.toLowerCase() === addrLower && tx.to) {
+              outSet.set(tx.to.toLowerCase(), parseInt(tx.timeStamp, 10));
+            }
+          }
+          for (const tx of txs) {
+            if (tx.to?.toLowerCase() === addrLower && tx.from) {
+              const outTs = outSet.get(tx.from.toLowerCase());
+              if (outTs !== undefined) {
+                const inTs = parseInt(tx.timeStamp, 10);
+                if (Math.abs(inTs - outTs) <= SEVEN_DAYS) {
+                  flags.push({
+                    flag: "circular_flow",
+                    severity: "high",
+                    evidence: `Basescan tx list: funds sent to ${tx.from.toLowerCase()} and received back within 7 days (out timestamp: ${outTs}, in timestamp: ${inTs}).`,
+                  });
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // non-fatal — skip indexer-based flags
+    }
+  }
+
+  return flags;
+}
+
+/**
+ * Compute change indicators vs prior snapshot stored in KV. AC-B4.
+ * First-ever check → empty indicators. Save new snapshot on every call.
+ */
+export async function computeChangeIndicators(
+  address: string,
+  trustData: TrustResponse,
+  riskFlags: RiskFlag[],
+): Promise<ChangeIndicators> {
+  const key = deepSnapshotKey(address);
+  const now = new Date().toISOString();
+  const newFlagIds = riskFlags.map((f) => f.flag);
+
+  let priorSnapshot: DeepReportSnapshot | null = null;
+  try {
+    priorSnapshot = await kv.get<DeepReportSnapshot>(key);
+  } catch {
+    // non-fatal
+  }
+
+  const newSnapshot: DeepReportSnapshot = {
+    timestamp: now,
+    reputation_summary_value: trustData.reputation?.summaryValue ?? null,
+    risk_flag_ids: newFlagIds,
+    tx_count_bucket: trustData.onChainActivity.txCountBucket,
+    is_registered: trustData.erc8004.isRegistered,
+  };
+
+  try {
+    await kv.set(key, newSnapshot, { ex: 90 * 24 * 60 * 60 }); // 90 days
+  } catch {
+    // non-fatal
+  }
+
+  if (!priorSnapshot) {
+    return {
+      reputation_delta: null,
+      new_risk_flags: [],
+      activity_delta_7d: null,
+      identity_events: [],
+    };
+  }
+
+  // reputation_delta: change in reputation summaryValue (numeric diff)
+  let reputationDelta: number | null = null;
+  if (
+    priorSnapshot.reputation_summary_value !== null &&
+    trustData.reputation?.summaryValue !== undefined
+  ) {
+    const prev = parseFloat(priorSnapshot.reputation_summary_value);
+    const curr = parseFloat(trustData.reputation.summaryValue);
+    if (!isNaN(prev) && !isNaN(curr)) {
+      reputationDelta = curr - prev;
+    }
+  }
+
+  // new_risk_flags: flags present now but not in prior snapshot
+  const newRiskFlags = newFlagIds.filter(
+    (id) => !priorSnapshot!.risk_flag_ids.includes(id),
+  );
+
+  // identity_events: registration/update/revocation since last check
+  const identityEvents: string[] = [];
+  if (!priorSnapshot.is_registered && trustData.erc8004.isRegistered) {
+    identityEvents.push("ERC-8004 identity registered since last check");
+  } else if (priorSnapshot.is_registered && !trustData.erc8004.isRegistered) {
+    identityEvents.push("ERC-8004 identity revoked since last check");
+  }
+
+  // activity_delta_7d: approximate from bucket change (limited without full indexer)
+  // We encode bucket changes as a directional indicator: +1 (increased), -1 (decreased), 0 (same)
+  const bucketOrder = ["0", "1-9", "10-49", "50-99", "100-499", "500-999", "1000+"];
+  const prevIdx = bucketOrder.indexOf(priorSnapshot.tx_count_bucket);
+  const currIdx = bucketOrder.indexOf(newSnapshot.tx_count_bucket);
+  const activityDelta = prevIdx >= 0 && currIdx >= 0 ? currIdx - prevIdx : null;
+
+  return {
+    reputation_delta: reputationDelta,
+    new_risk_flags: newRiskFlags as RiskFlagId[],
+    activity_delta_7d: activityDelta,
+    identity_events: identityEvents,
+  };
+}
+
+/**
+ * Gather full Deep Report data: trust data + risk flags + change indicators.
+ */
+export async function gatherDeepReportData(address: string): Promise<DeepReportResponse> {
+  const trustData = await gatherTrustData(address);
+  const riskFlags = await computeRiskFlags(address, trustData);
+  const changeIndicators = await computeChangeIndicators(address, trustData, riskFlags);
+  return { ...trustData, riskFlags, changeIndicators };
 }

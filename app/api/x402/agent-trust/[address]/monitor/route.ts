@@ -1,0 +1,114 @@
+/**
+ * GET /api/x402/agent-trust/{address}/monitor
+ *
+ * Monitoring list route: $0.15 USDC via x402. Per-address-check settlement.
+ * AC-C1, AC-C5.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { kv } from "@vercel/kv";
+import { ethers } from "ethers";
+import {
+  checkRateLimit,
+  hasX402Payment,
+  buildX402Challenge,
+  settleViaFacilitator,
+  gatherTrustData,
+  logMonitorCall,
+  newAgentTrustReceiptId,
+  AGENT_TRUST_NETWORK,
+  USDC_BASE_ADDRESS,
+  X402_MONITOR_PRICE_USDC,
+  X402_MONITOR_PRICE_ATOMIC,
+} from "@/app/lib/x402-agent-trust";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ address: string }> },
+): Promise<NextResponse> {
+  const { address: rawAddress } = await params;
+
+  // AC-C5: reject bundled requests (only one address per call — the [address] param)
+  const url = new URL(req.url);
+  const extraAddresses = url.searchParams.get("addresses");
+  if (extraAddresses) {
+    return NextResponse.json(
+      { error: "bundled address requests are not supported; call once per address" },
+      { status: 400 },
+    );
+  }
+
+  if (!ethers.isAddress(rawAddress)) {
+    return NextResponse.json({ error: "invalid EVM address" }, { status: 400 });
+  }
+  const address = rawAddress.toLowerCase();
+
+  const rateLimitResponse = await checkRateLimit(req);
+  if (rateLimitResponse) return rateLimitResponse;
+
+  if (!hasX402Payment(req)) {
+    return buildX402Challenge(address, req, {
+      amount: X402_MONITOR_PRICE_ATOMIC,
+      priceUsdc: X402_MONITOR_PRICE_USDC,
+      description: `Monitoring check for ${address} — ERC-8004 identity, reputation, on-chain activity`,
+      discoverable: true,
+    });
+  }
+
+  const settle = await settleViaFacilitator(req, address, X402_MONITOR_PRICE_ATOMIC, X402_MONITOR_PRICE_USDC);
+  if (!settle.ok) {
+    return buildX402Challenge(address, req, {
+      amount: X402_MONITOR_PRICE_ATOMIC,
+      priceUsdc: X402_MONITOR_PRICE_USDC,
+      description: `Monitoring check for ${address} — ERC-8004 identity, reputation, on-chain activity`,
+      discoverable: true,
+    });
+  }
+
+  void logMonitorCall(settle.payer, settle.txHash, "/api/x402/agent-trust/{address}/monitor", X402_MONITOR_PRICE_USDC);
+
+  const trustData = await gatherTrustData(address);
+
+  const receiptId = newAgentTrustReceiptId();
+  void (async () => {
+    try {
+      await kv.set(
+        `x402:receipt:${receiptId}`,
+        {
+          receiptId,
+          queriedAddress: address,
+          payer: settle.payer,
+          settleTxHash: settle.txHash,
+          timestamp: new Date().toISOString(),
+          network: AGENT_TRUST_NETWORK,
+          amountUsdc: X402_MONITOR_PRICE_USDC,
+        },
+        { ex: 365 * 24 * 60 * 60 },
+      );
+    } catch { }
+  })();
+
+  return NextResponse.json(
+    {
+      ...trustData,
+      receipt: receiptId,
+      paidAt: new Date().toISOString(),
+      priceUsdc: X402_MONITOR_PRICE_USDC,
+    },
+    {
+      status: 200,
+      headers: {
+        "PAYMENT-RESPONSE": Buffer.from(
+          JSON.stringify({
+            success: true,
+            network: AGENT_TRUST_NETWORK,
+            asset: USDC_BASE_ADDRESS,
+            txHash: settle.txHash,
+            payer: settle.payer,
+          }),
+        ).toString("base64"),
+      },
+    },
+  );
+}
