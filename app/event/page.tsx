@@ -10,6 +10,9 @@
  *
  * When `EVENT_MODE` is false, this page renders a small "event ended"
  * placeholder instead of returning a 404 — old links keep working.
+ *
+ * Chain matrix: BNB Chain (permanent) + Mantle (LIMITED Aug 21–28 UTC+9).
+ * Avalanche trial has ended.
  */
 
 import { useEffect, useState } from "react";
@@ -21,6 +24,8 @@ import ConnectModal from "@/app/components/ConnectModal";
 import { useWallet } from "@/app/context/WalletContext";
 import {
   EVENT_MODE,
+  MANTLE_TRIAL_END_EXCLUSIVE_UTC,
+  MANTLE_TRIAL_START_UTC,
   TRIAL_CREDITS,
   TRIAL_DURATION_DAYS,
 } from "@/app/lib/feature-flags";
@@ -31,6 +36,8 @@ export default function EventPage() {
   // Tracks server-side email session via /api/auth/me so the page can swap
   // the Connect CTA for "Go to MY Page" once any auth (email OR wallet) lands.
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  // Whether the current moment falls inside the Mantle limited-time window.
+  const [isMantleActive, setIsMantleActive] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +55,16 @@ export default function EventPage() {
     };
   }, [showConnect]); // re-check after the modal closes (user may have just signed in)
 
+  useEffect(() => {
+    const check = () => {
+      const now = new Date();
+      setIsMantleActive(now >= MANTLE_TRIAL_START_UTC && now < MANTLE_TRIAL_END_EXCLUSIVE_UTC);
+    };
+    check();
+    const t = setInterval(check, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
   const isSignedIn = isConnected || !!signedInEmail;
   const identityLabel =
     signedInEmail ?? (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "");
@@ -60,7 +77,7 @@ export default function EventPage() {
           <div className="max-w-md text-center">
             <h1 className="text-3xl font-bold mb-3">Event ended</h1>
             <p className="text-white/65 text-sm mb-6">
-              The Free Trial event has wrapped. The full Q402 product is on the main landing — 12 chains, USDC / USDT / RLUSD, gasless.
+              The Free Trial event has wrapped. The full Q402 product is on the main landing — BNB Chain, Mantle, and more — USDC / USDT / RLUSD, gasless.
             </p>
             <Link
               href="/"
@@ -106,9 +123,10 @@ export default function EventPage() {
         </div>
 
         <div className="relative max-w-5xl mx-auto px-6 py-10">
-          {/* BNB + Avalanche hero accent — two EQUAL-SIZE coins, top-right, well
-              clear of headline. Same diameter, overlapped as a coin pair; AVAX
-              sits on top with a dark ring so the overlap edge reads cleanly. */}
+          {/* BNB + Mantle hero accent — two EQUAL-SIZE coins, top-right, well
+              clear of headline. Same diameter, overlapped as a coin pair; Mantle
+              sits on top with a dark ring so the overlap edge reads cleanly.
+              Mantle glows brighter when its limited-time window is active. */}
           <motion.div
             initial={{ opacity: 0, scale: 0.7, rotate: -12 }}
             animate={{ opacity: 1, scale: 1, rotate: -6 }}
@@ -126,11 +144,15 @@ export default function EventPage() {
               />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/avax.png"
+                src="/mantle.png"
                 alt=""
                 aria-hidden="true"
                 className="w-[84px] h-[84px] lg:w-[96px] lg:h-[96px] rounded-full ring-2 ring-[#0a0e17] select-none -ml-6 lg:-ml-7"
-                style={{ filter: "drop-shadow(0 0 30px rgba(232,65,66,0.5))" }}
+                style={{
+                  filter: isMantleActive
+                    ? "drop-shadow(0 0 36px rgba(0,188,212,0.70))"
+                    : "drop-shadow(0 0 24px rgba(0,188,212,0.35))",
+                }}
               />
             </div>
           </motion.div>
@@ -151,10 +173,20 @@ export default function EventPage() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/bnb-hero.png" alt="BNB Chain" className="w-5 h-5 rounded-full" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/avax.png" alt="Avalanche" className="w-5 h-5 rounded-full -ml-1.5 ring-1 ring-black/50" />
+              <img src="/mantle.png" alt="Mantle" className="w-5 h-5 rounded-full -ml-1.5 ring-1 ring-black/50" />
             </span>
             <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-yellow/95">
-              Free Trial · BNB + Avalanche
+              Free Trial · BNB + Mantle
+            </span>
+            <span
+              className="text-[9px] font-bold uppercase tracking-[0.15em] px-1.5 py-0.5 rounded"
+              style={{
+                background: isMantleActive ? "rgba(0,188,212,0.18)" : "rgba(0,188,212,0.10)",
+                border: isMantleActive ? "1px solid rgba(0,188,212,0.55)" : "1px solid rgba(0,188,212,0.30)",
+                color: isMantleActive ? "rgba(0,230,255,0.95)" : "rgba(0,188,212,0.70)",
+              }}
+            >
+              {isMantleActive ? "LIMITED · LIVE" : "LIMITED · Aug 21–28 (UTC+9)"}
             </span>
             <span className="text-white/25 text-xs">·</span>
             <span className="text-xs text-white/65">
@@ -178,7 +210,8 @@ export default function EventPage() {
             transition={{ duration: 0.6, delay: 0.15 }}
             className="relative z-10 text-lg text-white/55 font-light tracking-wide max-w-2xl mb-10"
           >
-            {TRIAL_CREDITS.toLocaleString()} gasless transactions on BNB Chain + Avalanche (USDC on both, USDT on BNB) for
+            {TRIAL_CREDITS.toLocaleString()} gasless transactions on BNB Chain (USDC + USDT, permanent) and Mantle
+            (USDC, <span className={isMantleActive ? "text-cyan-300 font-semibold" : ""}>LIMITED Aug 21–28 UTC+9</span>) for
             the next {TRIAL_DURATION_DAYS} days. <span className="text-yellow font-semibold">Q402 covers the gas</span>,
             no card, no gas tank. Sign up with Google, email, or wallet to get your live
             and sandbox API&nbsp;keys in 30&nbsp;seconds.
@@ -200,7 +233,7 @@ export default function EventPage() {
               <h2 className="text-xl font-bold mb-2">Get your API key</h2>
               <p className="text-white/45 text-sm mb-6">
                 One click — pick Google, email, or wallet. {TRIAL_CREDITS.toLocaleString()} sponsored
-                TX + a BNB + Avalanche API key are waiting on the other side.
+                TX + a BNB Chain + Mantle API key are waiting on the other side.
               </p>
 
               {/* Single Connect CTA before sign-in; swaps for a "Go to MY Page"
@@ -258,7 +291,7 @@ export default function EventPage() {
                   {[
                     {
                       title: `${TRIAL_CREDITS.toLocaleString()} gasless transactions`,
-                      desc: `Stablecoin transfers — USDC on BNB Chain + Avalanche, USDT on BNB Chain. The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
+                      desc: `Stablecoin transfers — USDC on BNB Chain (permanent) + Mantle (limited Aug 21–28 UTC+9), USDT on BNB Chain. The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
                     },
                     {
                       title: `${TRIAL_DURATION_DAYS}-day window`,
