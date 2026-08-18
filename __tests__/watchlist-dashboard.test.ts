@@ -7,6 +7,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 // ─── In-memory KV mock ────────────────────────────────────────────────────────
 
@@ -169,8 +171,6 @@ describe("watchlist-daily cron — price audit (AC-PRICE / AC-A4)", () => {
   });
 
   it("cron references /api/x402/agent-trust/{address}/monitor route internals", () => {
-    const { readFileSync } = require("node:fs");
-    const { resolve } = require("node:path");
     const cronSrc = readFileSync(
       resolve(__dirname, "..", "app", "api", "cron", "watchlist-daily", "route.ts"),
       "utf8",
@@ -204,8 +204,6 @@ describe("watchlist-daily cron — price audit (AC-PRICE / AC-A4)", () => {
 
 describe("watchlist API auth guards (AC-A2)", () => {
   it("watchlist GET route source requires nonce+signature", () => {
-    const { readFileSync } = require("node:fs");
-    const { resolve } = require("node:path");
     const src = readFileSync(
       resolve(__dirname, "..", "app", "api", "watchlist", "route.ts"),
       "utf8",
@@ -215,8 +213,6 @@ describe("watchlist API auth guards (AC-A2)", () => {
   });
 
   it("watchlist results route source requires nonce+signature", () => {
-    const { readFileSync } = require("node:fs");
-    const { resolve } = require("node:path");
     const src = readFileSync(
       resolve(__dirname, "..", "app", "api", "watchlist", "results", "route.ts"),
       "utf8",

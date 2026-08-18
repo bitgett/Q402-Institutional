@@ -57,7 +57,7 @@ export default function UsagePage() {
 
   useEffect(() => {
     if (!isConnected) { router.replace("/"); return; }
-    fetchUsage();
+    (async () => { await fetchUsage(); })();
   }, [isConnected, fetchUsage, router]);
 
   if (!isConnected) return null;

@@ -52,7 +52,7 @@ export default function AddressHistoryPage() {
 
   useEffect(() => {
     if (!isConnected) { router.replace("/"); return; }
-    fetchHistory();
+    (async () => { await fetchHistory(); })();
   }, [isConnected, fetchHistory, router]);
 
   if (!isConnected) return null;

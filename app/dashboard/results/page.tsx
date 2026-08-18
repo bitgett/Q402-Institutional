@@ -60,7 +60,7 @@ export default function ResultsPage() {
 
   useEffect(() => {
     if (!isConnected) { router.replace("/"); return; }
-    fetchResults();
+    (async () => { await fetchResults(); })();
   }, [isConnected, fetchResults, router]);
 
   if (!isConnected) return null;
