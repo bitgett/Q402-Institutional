@@ -55,6 +55,10 @@
     {
       "path": "/api/cron/trial-antifarming",
       "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/cron/watchlist-daily",
+      "schedule": "0 6 * * *"
     }
   ]
 }
