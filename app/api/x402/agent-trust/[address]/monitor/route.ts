@@ -63,6 +63,7 @@ export async function GET(
       priceUsdc: X402_MONITOR_PRICE_USDC,
       description: `Monitoring check for ${address} — ERC-8004 identity, reputation, on-chain activity`,
       discoverable: true,
+      settleError: settle.error,
     });
   }
 

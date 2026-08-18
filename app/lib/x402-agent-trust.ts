@@ -159,53 +159,73 @@ export interface ChallengeOptions {
   priceUsdc: number;
   description: string;
   discoverable: boolean;
+  settleError?: string;
 }
 
+/**
+ * Build a spec-correct x402 v2 "402 Payment Required" challenge response.
+ *
+ * v2 wire shape:
+ *   {x402Version:2, resource:{url,description,mimeType}, accepts:[{scheme,network,asset,
+ *    amount,payTo,maxTimeoutSeconds,extra:{name,version}}], extensions:{builder-code:{code}}}
+ *
+ * Key v2 changes from v1:
+ *   - x402Version:2 (was 1)
+ *   - resource is a top-level object (was a string inside each accepts entry)
+ *   - amount replaces maxAmountRequired
+ *   - builderCode moved to top-level extensions block (not inside accepts)
+ *   - PAYMENT-SIGNATURE is the v2 payment header (X-PAYMENT is legacy)
+ */
 export function buildX402Challenge(
   address: string,
   req: NextRequest,
   opts: ChallengeOptions,
 ): NextResponse {
-  const resource = new URL(req.url).pathname;
-  return NextResponse.json(
-    {
-      x402Version: 1,
-      error: `payment required: pay ${opts.priceUsdc} USDC on Base via x402, then resend with an X-PAYMENT header`,
-      accepts: [
-        {
-          scheme: "exact",
-          network: AGENT_TRUST_NETWORK,
-          maxAmountRequired: opts.amount,
-          amount: opts.amount,
-          resource,
-          description: opts.description,
-          mimeType: "application/json",
-          payTo: X402_PAY_TO,
-          maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-          asset: USDC_BASE_ADDRESS,
-          decimals: USDC_DECIMALS,
-          builderCode: Q402_BUILDER_CODE,
-          discoverable: opts.discoverable,
-          extra: {
-            assetTransferMethod: "eip3009",
-            name: USDC_TOKEN_NAME,
-            version: USDC_TOKEN_VERSION,
-            decimals: USDC_DECIMALS,
-          },
-        },
-      ],
+  const resourceUrl = new URL(req.url).pathname;
+  const body: Record<string, unknown> = {
+    x402Version: 2,
+    error: `payment required: pay ${opts.priceUsdc} USDC on Base via x402, then resend with a PAYMENT-SIGNATURE header`,
+    resource: {
+      url: resourceUrl,
+      description: opts.description,
+      mimeType: "application/json",
     },
-    { status: 402 },
-  );
+    accepts: [
+      {
+        scheme: "exact",
+        network: AGENT_TRUST_NETWORK,
+        asset: USDC_BASE_ADDRESS,
+        amount: opts.amount,
+        payTo: X402_PAY_TO,
+        maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+        extra: {
+          name: USDC_TOKEN_NAME,
+          version: USDC_TOKEN_VERSION,
+        },
+      },
+    ],
+    extensions: Q402_BUILDER_CODE
+      ? { "builder-code": { code: Q402_BUILDER_CODE } }
+      : undefined,
+  };
+  if (opts.settleError) {
+    body.settleError = opts.settleError;
+  }
+  return NextResponse.json(body, { status: 402 });
 }
 
 /** Build the x402 v2 "402 Payment Required" challenge response. AC-1. */
-export function buildAgentTrustChallenge(address: string, req: NextRequest): NextResponse {
+export function buildAgentTrustChallenge(
+  address: string,
+  req: NextRequest,
+  settleError?: string,
+): NextResponse {
   return buildX402Challenge(address, req, {
     amount: X402_PRICE_ATOMIC,
     priceUsdc: X402_PRICE_USDC,
     description: `Agent Trust Check for ${address} — ERC-8004 identity, reputation, on-chain activity`,
     discoverable: true,
+    settleError,
   });
 }
 
@@ -216,20 +236,25 @@ export type SettleResult =
   | { ok: false; status: number; error: string };
 
 /**
- * Call CDP facilitator /verify then /settle.
+ * Call CDP facilitator /verify then /settle using the x402 v2 VerifyRequest format.
  *
- * Flow (docs.cdp.coinbase.com/x402 → Facilitator API):
- *   1. POST /verify — CDP checks the EIP-3009 signature off-chain.
- *   2. POST /settle — CDP submits USDC.transferWithAuthorization on Base.
+ * v2 flow (docs.cdp.coinbase.com/x402 → Facilitator API):
+ *   - Accepts PAYMENT-SIGNATURE (v2) and X-PAYMENT (v1 legacy) headers. AC-2.
+ *   - Header value is a base64-encoded JSON paymentPayload; decoded and sent as an
+ *     object to CDP (not as a raw base64 string as in v1). AC-3, AC-4.
+ *   - VerifyRequest shape: {x402Version:2, paymentPayload:<decoded object>,
+ *     paymentRequirements:<v2 shape>}. AC-4.
+ *   - Extensions round-trip verbatim from paymentPayload to the VerifyRequest,
+ *     avoiding extension_echo_mismatch. AC-3.
  *
- * Any failure → returns status 402 (the caller re-issues the challenge).
- * A failed settle NEVER returns 200 or any trust data. AC-2.
+ * Any failure → returns ok=false with the raw facilitator invalidReason. AC-5.
+ * A failed settle NEVER returns 200 or trust data. AC-2.
  */
 export async function settleViaFacilitator(
   req: NextRequest,
   address: string,
   priceAtomic: string = X402_PRICE_ATOMIC,
-  priceUsdc: number = X402_PRICE_USDC,
+  _priceUsdc: number = X402_PRICE_USDC,
 ): Promise<SettleResult> {
   const paymentHeader = req.headers.get("payment-signature") || req.headers.get("x-payment");
   if (!paymentHeader) {
@@ -242,26 +267,35 @@ export async function settleViaFacilitator(
     return { ok: false, status: 503, error: "X402_PAYTO_ADDRESS not configured" };
   }
 
-  const resource = new URL(req.url).pathname;
+  // Decode base64 payment header to object (v2 paymentPayload). AC-3.
+  let paymentPayload: unknown;
+  try {
+    const decoded = Buffer.from(paymentHeader, "base64").toString("utf-8");
+    paymentPayload = JSON.parse(decoded);
+  } catch {
+    return { ok: false, status: 402, error: "invalid payment header: could not decode base64 JSON" };
+  }
+
+  // v2 paymentRequirements: mirrors the accepts entry we advertised. AC-4.
+  // No maxAmountRequired, no resource field, no builderCode inside.
   const paymentRequirements = {
     scheme: "exact",
     network: AGENT_TRUST_NETWORK,
-    maxAmountRequired: priceAtomic,
+    asset: USDC_BASE_ADDRESS,
     amount: priceAtomic,
-    resource,
-    description: `Agent Trust Check for ${address} — ${priceUsdc} USDC`,
-    mimeType: "application/json",
     payTo: X402_PAY_TO,
     maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-    asset: USDC_BASE_ADDRESS,
-    decimals: USDC_DECIMALS,
-    ...(Q402_BUILDER_CODE ? { builderCode: Q402_BUILDER_CODE } : {}),
     extra: {
-      assetTransferMethod: "eip3009",
       name: USDC_TOKEN_NAME,
       version: USDC_TOKEN_VERSION,
-      decimals: USDC_DECIMALS,
     },
+  };
+
+  // v2 VerifyRequest body. AC-4.
+  const verifyRequestBody = {
+    x402Version: 2,
+    paymentPayload,
+    paymentRequirements,
   };
 
   const CDP_HOST = "api.cdp.coinbase.com";
@@ -282,7 +316,7 @@ export async function settleViaFacilitator(
         "Content-Type": "application/json",
         Authorization: `Bearer ${verifyJwt}`,
       },
-      body: JSON.stringify({ header: paymentHeader, paymentRequirements }),
+      body: JSON.stringify(verifyRequestBody),
     });
     if (!vr.ok) {
       const body = await vr.text().catch(() => "");
@@ -314,7 +348,7 @@ export async function settleViaFacilitator(
         "Content-Type": "application/json",
         Authorization: `Bearer ${settleJwt}`,
       },
-      body: JSON.stringify({ header: paymentHeader, paymentRequirements }),
+      body: JSON.stringify(verifyRequestBody),
     });
     if (!sr.ok) {
       const body = await sr.text().catch(() => "");

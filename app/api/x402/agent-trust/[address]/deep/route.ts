@@ -53,6 +53,7 @@ export async function GET(
       priceUsdc: X402_DEEP_PRICE_USDC,
       description: `Deep Report for ${address} — ERC-8004 identity, reputation, risk flags, change indicators`,
       discoverable: true,
+      settleError: settle.error,
     });
   }
 

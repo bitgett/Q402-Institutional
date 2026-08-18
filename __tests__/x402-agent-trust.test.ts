@@ -99,7 +99,6 @@ import {
   USDC_BASE_ADDRESS,
   X402_PRICE_ATOMIC,
   X402_DEFAULT_PRICE_USDC,
-  USDC_DECIMALS,
   CACHE_TTL_SEC,
   CDP_FACILITATOR_VERIFY_URL,
   CDP_FACILITATOR_SETTLE_URL,
@@ -123,35 +122,39 @@ function makeParams(address: string) {
   return { params: Promise.resolve({ address }) };
 }
 
-// ── AC-1: 402 challenge shape ─────────────────────────────────────────────────
+// ── AC-1: 402 challenge shape (v2) ────────────────────────────────────────────
 
-describe("AC-1: 402 challenge shape", () => {
+describe("AC-1: 402 challenge shape (x402 v2)", () => {
   it("returns HTTP 402 for a valid address without payment header", async () => {
     const req = makeReq(TEST_ADDRESS);
     const res = await GET(req, makeParams(TEST_ADDRESS));
     expect(res.status).toBe(402);
   });
 
-  it("challenge body has x402Version=1 and an accepts array", async () => {
+  it("challenge body has x402Version=2, top-level resource object, and an accepts array", async () => {
     const req = makeReq(TEST_ADDRESS);
     const res = await GET(req, makeParams(TEST_ADDRESS));
     const body = await res.json();
-    expect(body.x402Version).toBe(1);
+    expect(body.x402Version).toBe(2);
+    // v2: resource is a top-level object, not a string inside accepts
+    expect(typeof body.resource).toBe("object");
+    expect(typeof body.resource.url).toBe("string");
+    expect(typeof body.resource.mimeType).toBe("string");
     expect(Array.isArray(body.accepts)).toBe(true);
     expect(body.accepts.length).toBeGreaterThan(0);
   });
 
-  it("accepts[0] carries correct scheme, network, asset, decimals, amount", async () => {
+  it("accepts[0] carries correct scheme, network, asset, and amount (no maxAmountRequired)", async () => {
     const req = makeReq(TEST_ADDRESS);
     const res = await GET(req, makeParams(TEST_ADDRESS));
     const { accepts } = await res.json();
     const entry = accepts[0];
     expect(entry.scheme).toBe("exact");
-    expect(entry.network).toBe(AGENT_TRUST_NETWORK);          // eip155:8453 — AC-9 row-1
-    expect(entry.asset).toBe(USDC_BASE_ADDRESS);               // 0x833...2913 — AC-9 row-2
-    expect(entry.decimals).toBe(USDC_DECIMALS);                // 6
-    expect(entry.maxAmountRequired).toBe(X402_PRICE_ATOMIC);  // AC-9 row-3
-    expect(entry.amount).toBe(X402_PRICE_ATOMIC);
+    expect(entry.network).toBe(AGENT_TRUST_NETWORK);  // eip155:8453 — AC-9 row-1
+    expect(entry.asset).toBe(USDC_BASE_ADDRESS);       // 0x833...2913 — AC-9 row-2
+    expect(entry.amount).toBe(X402_PRICE_ATOMIC);      // v2 uses amount (not maxAmountRequired)
+    expect(entry.maxAmountRequired).toBeUndefined();   // v1 field removed in v2
+    expect(entry.decimals).toBeUndefined();            // decimals not in v2 accepts
   });
 
   it("payTo is a string (value comes from X402_PAYTO_ADDRESS env)", async () => {
@@ -183,6 +186,16 @@ describe("AC-1: 402 challenge shape", () => {
 
   it("hasX402Payment returns true when payment-signature header is set", () => {
     expect(hasX402Payment(makeReq(TEST_ADDRESS, { "payment-signature": "payload" }))).toBe(true);
+  });
+
+  it("settle failure with payment header includes settleError in re-challenge body", async () => {
+    const req = makeReq(TEST_ADDRESS, { "payment-signature": "bad-payload" });
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(402);
+    const body = await res.json();
+    // CDP not configured → settleError should surface
+    expect(typeof body.settleError).toBe("string");
+    expect(body.settleError.length).toBeGreaterThan(0);
   });
 });
 
@@ -228,7 +241,7 @@ describe("AC-5 (facilitator): correct URL and Bearer JWT auth header", () => {
     );
   });
 
-  it("settleViaFacilitator sends Authorization: Bearer <JWT> to the correct CDP endpoints", async () => {
+  it("settleViaFacilitator sends v2 VerifyRequest with decoded paymentPayload to CDP endpoints", async () => {
     // CDP_API_KEY_ID/SECRET are module-level consts — reload the module with env set.
     vi.stubEnv("CDP_API_KEY_ID", "test-key-id-ac5");
     vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac5");
@@ -254,15 +267,23 @@ describe("AC-5 (facilitator): correct URL and Bearer JWT auth header", () => {
         ),
       );
 
+    // Encode a v2 paymentPayload as base64 JSON — this is what v2 clients send
+    const v2Payload = {
+      x402Version: 2,
+      accepted: { scheme: "exact", network: "eip155:8453" },
+      payload: { signature: "0xsig", authorization: {} },
+    };
+    const paymentHeaderValue = Buffer.from(JSON.stringify(v2Payload)).toString("base64");
+
     const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
     const req = new NextRequest(
       `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
-      { headers: { "x-payment": "base64payload", "x-real-ip": "127.0.0.1" } },
+      { headers: { "payment-signature": paymentHeaderValue, "x-real-ip": "127.0.0.1" } },
     );
 
     await settle(req, TEST_ADDRESS);
 
-    // ① facilitator called the correct new endpoints
+    // ① facilitator called the correct endpoints
     const urls = fetchSpy.mock.calls.map(([url]) => url as string);
     expect(urls).toContain("https://api.cdp.coinbase.com/platform/v2/x402/verify");
     expect(urls).toContain("https://api.cdp.coinbase.com/platform/v2/x402/settle");
@@ -272,6 +293,15 @@ describe("AC-5 (facilitator): correct URL and Bearer JWT auth header", () => {
       const headers = (init as RequestInit).headers as Record<string, string>;
       expect(headers["Authorization"]).toMatch(/^Bearer \S+/);
     }
+
+    // ③ v2 VerifyRequest body: x402Version=2, paymentPayload is decoded object (not base64 string)
+    const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    expect(verifyBody.x402Version).toBe(2);
+    expect(typeof verifyBody.paymentPayload).toBe("object");
+    expect(verifyBody.paymentPayload).not.toBeNull();
+    // paymentRequirements must NOT contain maxAmountRequired (v1 field)
+    expect(verifyBody.paymentRequirements?.maxAmountRequired).toBeUndefined();
+    expect(verifyBody.paymentRequirements?.amount).toBeDefined();
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
@@ -497,21 +527,19 @@ describe("AC-A1: basic check reprice to $0.02", () => {
   });
 });
 
-// ── AC-D1: builderCode always present ─────────────────────────────────────────
+// ── AC-D1: builderCode in challenge-level extensions (v2) ────────────────────
 
-describe("AC-D1: builderCode in challenge", () => {
-  it("basic challenge includes builderCode 'bc_fu2v7kgf'", async () => {
+describe("AC-D1: builderCode in challenge extensions (v2)", () => {
+  it("basic challenge includes builder-code in top-level extensions, not in accepts", async () => {
     const req = makeReq(TEST_ADDRESS);
     const res = await GET(req, makeParams(TEST_ADDRESS));
-    const { accepts } = await res.json();
-    expect(accepts[0].builderCode).toBe("bc_fu2v7kgf");
-  });
-
-  it("basic challenge includes discoverable: true", async () => {
-    const req = makeReq(TEST_ADDRESS);
-    const res = await GET(req, makeParams(TEST_ADDRESS));
-    const { accepts } = await res.json();
-    expect(accepts[0].discoverable).toBe(true);
+    const body = await res.json();
+    // v2: builderCode is in extensions block at challenge level
+    expect(body.extensions?.["builder-code"]?.code).toBe("bc_fu2v7kgf");
+    // v2: builderCode is NOT inside accepts entries
+    expect(body.accepts[0].builderCode).toBeUndefined();
+    // v2: discoverable is NOT in accepts (it's a v1 extension)
+    expect(body.accepts[0].discoverable).toBeUndefined();
   });
 });
 

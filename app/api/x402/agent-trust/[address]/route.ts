@@ -54,8 +54,8 @@ export async function GET(
   // AC-2 + AC-3: verify + settle via CDP facilitator
   const settle = await settleViaFacilitator(req, address);
   if (!settle.ok) {
-    // Any failure re-issues the challenge. Never return 200 on a failed settle. AC-2.
-    return buildAgentTrustChallenge(address, req);
+    // Re-issue challenge with raw facilitator error so callers can debug. AC-5.
+    return buildAgentTrustChallenge(address, req, settle.error);
   }
 
   // AC-7: structured stats log (non-blocking)

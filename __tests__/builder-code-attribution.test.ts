@@ -80,36 +80,43 @@ describe("buildErc8021Suffix", () => {
   });
 });
 
-// ── 6b: x402 payment requirements include builderCode when env is set ─────────
+// ── 6b: x402 v2 challenge — builderCode in top-level extensions block ─────────
+//
+// In v2, builderCode moves from accepts[].builderCode to
+// challenge.extensions["builder-code"].code. It is NOT sent to CDP in
+// paymentRequirements (it's a challenge-level hint for buyer clients only).
 
-describe("6b: agent-trust seller route — builderCode in payment requirements", () => {
+describe("6b: agent-trust seller route — builderCode in v2 extensions", () => {
   beforeEach(() => {
     vi.resetModules();
   });
 
-  it("builderCode falls back to bc_fu2v7kgf when Q402_BUILDER_CODE is unset", async () => {
+  it("builderCode falls back to bc_fu2v7kgf (in extensions) when Q402_BUILDER_CODE is unset", async () => {
     vi.stubEnv("Q402_BUILDER_CODE", "");
     const { buildAgentTrustChallenge } = await import("@/app/lib/x402-agent-trust");
     const { NextRequest } = await import("next/server");
     const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234");
     const res = buildAgentTrustChallenge("0x1234", req);
     const body = await res.json();
-    expect(body.accepts[0].builderCode).toBe("bc_fu2v7kgf");
+    // v2: builderCode in extensions, NOT in accepts
+    expect(body.extensions?.["builder-code"]?.code).toBe("bc_fu2v7kgf");
+    expect(body.accepts[0].builderCode).toBeUndefined();
     vi.unstubAllEnvs();
-  });
+  }, 15000);
 
-  it("builderCode is present in challenge when Q402_BUILDER_CODE is set", async () => {
+  it("builderCode is present in extensions when Q402_BUILDER_CODE is set", async () => {
     vi.stubEnv("Q402_BUILDER_CODE", "bc_fu2v7kgf");
     const { buildAgentTrustChallenge } = await import("@/app/lib/x402-agent-trust");
     const { NextRequest } = await import("next/server");
     const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234");
     const res = buildAgentTrustChallenge("0x1234", req);
     const body = await res.json();
-    expect(body.accepts[0].builderCode).toBe("bc_fu2v7kgf");
+    expect(body.extensions?.["builder-code"]?.code).toBe("bc_fu2v7kgf");
+    expect(body.accepts[0].builderCode).toBeUndefined();
     vi.unstubAllEnvs();
-  });
+  }, 15000);
 
-  it("builderCode is passed to CDP facilitator when Q402_BUILDER_CODE is set", async () => {
+  it("v2 CDP VerifyRequest body has x402Version=2 and paymentRequirements without builderCode", async () => {
     vi.stubEnv("Q402_BUILDER_CODE", "bc_fu2v7kgf");
     vi.stubEnv("CDP_API_KEY_ID", "test-key");
     vi.stubEnv("CDP_API_KEY_SECRET", "test-secret");
@@ -135,80 +142,42 @@ describe("6b: agent-trust seller route — builderCode in payment requirements",
 
     const { settleViaFacilitator } = await import("@/app/lib/x402-agent-trust");
     const { NextRequest } = await import("next/server");
+    // Encode a valid v2 paymentPayload as base64 JSON
+    const v2Payload = { x402Version: 2, accepted: { scheme: "exact" }, payload: { signature: "0x1" } };
+    const headerVal = Buffer.from(JSON.stringify(v2Payload)).toString("base64");
     const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234", {
-      headers: { "x-payment": "payload" },
+      headers: { "payment-signature": headerVal },
     });
 
     await settleViaFacilitator(req, "0x1234");
 
-    // Find the settle call (second fetch)
-    const settleCall = fetchSpy.mock.calls[1];
-    const settleBody = JSON.parse((settleCall[1] as RequestInit).body as string) as {
-      paymentRequirements: Record<string, unknown>;
-    };
-    expect(settleBody.paymentRequirements.builderCode).toBe("bc_fu2v7kgf");
-
-    // Also check the verify call (first fetch)
+    // v2 VerifyRequest: x402Version=2 at top level, paymentPayload is decoded object
     const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string) as {
+      x402Version: number;
       paymentRequirements: Record<string, unknown>;
     };
-    expect(verifyBody.paymentRequirements.builderCode).toBe("bc_fu2v7kgf");
+    expect(verifyBody.x402Version).toBe(2);
+    // builderCode is NOT in v2 paymentRequirements (it's a challenge-level hint only)
+    expect(verifyBody.paymentRequirements.builderCode).toBeUndefined();
+    // amount (not maxAmountRequired) must be present
+    expect(verifyBody.paymentRequirements.amount).toBeDefined();
+    expect(verifyBody.paymentRequirements.maxAmountRequired).toBeUndefined();
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
   });
 
-  it("builderCode falls back to bc_fu2v7kgf in CDP calls when Q402_BUILDER_CODE is unset", async () => {
-    vi.stubEnv("Q402_BUILDER_CODE", "");
-    vi.stubEnv("CDP_API_KEY_ID", "test-key");
-    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret");
-    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto");
-
-    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
-      generateJwt: vi.fn(async () => "mocked.jwt"),
-    }));
-
-    const fetchSpy = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ isValid: true, payer: "0xpayer", invalidReason: null }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ success: true, txHash: "0xtx", payer: "0xpayer" }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      );
-
-    const { settleViaFacilitator } = await import("@/app/lib/x402-agent-trust");
-    const { NextRequest } = await import("next/server");
-    const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234", {
-      headers: { "x-payment": "payload" },
-    });
-
-    await settleViaFacilitator(req, "0x1234");
-
-    const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string) as {
-      paymentRequirements: Record<string, unknown>;
-    };
-    expect(verifyBody.paymentRequirements.builderCode).toBe("bc_fu2v7kgf");
-
-    fetchSpy.mockRestore();
-    vi.unstubAllEnvs();
-  });
-
-  it("invalid Q402_BUILDER_CODE (uppercase) falls back to bc_fu2v7kgf in challenge", async () => {
+  it("invalid Q402_BUILDER_CODE (uppercase) falls back to bc_fu2v7kgf in extensions", async () => {
     vi.stubEnv("Q402_BUILDER_CODE", "BC_FU2V7KGF"); // uppercase, invalid
     const { buildAgentTrustChallenge } = await import("@/app/lib/x402-agent-trust");
     const { NextRequest } = await import("next/server");
     const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234");
     const res = buildAgentTrustChallenge("0x1234", req);
     const body = await res.json();
-    expect(body.accepts[0].builderCode).toBe("bc_fu2v7kgf");
+    expect(body.extensions?.["builder-code"]?.code).toBe("bc_fu2v7kgf");
+    expect(body.accepts[0].builderCode).toBeUndefined();
     vi.unstubAllEnvs();
-  });
+  }, 15000);
 });
 
 // ── 6c: relayer ERC-8021 suffix appended on Base only ────────────────────────
