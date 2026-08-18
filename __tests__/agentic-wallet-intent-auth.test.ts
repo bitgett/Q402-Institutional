@@ -153,9 +153,11 @@ describe("archive (DELETE) route uses action-scoped challenge", () => {
 describe("Mode C scope enforcement (High-2)", () => {
   const src = loadRoute("app", "api", "wallet", "agentic", "send", "route.ts");
 
-  it("rejects trial keys on non-BNB chains with TRIAL_BNB_ONLY", () => {
+  it("rejects trial keys on non-trial chains with TRIAL_BNB_ONLY", () => {
+    // Chain eligibility is now centralised in isTrialChainAllowed(); the
+    // TRIAL_BNB_ONLY error code is preserved for backward compat.
     expect(src).toMatch(/TRIAL_BNB_ONLY/);
-    expect(src).toMatch(/isTrial && body\.chain !== "bnb"/);
+    expect(src).toMatch(/isTrial && !isTrialChainAllowed\(body\.chain\)/);
   });
 
   it("uses the PRESENTED apiKey as the relay key (no silent auto-pick)", () => {

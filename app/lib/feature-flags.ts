@@ -65,6 +65,17 @@ export const TRIAL_CREDITS = 500;
 export const TRIAL_PLAN_NAME = "trial";
 
 /**
+ * Mantle limited-time trial activity window (AC-8).
+ * Activity period: 2026-08-21 00:00 ~ 2026-08-28 23:59 (UTC+9).
+ * UTC equivalents used for code comparisons:
+ *   Start (inclusive):  2026-08-21 00:00 UTC+9 = 2026-08-20T15:00:00Z
+ *   End (exclusive):    2026-08-29 00:00 UTC+9 = 2026-08-28T15:00:00Z
+ *   Last valid second:  2026-08-28 23:59:59 UTC+9 = 2026-08-28T14:59:59Z
+ */
+export const MANTLE_TRIAL_START_UTC = new Date("2026-08-20T15:00:00.000Z");
+export const MANTLE_TRIAL_END_EXCLUSIVE_UTC = new Date("2026-08-28T15:00:00.000Z");
+
+/**
  * Anti-abuse rollback switch (AC-5..8). All new trial guards sit behind this
  * single flag. Set ANTI_ABUSE_ENABLED=false in Vercel env to roll back all
  * guards at once without a code deploy.

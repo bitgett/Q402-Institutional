@@ -50,6 +50,7 @@ import {
   type XLayerEIP7702PayParams,
 } from "@/app/lib/relayer";
 import { BNB_FOCUS_MODE, BNB_FOCUS_REJECTION_MESSAGE } from "@/app/lib/feature-flags";
+import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 import type { Hex, Address } from "viem";
 import { witnessSignerMatches, type WitnessValue } from "@/app/lib/witness-verify";
 
@@ -572,17 +573,17 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
     }
   }
 
-  // ── 4b. Trial-scope keys → BNB + Avalanche enforcement ───────────────────
-  // Trial-scoped keys can only relay on BNB Chain + Avalanche regardless of the global
-  // BNB_FOCUS_MODE flag. Free credits + Q402-covered gas only make economic
-  // sense on the cheapest chain; anything else, the user should be on a
-  // paid plan. Sandbox keys bypass (they don't move funds). Scoped on the
-  // KEY's plan, not the subscription's — a paid user using an old trial
-  // key still sees BNB-only on that key.
-  if (!isSandbox && isTrialScopedKey && chain !== "bnb" && chain !== "avax") {
+  // ── 4b. Trial-scope keys → allowed-chain enforcement ─────────────────────
+  // Trial-scoped keys can only relay on permitted trial chains (BNB Chain +
+  // Avalanche always; Mantle during the limited-time activity window
+  // 2026-08-21~08-28 UTC+9). isTrialChainAllowed() centralises this logic
+  // (AC-1). Sandbox keys bypass (they don't move funds). Scoped on the KEY's
+  // plan, not the subscription's — a paid user using an old trial key still
+  // sees trial-chain-only semantics for that key.
+  if (!isSandbox && isTrialScopedKey && !isTrialChainAllowed(chain)) {
     return NextResponse.json(
       {
-        error: `Trial API Key supports BNB Chain + Avalanche only — got "${chain}". Use a Multichain API Key for ${chain} and other paid chains. Upgrade at /payment.`,
+        error: `Trial API Key supports BNB Chain + Avalanche (permanent) and Mantle (2026-08-21~08-28 UTC+9 only) — got "${chain}". Use a Multichain API Key for ${chain} and other paid chains. Upgrade at /payment.`,
         code: "TRIAL_BNB_ONLY",
       },
       { status: 403 },

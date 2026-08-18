@@ -53,6 +53,7 @@ import {
   getSubscription,
 } from "@/app/lib/db";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
+import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 
 export const runtime = "nodejs";
 export const maxDuration = 45;
@@ -156,13 +157,13 @@ async function resolveClearOwner(
         { status: 401 },
       );
     }
-    if (isTrial && chain !== "bnb") {
+    if (isTrial && !isTrialChainAllowed(chain)) {
       return NextResponse.json(
         {
           error: "TRIAL_BNB_ONLY",
           message:
-            "Trial apiKeys can only clear on BNB Chain. Present the Multichain " +
-            "key (or owner-sign) to clear a delegation on other chains.",
+            "Trial apiKeys can only clear delegations on trial-eligible chains (BNB Chain + Avalanche permanent; Mantle: 2026-08-21~08-28 UTC+9 only). " +
+            "Present the Multichain key (or owner-sign) to clear a delegation on other chains.",
         },
         { status: 402 },
       );

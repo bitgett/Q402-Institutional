@@ -54,7 +54,7 @@
     },
     {
       "path": "/api/cron/trial-antifarming",
-      "schedule": "0 4 * * 0"
+      "schedule": "0 4 * * *"
     }
   ]
 }

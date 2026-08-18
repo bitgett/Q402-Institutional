@@ -69,9 +69,12 @@ describe("/api/relay — trial keys recognised as current keys", () => {
     expect(relaySource).toMatch(/!isSandbox\s*&&\s*isTrialScopedKey[\s\S]+?trialExpiresAt/);
   });
 
-  it("BNB-only enforcement is scoped to the KEY, not the subscription plan", () => {
+  it("trial-chain enforcement is scoped to the KEY, not the subscription plan", () => {
+    // The gate now delegates to isTrialChainAllowed() instead of hard-coding
+    // chain !== "bnb" literals, but isTrialScopedKey is still the key-scope
+    // guard (not subscription.plan). TRIAL_BNB_ONLY error code is preserved.
     expect(relaySource).toMatch(
-      /!isSandbox\s*&&\s*isTrialScopedKey\s*&&\s*chain\s*!==\s*["']bnb["']/,
+      /!isSandbox\s*&&\s*isTrialScopedKey\s*&&\s*!isTrialChainAllowed\(chain\)/,
     );
     expect(relaySource).toMatch(/TRIAL_BNB_ONLY/);
   });

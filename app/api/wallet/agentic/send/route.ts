@@ -42,6 +42,7 @@ import {
   releaseWalletChainLock,
 } from "@/app/lib/agentic-wallet";
 import { getSubscription, hasMultichainScope, getApiKeyRecord } from "@/app/lib/db";
+import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
 import {
@@ -789,14 +790,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // this exception can't be used to send to arbitrary recipients.
   const sub = await getSubscription(owner);
   const isWithdrawToOwner = body.to.toLowerCase() === owner.toLowerCase();
-  // BNB + Avalanche are the free-tier (trial) chains — neither requires
-  // multichain scope. The valid-key / owner-sig checks below still apply, and
-  // the trial-only chain restriction (BNB + Avax) is enforced at the apiKey gate
-  // further down. Every OTHER chain needs paid multichain scope (or a withdraw
-  // back to the owner's own EOA).
+  // Trial chains (BNB + Avalanche always; Mantle during the 2026-08-21~08-28
+  // UTC+9 window) don't require multichain scope. isTrialChainAllowed() is the
+  // single source of truth (AC-1). The apiKey gate further down enforces that
+  // a trial key is actually used for these chains. Every OTHER chain still needs
+  // paid multichain scope (or a withdraw back to the owner's own EOA).
   if (
-    body.chain !== "bnb" &&
-    body.chain !== "avax" &&
+    !isTrialChainAllowed(body.chain) &&
     !hasMultichainScope(sub) &&
     !isWithdrawToOwner
   ) {
@@ -825,22 +825,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 401 },
       );
     }
-    if (isTrial && body.chain !== "bnb" && body.chain !== "avax") {
+    if (isTrial && !isTrialChainAllowed(body.chain)) {
       await refundAndRelease();
       return NextResponse.json(
         {
           error: "TRIAL_BNB_ONLY",
           message:
-            "Trial apiKeys settle on BNB Chain + Avalanche only. Present the " +
-            "Multichain key (or omit apiKey + sign the owner challenge) " +
-            "for other chains.",
+            "Trial apiKeys settle on BNB Chain + Avalanche (permanent) and Mantle " +
+            "(2026-08-21~08-28 UTC+9 only). Present the Multichain key " +
+            "(or omit apiKey + sign the owner challenge) for other chains.",
         },
         { status: 402 },
       );
     }
     apiKey = presented;
   } else {
-    apiKey = (body.chain === "bnb" || body.chain === "avax") ? sub?.trialApiKey || sub?.apiKey : sub?.apiKey;
+    apiKey = isTrialChainAllowed(body.chain) ? sub?.trialApiKey || sub?.apiKey : sub?.apiKey;
   }
 
   if (!apiKey) {

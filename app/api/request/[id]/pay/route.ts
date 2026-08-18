@@ -16,6 +16,7 @@ import {
   writeRequestSettledMarker,
 } from "@/app/lib/payment-request";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
+import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 
 /**
  * POST /api/request/[id]/pay - settle a payment request. Two modes:
@@ -48,12 +49,12 @@ function pickCreatorApiKey(
   if (sandbox) {
     return sub.trialSandboxApiKey ?? sub.sandboxApiKey ?? null;
   }
-  // Mirror the agentic send route's billing-key selection: BNB can be sponsored
-  // by the free Trial key, but ONLY while the trial is still active. A wallet
-  // whose trial has lapsed must fall back to the paid Multichain key, or the
-  // relay rejects the stale trial key with a confusing error. Everything off
-  // BNB needs the paid key regardless.
-  if (chain === "bnb") {
+  // Mirror the agentic send route's billing-key selection. Trial chains
+  // (BNB + Avalanche always; Mantle during the 2026-08-21~08-28 UTC+9 window)
+  // can be sponsored by the free Trial key, but ONLY while the trial is still
+  // active. A wallet whose trial has lapsed must fall back to the paid
+  // Multichain key. Everything else needs the paid key regardless.
+  if (isTrialChainAllowed(chain)) {
     const trialValid =
       !!sub.trialApiKey &&
       !!sub.trialExpiresAt &&

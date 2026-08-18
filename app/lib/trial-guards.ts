@@ -10,6 +10,8 @@ import {
   ANTI_ABUSE_ENABLED,
   TRIAL_IP_FRESH_COMBINED_THRESHOLD,
   DISPOSABLE_EMAIL_DOMAINS,
+  MANTLE_TRIAL_START_UTC,
+  MANTLE_TRIAL_END_EXCLUSIVE_UTC,
 } from "@/app/lib/feature-flags";
 
 /**
@@ -49,4 +51,24 @@ export function isFreshVelocityBlocked(
 export function isDisposableEmailDomain(email: string): boolean {
   const domain = email.split("@")[1]?.toLowerCase() ?? "";
   return DISPOSABLE_EMAIL_DOMAINS.has(domain);
+}
+
+/**
+ * AC-1: Returns true when `chain` is eligible for trial-key relay at `atTime`.
+ *
+ * Permanent trial chains: "bnb", "avax" — always allowed, no time gate.
+ * Limited-time trial chain: "mantle" is allowed only within the activity window
+ *   2026-08-21 00:00 ~ 2026-08-28 23:59 (UTC+9); stored as UTC constants
+ *   MANTLE_TRIAL_START_UTC (inclusive) and MANTLE_TRIAL_END_EXCLUSIVE_UTC (exclusive).
+ *
+ * All callers that previously hard-coded `chain === "bnb" || chain === "avax"`
+ * in a trial-gate context should use this function so the Mantle window is
+ * enforced consistently across relay, send, and clear-delegation routes.
+ */
+export function isTrialChainAllowed(chain: string, atTime: Date = new Date()): boolean {
+  if (chain === "bnb" || chain === "avax") return true;
+  if (chain === "mantle") {
+    return atTime >= MANTLE_TRIAL_START_UTC && atTime < MANTLE_TRIAL_END_EXCLUSIVE_UTC;
+  }
+  return false;
 }
