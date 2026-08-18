@@ -65,6 +65,18 @@ export const TRIAL_CREDITS = 500;
 export const TRIAL_PLAN_NAME = "trial";
 
 /**
+ * Avalanche (AVAX) trial activity window.
+ * The 7-day trial agreement with Avalanche expired; eligibility has ended.
+ * UTC equivalents used for code comparisons:
+ *   Start (inclusive):  2026-08-04T00:00:00.000Z
+ *   End (exclusive):    2026-08-11T00:00:00.000Z
+ *
+ * Preserved as a closed window for audit; current time is always past the end.
+ */
+export const AVAX_TRIAL_START_UTC = new Date("2026-08-04T00:00:00.000Z");
+export const AVAX_TRIAL_END_EXCLUSIVE_UTC = new Date("2026-08-11T00:00:00.000Z");
+
+/**
  * Mantle limited-time trial activity window (AC-8).
  * Activity period: 2026-08-21 00:00 ~ 2026-08-28 23:59 (UTC+9).
  * UTC equivalents used for code comparisons:

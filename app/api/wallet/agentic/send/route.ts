@@ -790,11 +790,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // this exception can't be used to send to arbitrary recipients.
   const sub = await getSubscription(owner);
   const isWithdrawToOwner = body.to.toLowerCase() === owner.toLowerCase();
-  // Trial chains (BNB + Avalanche always; Mantle during the 2026-08-21~08-28
-  // UTC+9 window) don't require multichain scope. isTrialChainAllowed() is the
-  // single source of truth (AC-1). The apiKey gate further down enforces that
-  // a trial key is actually used for these chains. Every OTHER chain still needs
-  // paid multichain scope (or a withdraw back to the owner's own EOA).
+  // Trial chains (BNB permanently; Mantle during the 2026-08-21~08-28 UTC+9
+  // window; Avalanche trial ended 2026-08-11) don't require multichain scope.
+  // isTrialChainAllowed() is the single source of truth (AC-1). The apiKey
+  // gate further down enforces that a trial key is used for these chains.
+  // Every OTHER chain still needs paid multichain scope (or a withdraw back
+  // to the owner's own EOA). Avax withdraw-to-owner is always free (AC-4).
   if (
     !isTrialChainAllowed(body.chain) &&
     !hasMultichainScope(sub) &&
@@ -826,21 +827,27 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       );
     }
     if (isTrial && !isTrialChainAllowed(body.chain)) {
-      await refundAndRelease();
-      return NextResponse.json(
-        {
-          error: "TRIAL_BNB_ONLY",
-          message:
-            "Trial apiKeys settle on BNB Chain + Avalanche (permanent) and Mantle " +
-            "(2026-08-21~08-28 UTC+9 only). Present the Multichain key " +
-            "(or omit apiKey + sign the owner challenge) for other chains.",
-        },
-        { status: 402 },
-      );
+      // AC-4: avax withdraw-to-owner always succeeds even after trial ends so
+      // users can recover funds locked in Agent Wallets during the trial period.
+      if (!(body.chain === "avax" && isWithdrawToOwner)) {
+        await refundAndRelease();
+        const trialEndedMsg = body.chain === "avax"
+          ? "The Avalanche trial has ended. Upgrade to a Multichain API Key at /payment to continue on Avalanche."
+          : "Trial apiKeys settle on BNB Chain and Mantle (2026-08-21~08-28 UTC+9 only). Present the Multichain key (or omit apiKey + sign the owner challenge) for other chains.";
+        return NextResponse.json(
+          { error: "TRIAL_BNB_ONLY", message: trialEndedMsg },
+          { status: 402 },
+        );
+      }
     }
     apiKey = presented;
   } else {
-    apiKey = isTrialChainAllowed(body.chain) ? sub?.trialApiKey || sub?.apiKey : sub?.apiKey;
+    // AC-4: avax withdraw-to-owner uses trial key for billing so a trial-only
+    // user can reclaim funds from their Agent Wallet after the trial ends.
+    const isAvaxWithdraw = body.chain === "avax" && isWithdrawToOwner;
+    apiKey = (isTrialChainAllowed(body.chain) || isAvaxWithdraw)
+      ? sub?.trialApiKey || sub?.apiKey
+      : sub?.apiKey;
   }
 
   if (!apiKey) {

@@ -9,7 +9,7 @@
  *   AC-4  exact boundary moments: inclusive start, inclusive last second,
  *          exclusive post-end
  *   AC-5  mantle trial uses trialApiKey — same shared 500-credit pool
- *   AC-6  bnb and avax are always allowed regardless of time
+ *   AC-6  bnb is permanently allowed; avax trial has ended (tested in avax-trial-end.test.ts)
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -125,9 +125,9 @@ describe("AC-5: mantle trial uses trialApiKey (same shared pool as bnb/avax)", (
   });
 });
 
-// ── AC-6: bnb and avax are always allowed ────────────────────────────────────
+// ── AC-6: bnb is permanently allowed ─────────────────────────────────────────
 
-describe("AC-6: bnb and avax are permanently allowed regardless of time", () => {
+describe("AC-6: bnb is permanently allowed regardless of time", () => {
   it("bnb is allowed before the mantle window", () => {
     expect(isTrialChainAllowed("bnb", BEFORE_WINDOW)).toBe(true);
   });
@@ -138,18 +138,6 @@ describe("AC-6: bnb and avax are permanently allowed regardless of time", () => 
 
   it("bnb is allowed after the mantle window", () => {
     expect(isTrialChainAllowed("bnb", AFTER_WINDOW)).toBe(true);
-  });
-
-  it("avax is allowed before the mantle window", () => {
-    expect(isTrialChainAllowed("avax", BEFORE_WINDOW)).toBe(true);
-  });
-
-  it("avax is allowed during the mantle window", () => {
-    expect(isTrialChainAllowed("avax", WITHIN_WINDOW)).toBe(true);
-  });
-
-  it("avax is allowed after the mantle window", () => {
-    expect(isTrialChainAllowed("avax", AFTER_WINDOW)).toBe(true);
   });
 
   it("non-trial chains (eth, arbitrum, scroll) are never allowed even during window", () => {

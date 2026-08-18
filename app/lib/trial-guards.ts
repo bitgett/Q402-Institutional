@@ -10,6 +10,8 @@ import {
   ANTI_ABUSE_ENABLED,
   TRIAL_IP_FRESH_COMBINED_THRESHOLD,
   DISPOSABLE_EMAIL_DOMAINS,
+  AVAX_TRIAL_START_UTC,
+  AVAX_TRIAL_END_EXCLUSIVE_UTC,
   MANTLE_TRIAL_START_UTC,
   MANTLE_TRIAL_END_EXCLUSIVE_UTC,
 } from "@/app/lib/feature-flags";
@@ -56,17 +58,21 @@ export function isDisposableEmailDomain(email: string): boolean {
 /**
  * AC-1: Returns true when `chain` is eligible for trial-key relay at `atTime`.
  *
- * Permanent trial chains: "bnb", "avax" — always allowed, no time gate.
- * Limited-time trial chain: "mantle" is allowed only within the activity window
+ * Permanent trial chain: "bnb" — always allowed, no time gate.
+ * Ended trial chain: "avax" — trial window 2026-08-04~08-11 (UTC) has elapsed;
+ *   eligibility is preserved as a closed window for audit, pattern mirrors Mantle.
+ * Limited-time trial chain: "mantle" — allowed only within the activity window
  *   2026-08-21 00:00 ~ 2026-08-28 23:59 (UTC+9); stored as UTC constants
  *   MANTLE_TRIAL_START_UTC (inclusive) and MANTLE_TRIAL_END_EXCLUSIVE_UTC (exclusive).
  *
- * All callers that previously hard-coded `chain === "bnb" || chain === "avax"`
- * in a trial-gate context should use this function so the Mantle window is
- * enforced consistently across relay, send, and clear-delegation routes.
+ * All callers should use this function as the single source of truth for
+ * chain eligibility across relay, send, and clear-delegation routes.
  */
 export function isTrialChainAllowed(chain: string, atTime: Date = new Date()): boolean {
-  if (chain === "bnb" || chain === "avax") return true;
+  if (chain === "bnb") return true;
+  if (chain === "avax") {
+    return atTime >= AVAX_TRIAL_START_UTC && atTime < AVAX_TRIAL_END_EXCLUSIVE_UTC;
+  }
   if (chain === "mantle") {
     return atTime >= MANTLE_TRIAL_START_UTC && atTime < MANTLE_TRIAL_END_EXCLUSIVE_UTC;
   }

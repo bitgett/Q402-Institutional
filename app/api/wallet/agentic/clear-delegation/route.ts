@@ -157,12 +157,14 @@ async function resolveClearOwner(
         { status: 401 },
       );
     }
-    if (isTrial && !isTrialChainAllowed(chain)) {
+    // AC-4: avax clear-delegation is never chain-gated so users can always
+    // un-delegate wallets funded during the trial, even after the trial ends.
+    if (isTrial && !isTrialChainAllowed(chain) && chain !== "avax") {
       return NextResponse.json(
         {
           error: "TRIAL_BNB_ONLY",
           message:
-            "Trial apiKeys can only clear delegations on trial-eligible chains (BNB Chain + Avalanche permanent; Mantle: 2026-08-21~08-28 UTC+9 only). " +
+            "Trial apiKeys can only clear delegations on trial-eligible chains (BNB Chain; Mantle: 2026-08-21~08-28 UTC+9 only). " +
             "Present the Multichain key (or owner-sign) to clear a delegation on other chains.",
         },
         { status: 402 },
