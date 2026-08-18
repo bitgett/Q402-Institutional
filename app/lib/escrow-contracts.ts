@@ -6,11 +6,19 @@
  * production payment paths.
  *
  * Source of truth for the on-chain addresses is the deploy output
- * (scripts/deploy-smoke-sepolia.ts in q402-avalanche). Sepolia proven live
- * (v6 — post-audit-fix contracts: H-1 refund-from-disputed + resolve-window-close,
- *  M-1 arbiter-neutral, M-2 per-escrow nonce):
+ * (scripts/deploy-smoke-sepolia.ts / deploy-smoke-base-sepolia.ts in q402-avalanche).
+ * Sepolia proven live (v6 — post-audit-fix contracts: H-1 refund-from-disputed +
+ * resolve-window-close, M-1 arbiter-neutral, M-2 per-escrow nonce):
  *   lock tx    0xe84914162b41e62a8a930561cb73e4e734bab97c64e68ba8dd0a8a151147f5b8
  *   release tx 0x76d0380a30281f2976e98923ffe9e1ae189d004b16fb6537c6439efd4a50419a
+ *
+ * Base Sepolia (chainId 84532): vault + lockImpl pending deployment from
+ * scripts/deploy-smoke-base-sepolia.ts. Token addresses are the mock ERC-20s
+ * deployed by that script (not Circle canonical USDC — testnet only).
+ *
+ * Base mainnet (chainId 8453): vault + lockImpl are GATED/PLACEHOLDER — populated
+ * ONLY after the hands-run mainnet deploy (AC-7 runbook). ESCROW_ENABLED_CHAINS
+ * must NOT include "base" until that deploy has been executed and verified.
  */
 
 export interface EscrowChainCfg {
@@ -57,6 +65,44 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     decimals: 18,
     explorerTx: "https://bscscan.com/tx/",
   },
+  // Base Sepolia testnet (chainId 84532) — PENDING DEPLOYMENT.
+  // Run scripts/deploy-smoke-base-sepolia.ts in q402-avalanche with a funded
+  // ESCROW_TESTNET_KEY, then replace the placeholder addresses below with the
+  // deploy output (vault, lockImpl, mock USDC, mock USDT).
+  // Not servable until ESCROW_ENABLED_CHAINS explicitly includes "base-sepolia".
+  "base-sepolia": {
+    chainId: 84532,
+    rpc: process.env.BASE_SEPOLIA_RPC_URL || "https://sepolia.base.org",
+    vault: "",     // TODO: fill from deploy-smoke-base-sepolia.ts output
+    lockImpl: "",  // TODO: fill from deploy-smoke-base-sepolia.ts output
+    vaultDomainName: "Q402 Escrow",
+    lockDomainName: "Q402 Escrow Lock",
+    tokens: {
+      USDC: "", // TODO: fill — mock ERC-20 deployed by the smoke script
+      USDT: "", // TODO: fill — mock ERC-20 deployed by the smoke script
+    },
+    decimals: 6,
+    explorerTx: "https://sepolia.basescan.org/tx/",
+  },
+  // Base mainnet (chainId 8453) — GATED PLACEHOLDER.
+  // vault + lockImpl must NOT be populated until the hands-run mainnet deploy
+  // (AC-7 runbook) has been executed and verified. ESCROW_ENABLED_CHAINS must NOT
+  // include "base" until then. Token addresses are the canonical Circle USDC and
+  // bridged USDT on Base mainnet (set in the immutable allowlist at deploy time).
+  base: {
+    chainId: 8453,
+    rpc: process.env.BASE_RPC_URL || "https://mainnet.base.org",
+    vault: "",     // TODO: fill after hands-run mainnet deploy (AC-7 runbook)
+    lockImpl: "",  // TODO: fill after hands-run mainnet deploy (AC-7 runbook)
+    vaultDomainName: "Q402 Escrow",
+    lockDomainName: "Q402 Escrow Lock",
+    tokens: {
+      USDC: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", // Circle native USDC on Base mainnet
+      USDT: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", // Bridged USDT on Base mainnet
+    },
+    decimals: 6,
+    explorerTx: "https://basescan.org/tx/",
+  },
 };
 
 /** Master feature flag. Escrow relay is inert unless this is set. */
@@ -71,18 +117,25 @@ export function isEscrowChain(chain: unknown): chain is string {
 }
 
 /**
- * Returns true iff the chain has a deployed vault config AND passes the
- * ESCROW_ENABLED_CHAINS whitelist (when set). Does NOT check the master
- * ESCROW_ENABLED flag — callers must check that separately (503 vs 400 differ).
+ * Returns true iff the chain has deployed contracts (non-empty vault + lockImpl)
+ * AND passes the ESCROW_ENABLED_CHAINS whitelist (when set). Does NOT check the
+ * master ESCROW_ENABLED flag — callers must check that separately (503 vs 400).
  *
- * ESCROW_ENABLED_CHAINS semantics:
- *   - unset or empty string → whitelist inactive, all configured chains available
+ * hasDeployedContracts guard: vault and lockImpl must both be non-empty. A chain
+ * present in ESCROW_CHAINS with placeholder empty addresses (pending deployment)
+ * is never available, regardless of the whitelist — a wiped ESCROW_ENABLED_CHAINS
+ * env var cannot expose an undeployed chain on the money path.
+ *
+ * ESCROW_ENABLED_CHAINS semantics (checked only after contract guard passes):
+ *   - unset or empty string → whitelist inactive, all deployed chains available
  *   - comma-separated keys (case-sensitive, trimmed) → only listed chains available
  *   - unknown keys are silently ignored; all-unknown list → no chain available
  */
 export function isEscrowChainAvailable(chain: unknown): chain is string {
   if (typeof chain !== "string") return false;
-  if (!Object.prototype.hasOwnProperty.call(ESCROW_CHAINS, chain)) return false;
+  const cfg = ESCROW_CHAINS[chain];
+  if (!cfg) return false;
+  if (!cfg.vault || !cfg.lockImpl) return false;
   const raw = process.env.ESCROW_ENABLED_CHAINS ?? "";
   if (!raw.trim()) return true;
   const allowed = raw.split(",").map((s) => s.trim()).filter(Boolean);
