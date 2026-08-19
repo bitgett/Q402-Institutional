@@ -80,6 +80,12 @@ export const X402_MONITOR_PRICE_ATOMIC = "150000";
 export const X402_PAY_TO = (process.env.X402_PAYTO_ADDRESS ?? "").toLowerCase();
 
 /**
+ * Public origin for absolute resource.url in 402 challenges. AC-12.
+ * Set X402_ORIGIN env to override (useful in staging/test).
+ */
+export const X402_ORIGIN = process.env.X402_ORIGIN ?? "https://q402.quackai.ai";
+
+/**
  * Builder code for on-chain ERC-8021 Schema 2 attribution (via CDP facilitator).
  * Format: 1–32 lowercase letters, digits, or underscores.
  * Defaults to "bc_fu2v7kgf" when Q402_BUILDER_CODE is unset or invalid.
@@ -227,6 +233,7 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
           },
         ],
         receipt: "atx_a3b4c5d6e7f8a9b0c1d2e3f4",
+        paidAt: "2026-08-19T05:00:00.000Z",
         priceUsdc: 0.02,
       },
     },
@@ -248,7 +255,7 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
     },
     output: {
       type: "object",
-      required: ["address", "erc8004", "onChainActivity", "receipt", "priceUsdc"],
+      required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
       properties: {
         address: { type: "string" },
         erc8004: {
@@ -297,6 +304,7 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
           },
         },
         receipt: { type: "string", pattern: "^atx_" },
+        paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
       },
     },
@@ -349,6 +357,7 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
           identity_events: [],
         },
         receipt: "atx_b4c5d6e7f8a9b0c1d2e3f4a3",
+        paidAt: "2026-08-19T05:00:00.000Z",
         priceUsdc: 0.49,
       },
     },
@@ -370,7 +379,7 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
     },
     output: {
       type: "object",
-      required: ["address", "erc8004", "onChainActivity", "riskFlags", "changeIndicators", "receipt", "priceUsdc"],
+      required: ["address", "erc8004", "onChainActivity", "riskFlags", "changeIndicators", "receipt", "paidAt", "priceUsdc"],
       properties: {
         address: { type: "string" },
         erc8004: {
@@ -429,6 +438,7 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
           },
         },
         receipt: { type: "string", pattern: "^atx_" },
+        paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
       },
     },
@@ -467,6 +477,7 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
           source: "Base mainnet eth_getTransactionCount (public RPC; scan window 900 blocks ≈ 30 min)",
         },
         receipt: "atx_c5d6e7f8a9b0c1d2e3f4a3b4",
+        paidAt: "2026-08-19T05:00:00.000Z",
         priceUsdc: 0.15,
       },
     },
@@ -488,7 +499,7 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
     },
     output: {
       type: "object",
-      required: ["address", "erc8004", "onChainActivity", "receipt", "priceUsdc"],
+      required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
       properties: {
         address: { type: "string" },
         erc8004: {
@@ -525,6 +536,7 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
           },
         },
         receipt: { type: "string", pattern: "^atx_" },
+        paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
       },
     },
@@ -546,13 +558,16 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
  *   - builderCode moved to top-level extensions block (not inside accepts)
  *   - PAYMENT-SIGNATURE is the v2 payment header (X-PAYMENT is legacy)
  *   - discoverable restored in accepts for CDP Bazaar indexing (AC-6)
+ *   - resource.url is absolute (X402_ORIGIN + pathname) for AC-12
+ *   - PAYMENT-REQUIRED response header dual-emits the challenge JSON for AC-11
  */
 export function buildX402Challenge(
   address: string,
   req: NextRequest,
   opts: ChallengeOptions,
 ): NextResponse {
-  const resourceUrl = new URL(req.url).pathname;
+  const pathname = new URL(req.url).pathname;
+  const resourceUrl = `${X402_ORIGIN}${pathname}`;
   const extensions: Record<string, unknown> = Q402_BUILDER_CODE
     ? { "builder-code": { code: Q402_BUILDER_CODE } }
     : {};
@@ -587,7 +602,17 @@ export function buildX402Challenge(
   if (opts.settleError) {
     body.settleError = opts.settleError;
   }
-  return NextResponse.json(body, { status: 402 });
+  // AC-11: dual-emit — send the same challenge JSON in PAYMENT-REQUIRED response header
+  // (base64-encoded), consistent with @x402/core HTTP server behavior so that
+  // @agentcash/discovery can detect payment options without parsing the body.
+  const bodyStr = JSON.stringify(body);
+  return new NextResponse(bodyStr, {
+    status: 402,
+    headers: {
+      "Content-Type": "application/json",
+      "PAYMENT-REQUIRED": Buffer.from(bodyStr).toString("base64"),
+    },
+  });
 }
 
 /** Build the x402 v2 "402 Payment Required" challenge response for the basic route. AC-1. */

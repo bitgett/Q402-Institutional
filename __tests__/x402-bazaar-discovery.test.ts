@@ -6,16 +6,22 @@
  * Coverage (all per-issue acceptance criteria):
  *   AC-1  — extensions.bazaar present with info.input, info.output, schema on all three routes
  *   AC-2  — info.input is {type:"http", method:"GET"} with :address path param documented
- *   AC-3  — output.type=="json"; example contains only real engine output fields
+ *   AC-3  — output.type=="json"; example contains only real engine output fields (incl. paidAt)
  *   AC-4  — schema is valid JSON Schema; example passes schema validation
  *   AC-5  — per-route differentiation: description, price all differ across basic/deep/monitor
  *   AC-6  — discoverable:true on every accepts entry across all routes
  *   AC-7  — echo round-trip: bazaar block echoed in paymentPayload does not break settle
  *   AC-8  — advertise/verify consistency: paymentRequirements at settle matches challenge accepts
+ *   AC-11 — PAYMENT-REQUIRED response header dual-emits challenge JSON (base64) on all 402s
+ *   AC-12 — resource.url is absolute (https://q402.quackai.ai/...) not a bare path
+ *   AC-13 — /openapi.json exists with correct structure, contact, and per-route payment info
+ *   AC-14 — dual-emit challenge: client echo of extensions.bazaar still settles correctly
  */
 
 import { describe, it, expect, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 // ── Module mocks (same set as x402-agent-trust.test.ts) ──────────────────────
 
@@ -99,6 +105,7 @@ import {
   X402_PRICE_USDC,
   X402_DEEP_PRICE_USDC,
   X402_MONITOR_PRICE_USDC,
+  X402_ORIGIN,
   AGENT_TRUST_NETWORK,
 } from "@/app/lib/x402-agent-trust";
 
@@ -232,12 +239,13 @@ describe("AC-3: info.output.type=json; example has only real engine output field
     expect(BAZAAR_INFO_MONITOR.info.output.type).toBe("json");
   });
 
-  it("basic example has required real fields: address, erc8004, onChainActivity, receipt, priceUsdc", () => {
+  it("basic example has required real fields: address, erc8004, onChainActivity, receipt, paidAt, priceUsdc", () => {
     const ex = BAZAAR_INFO_BASIC.info.output.example;
     expect(typeof ex.address).toBe("string");
     expect(typeof ex.erc8004).toBe("object");
     expect(typeof ex.onChainActivity).toBe("object");
     expect(typeof ex.receipt).toBe("string");
+    expect(typeof ex.paidAt).toBe("string");
     expect(typeof ex.priceUsdc).toBe("number");
   });
 
@@ -589,5 +597,304 @@ describe("AC-8: advertise/verify consistency — challenge accepts matches verif
     // The price advertised in bazaar.info.price must match what settleViaFacilitator
     // sends as paymentRequirements.amount — no "advertise one, verify another" gap.
     expect(BAZAAR_INFO_BASIC.info.price).toBe(X402_PRICE_ATOMIC);
+  });
+});
+
+// ── AC-11: PAYMENT-REQUIRED response header dual-emits the challenge JSON ─────
+
+describe("AC-11: 402 response includes PAYMENT-REQUIRED header (base64 of challenge JSON)", () => {
+  it("basic route 402 has PAYMENT-REQUIRED response header", async () => {
+    const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(402);
+    expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+  });
+
+  it("deep route 402 has PAYMENT-REQUIRED response header", async () => {
+    const res = await deepGET(makeDeepReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(402);
+    expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+  });
+
+  it("monitor route 402 has PAYMENT-REQUIRED response header", async () => {
+    const res = await monitorGET(makeMonitorReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(402);
+    expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+  });
+
+  it("basic PAYMENT-REQUIRED header decodes to the same JSON as the response body", async () => {
+    const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const headerValue = res.headers.get("PAYMENT-REQUIRED")!;
+    const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf-8"));
+    const body = await res.json();
+    expect(decoded).toEqual(body);
+  });
+
+  it("deep PAYMENT-REQUIRED header decodes to the same JSON as the response body", async () => {
+    const res = await deepGET(makeDeepReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const headerValue = res.headers.get("PAYMENT-REQUIRED")!;
+    const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf-8"));
+    const body = await res.json();
+    expect(decoded).toEqual(body);
+  });
+
+  it("monitor PAYMENT-REQUIRED header decodes to the same JSON as the response body", async () => {
+    const res = await monitorGET(makeMonitorReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const headerValue = res.headers.get("PAYMENT-REQUIRED")!;
+    const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf-8"));
+    const body = await res.json();
+    expect(decoded).toEqual(body);
+  });
+
+  it("decoded PAYMENT-REQUIRED header contains x402Version, accepts, and extensions", async () => {
+    const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const headerValue = res.headers.get("PAYMENT-REQUIRED")!;
+    const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf-8"));
+    expect(decoded.x402Version).toBe(2);
+    expect(Array.isArray(decoded.accepts)).toBe(true);
+    expect(decoded.extensions?.bazaar).toBeDefined();
+  });
+});
+
+// ── AC-12: resource.url is absolute (scheme + host) ──────────────────────────
+
+describe("AC-12: resource.url is absolute URL (not a bare path)", () => {
+  it("basic route challenge resource.url starts with https://", async () => {
+    const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.resource.url).toMatch(/^https:\/\//);
+  });
+
+  it("deep route challenge resource.url starts with https://", async () => {
+    const res = await deepGET(makeDeepReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.resource.url).toMatch(/^https:\/\//);
+  });
+
+  it("monitor route challenge resource.url starts with https://", async () => {
+    const res = await monitorGET(makeMonitorReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.resource.url).toMatch(/^https:\/\//);
+  });
+
+  it("X402_ORIGIN constant provides the base URL for resource.url", () => {
+    expect(X402_ORIGIN).toMatch(/^https:\/\//);
+  });
+
+  it("basic challenge resource.url contains the expected path suffix", async () => {
+    const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.resource.url).toContain("/api/x402/agent-trust/");
+  });
+
+  it("deep challenge resource.url ends with /deep", async () => {
+    const res = await deepGET(makeDeepReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.resource.url).toMatch(/\/deep$/);
+  });
+
+  it("monitor challenge resource.url ends with /monitor", async () => {
+    const res = await monitorGET(makeMonitorReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.resource.url).toMatch(/\/monitor$/);
+  });
+});
+
+// ── AC-13: /openapi.json exists with required structure ───────────────────────
+
+describe("AC-13: /openapi.json has correct OpenAPI 3.1 structure", () => {
+  const OPENAPI_PATH = resolve(__dirname, "..", "public", "openapi.json");
+  const doc = JSON.parse(readFileSync(OPENAPI_PATH, "utf-8")) as Record<string, unknown>;
+
+  it("openapi version is 3.1.0", () => {
+    expect(doc.openapi).toBe("3.1.0");
+  });
+
+  it("info.title is 'Q402 Agent Trust API'", () => {
+    const info = doc.info as Record<string, unknown>;
+    expect(info.title).toBe("Q402 Agent Trust API");
+  });
+
+  it("info.version exists", () => {
+    const info = doc.info as Record<string, unknown>;
+    expect(typeof info.version).toBe("string");
+    expect((info.version as string).length).toBeGreaterThan(0);
+  });
+
+  it("info.x-guidance exists and describes how to use the API", () => {
+    const info = doc.info as Record<string, unknown>;
+    expect(typeof info["x-guidance"]).toBe("string");
+    expect(info["x-guidance"] as string).toContain("x402");
+  });
+
+  it("info.contact.email is lynn@quackai.ai", () => {
+    const info = doc.info as Record<string, unknown>;
+    const contact = info.contact as Record<string, unknown>;
+    expect(contact.email).toBe("lynn@quackai.ai");
+  });
+
+  it("paths contains all three agent-trust routes", () => {
+    const paths = doc.paths as Record<string, unknown>;
+    expect(paths["/api/x402/agent-trust/{address}"]).toBeDefined();
+    expect(paths["/api/x402/agent-trust/{address}/deep"]).toBeDefined();
+    expect(paths["/api/x402/agent-trust/{address}/monitor"]).toBeDefined();
+  });
+
+  it("each route has {address} path parameter with EVM address pattern", () => {
+    const paths = doc.paths as Record<string, Record<string, Record<string, unknown>>>;
+    for (const [, pathItem] of Object.entries(paths)) {
+      const get = pathItem.get as Record<string, unknown>;
+      const params = get.parameters as Array<Record<string, unknown>>;
+      const addrParam = params.find((p) => p.name === "address");
+      expect(addrParam).toBeDefined();
+      expect(addrParam!.in).toBe("path");
+      expect(addrParam!.required).toBe(true);
+      const schema = addrParam!.schema as Record<string, unknown>;
+      expect(schema.pattern).toBe("^0x[0-9a-fA-F]{40}$");
+    }
+  });
+
+  it("each route has x-payment-info with mode:fixed, currency:USD, and protocols:[{x402:{}}]", () => {
+    const paths = doc.paths as Record<string, Record<string, Record<string, unknown>>>;
+    for (const [, pathItem] of Object.entries(paths)) {
+      const get = pathItem.get as Record<string, unknown>;
+      const xpi = get["x-payment-info"] as Record<string, unknown>;
+      expect(xpi).toBeDefined();
+      const price = xpi.price as Record<string, unknown>;
+      expect(price.mode).toBe("fixed");
+      expect(price.currency).toBe("USD");
+      expect(typeof price.amount).toBe("string");
+      const protocols = xpi.protocols as Array<Record<string, unknown>>;
+      expect(protocols.some((p) => "x402" in p)).toBe(true);
+    }
+  });
+
+  it("each route has responses.402 (Payment Required) and responses.200", () => {
+    const paths = doc.paths as Record<string, Record<string, Record<string, unknown>>>;
+    for (const [, pathItem] of Object.entries(paths)) {
+      const get = pathItem.get as Record<string, unknown>;
+      const responses = get.responses as Record<string, unknown>;
+      expect(responses["402"]).toBeDefined();
+      expect(responses["200"]).toBeDefined();
+    }
+  });
+
+  it("basic route x-payment-info.price.amount is '0.020000' (consistent with X402_PRICE_USDC)", () => {
+    const paths = doc.paths as Record<string, Record<string, Record<string, unknown>>>;
+    const get = paths["/api/x402/agent-trust/{address}"].get as Record<string, unknown>;
+    const xpi = get["x-payment-info"] as Record<string, unknown>;
+    const price = xpi.price as Record<string, unknown>;
+    expect(price.amount).toBe("0.020000");
+    // Verify it is consistent with the accepts price constant
+    expect(parseFloat(price.amount as string) * 1e6).toBe(parseFloat(X402_PRICE_ATOMIC));
+  });
+
+  it("deep route x-payment-info.price.amount is '0.490000' (consistent with X402_DEEP_PRICE_ATOMIC)", () => {
+    const paths = doc.paths as Record<string, Record<string, Record<string, unknown>>>;
+    const get = paths["/api/x402/agent-trust/{address}/deep"].get as Record<string, unknown>;
+    const xpi = get["x-payment-info"] as Record<string, unknown>;
+    const price = xpi.price as Record<string, unknown>;
+    expect(price.amount).toBe("0.490000");
+    expect(parseFloat(price.amount as string) * 1e6).toBe(parseFloat(X402_DEEP_PRICE_ATOMIC));
+  });
+
+  it("monitor route x-payment-info.price.amount is '0.150000' (consistent with X402_MONITOR_PRICE_ATOMIC)", () => {
+    const paths = doc.paths as Record<string, Record<string, Record<string, unknown>>>;
+    const get = paths["/api/x402/agent-trust/{address}/monitor"].get as Record<string, unknown>;
+    const xpi = get["x-payment-info"] as Record<string, unknown>;
+    const price = xpi.price as Record<string, unknown>;
+    expect(price.amount).toBe("0.150000");
+    expect(parseFloat(price.amount as string) * 1e6).toBe(parseFloat(X402_MONITOR_PRICE_ATOMIC));
+  });
+
+  it("basic route 200 schema required fields include address, erc8004, onChainActivity, receipt, paidAt, priceUsdc", () => {
+    const paths = doc.paths as Record<string, Record<string, Record<string, unknown>>>;
+    const get = paths["/api/x402/agent-trust/{address}"].get as Record<string, unknown>;
+    const responses = get.responses as Record<string, Record<string, unknown>>;
+    const content = responses["200"].content as Record<string, Record<string, unknown>>;
+    const schema = content["application/json"].schema as Record<string, unknown>;
+    const required = schema.required as string[];
+    expect(required).toContain("address");
+    expect(required).toContain("erc8004");
+    expect(required).toContain("onChainActivity");
+    expect(required).toContain("receipt");
+    expect(required).toContain("paidAt");
+    expect(required).toContain("priceUsdc");
+  });
+});
+
+// ── AC-14: dual-emit challenge — client echo still settles ────────────────────
+
+describe("AC-14: dual-emit challenge — client echoing extensions.bazaar still settles", () => {
+  it("402 response provides both body and PAYMENT-REQUIRED header with identical challenge", async () => {
+    const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    expect(res.status).toBe(402);
+    const body = await res.json();
+    const headerRaw = res.headers.get("PAYMENT-REQUIRED")!;
+    const headerDecoded = JSON.parse(Buffer.from(headerRaw, "base64").toString("utf-8"));
+    // Body and header are byte-identical
+    expect(headerDecoded).toEqual(body);
+    // Both carry the bazaar extension
+    expect(body.extensions?.bazaar).toBeDefined();
+    expect(headerDecoded.extensions?.bazaar).toBeDefined();
+  });
+
+  it("settleViaFacilitator succeeds when client echoes extensions from dual-emit challenge", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-id-ac14");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac14");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac14");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac14"),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ isValid: true, payer: "0xpayer14", invalidReason: null }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ success: true, txHash: "0xtx14", payer: "0xpayer14" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    // Simulate: client received the dual-emit challenge, decoded extensions from header/body,
+    // and echoes them back verbatim in the payment payload (as 0.11.23 client would do).
+    const dualEmitPayload = {
+      x402Version: 2,
+      accepted: { scheme: "exact", network: "eip155:8453" },
+      extensions: {
+        "builder-code": { code: "bc_fu2v7kgf" },
+        "bazaar": BAZAAR_INFO_BASIC,
+      },
+      payload: { signature: "0xsig14", authorization: {} },
+    };
+    const paymentHeaderValue = Buffer.from(JSON.stringify(dualEmitPayload)).toString("base64");
+
+    const { settleViaFacilitator } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": paymentHeaderValue, "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settleViaFacilitator(req, TEST_ADDRESS);
+    expect(result.ok).toBe(true);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("when both body and header carry the challenge, they are identical (body-first contract)", async () => {
+    const challengeRes = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
+    const bodyStr = await challengeRes.text();
+    const headerEncoded = challengeRes.headers.get("PAYMENT-REQUIRED")!;
+    const headerStr = Buffer.from(headerEncoded, "base64").toString("utf-8");
+    // Byte-for-byte identical — client can rely on body, header is a redundant signal
+    expect(bodyStr).toBe(headerStr);
   });
 });
