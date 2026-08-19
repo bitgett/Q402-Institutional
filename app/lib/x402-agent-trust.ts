@@ -245,16 +245,14 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
     type: "object",
     properties: {
       input: {
-      type: "object",
-      required: ["address"],
-      properties: {
-        address: {
-          type: "string",
-          pattern: "^0x[0-9a-fA-F]{40}$",
-          description: "EVM address (URL path parameter :address)",
+        type: "object",
+        properties: {
+          type: { type: "string", const: "http" },
+          method: { type: "string", enum: ["GET"] },
+          description: { type: "string" },
         },
+        required: ["type", "method"],
       },
-    },
     output: {
       type: "object",
       required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
@@ -373,16 +371,14 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
     type: "object",
     properties: {
       input: {
-      type: "object",
-      required: ["address"],
-      properties: {
-        address: {
-          type: "string",
-          pattern: "^0x[0-9a-fA-F]{40}$",
-          description: "EVM address (URL path parameter :address)",
+        type: "object",
+        properties: {
+          type: { type: "string", const: "http" },
+          method: { type: "string", enum: ["GET"] },
+          description: { type: "string" },
         },
+        required: ["type", "method"],
       },
-    },
     output: {
       type: "object",
       required: ["address", "erc8004", "onChainActivity", "riskFlags", "changeIndicators", "receipt", "paidAt", "priceUsdc"],
@@ -497,16 +493,14 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
     type: "object",
     properties: {
       input: {
-      type: "object",
-      required: ["address"],
-      properties: {
-        address: {
-          type: "string",
-          pattern: "^0x[0-9a-fA-F]{40}$",
-          description: "EVM address (URL path parameter :address)",
+        type: "object",
+        properties: {
+          type: { type: "string", const: "http" },
+          method: { type: "string", enum: ["GET"] },
+          description: { type: "string" },
         },
+        required: ["type", "method"],
       },
-    },
     output: {
       type: "object",
       required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
