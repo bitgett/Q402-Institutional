@@ -21,6 +21,7 @@ import {
   buildAgentTrustChallenge,
   settleViaFacilitator,
   gatherTrustData,
+  computeRiskFlags,
   logPaidCall,
   newAgentTrustReceiptId,
   AGENT_TRUST_NETWORK,
@@ -64,6 +65,10 @@ export async function GET(
   // AC-5: gather trust data (cached 60 s per address)
   const trustData = await gatherTrustData(address);
 
+  // Compute risk flags from the same trust data so clients get actionable signal.
+  // computeRiskFlags never throws — individual flag errors are swallowed internally.
+  const riskFlags = await computeRiskFlags(address, trustData);
+
   // AC-3: receipt for this verification
   const receiptId = newAgentTrustReceiptId();
   void (async () => {
@@ -89,6 +94,7 @@ export async function GET(
   return NextResponse.json(
     {
       ...trustData,
+      riskFlags,
       receipt: receiptId,
       paidAt: new Date().toISOString(),
       priceUsdc: X402_PRICE_USDC,
