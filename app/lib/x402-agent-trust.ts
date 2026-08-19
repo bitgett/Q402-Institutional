@@ -154,20 +154,390 @@ export function hasX402Payment(req: NextRequest): boolean {
   return !!(req.headers.get("payment-signature") || req.headers.get("x-payment"));
 }
 
+/** Bazaar discovery metadata block nested under extensions.bazaar. */
+export interface BazaarInfo {
+  info: {
+    /** HTTP input descriptor (type, method, description, price in atomic units). */
+    input: {
+      type: string;
+      method: string;
+      description: string;
+    };
+    /** JSON output descriptor with an honest example from the real engine response. */
+    output: {
+      type: string;
+      example: Record<string, unknown>;
+    };
+    /** Atomic USDC price (matches the amount field in accepts[]) for CDP listing display. */
+    price: string;
+  };
+  /** JSON Schema (draft-07) covering input and output shapes. */
+  schema: Record<string, unknown>;
+}
+
 export interface ChallengeOptions {
   amount: string;
   priceUsdc: number;
   description: string;
   discoverable: boolean;
   settleError?: string;
+  bazaar?: BazaarInfo;
 }
+
+// ─── Bazaar discovery metadata per route ──────────────────────────────────────
+
+/**
+ * Bazaar discovery block for the basic agent-trust check route ($0.02 USDC).
+ * AC-1–AC-5: info.input, info.output, schema three keys; price matches accepts[].amount.
+ *
+ * Output example fields verified against app/api/x402/agent-trust/[address]/route.ts:94-101
+ * (trustData spread: x402-agent-trust.ts:628-638; riskFlags: route.ts:97;
+ *  receipt: route.ts:98; priceUsdc: route.ts:100).
+ */
+export const BAZAAR_INFO_BASIC: BazaarInfo = {
+  info: {
+    input: {
+      type: "http",
+      method: "GET",
+      description:
+        "Query ERC-8004 identity, on-chain activity, reputation, and risk flags for an EVM agent address. The EVM address to inspect is passed as the URL path parameter :address (e.g. /api/x402/agent-trust/0xABC…).",
+    },
+    output: {
+      type: "json",
+      example: {
+        address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        erc8004: {
+          isRegistered: false,
+          registrations: [],
+          source: "ERC-8004 IdentityRegistry — BSC (0x8004A169FB4a3325136EB29fA0ceB6D2e539a432) and Base queried",
+        },
+        reputation: null,
+        onChainActivity: {
+          txCountBucket: "10-49",
+          recentActivityDetected: true,
+          recentActivityWindowBlocks: 900,
+          source: "Base mainnet eth_getTransactionCount (public RPC; scan window 900 blocks ≈ 30 min)",
+        },
+        riskFlags: [
+          {
+            flag: "no_8004_identity",
+            severity: "low",
+            evidence:
+              "ERC-8004 IdentityRegistry queried on BSC (0x8004A169FB4a3325136EB29fA0ceB6D2e539a432) and Base — balanceOf returned 0",
+          },
+        ],
+        receipt: "atx_a3b4c5d6e7f8a9b0c1d2e3f4",
+        priceUsdc: 0.02,
+      },
+    },
+    price: "20000",
+  },
+  schema: {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    title: "AgentTrustCheck",
+    input: {
+      type: "object",
+      required: ["address"],
+      properties: {
+        address: {
+          type: "string",
+          pattern: "^0x[0-9a-fA-F]{40}$",
+          description: "EVM address (URL path parameter :address)",
+        },
+      },
+    },
+    output: {
+      type: "object",
+      required: ["address", "erc8004", "onChainActivity", "receipt", "priceUsdc"],
+      properties: {
+        address: { type: "string" },
+        erc8004: {
+          type: "object",
+          required: ["isRegistered", "registrations", "source"],
+          properties: {
+            isRegistered: { type: "boolean" },
+            registrations: { type: "array" },
+            source: { type: "string" },
+          },
+        },
+        reputation: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                feedbackCount: { type: "number" },
+                summaryValue: { type: "string" },
+                valueDecimals: { type: "number" },
+                source: { type: "string" },
+              },
+            },
+            { type: "null" },
+          ],
+        },
+        onChainActivity: {
+          type: "object",
+          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+          properties: {
+            txCountBucket: { type: "string" },
+            recentActivityDetected: { type: "boolean" },
+            recentActivityWindowBlocks: { type: "number" },
+            source: { type: "string" },
+          },
+        },
+        riskFlags: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["flag", "severity", "evidence"],
+            properties: {
+              flag: { type: "string" },
+              severity: { type: "string", enum: ["low", "medium", "high"] },
+              evidence: { type: "string" },
+            },
+          },
+        },
+        receipt: { type: "string", pattern: "^atx_" },
+        priceUsdc: { type: "number" },
+      },
+    },
+  },
+};
+
+/**
+ * Bazaar discovery block for the deep report route ($0.49 USDC).
+ * Adds changeIndicators to the output shape vs basic.
+ * Output fields verified from app/api/x402/agent-trust/[address]/deep/route.ts:83-90
+ * (deepData: gatherDeepReportData x402-agent-trust.ts:1059-1064; receipt: deep/route.ts:65;
+ *  priceUsdc: deep/route.ts:89).
+ */
+export const BAZAAR_INFO_DEEP: BazaarInfo = {
+  info: {
+    input: {
+      type: "http",
+      method: "GET",
+      description:
+        "Comprehensive Deep Report: ERC-8004 identity, reputation, risk flags (self-dealing, burst cadence, new wallet detection), and change indicators delta since last check. Premium tier for thorough agent due diligence. EVM address passed as URL path parameter :address.",
+    },
+    output: {
+      type: "json",
+      example: {
+        address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        erc8004: {
+          isRegistered: false,
+          registrations: [],
+          source: "ERC-8004 IdentityRegistry — BSC (0x8004A169FB4a3325136EB29fA0ceB6D2e539a432) and Base queried",
+        },
+        reputation: null,
+        onChainActivity: {
+          txCountBucket: "10-49",
+          recentActivityDetected: true,
+          recentActivityWindowBlocks: 900,
+          source: "Base mainnet eth_getTransactionCount (public RPC; scan window 900 blocks ≈ 30 min)",
+        },
+        riskFlags: [
+          {
+            flag: "no_8004_identity",
+            severity: "low",
+            evidence:
+              "ERC-8004 IdentityRegistry queried on BSC (0x8004A169FB4a3325136EB29fA0ceB6D2e539a432) and Base — balanceOf returned 0",
+          },
+        ],
+        changeIndicators: {
+          reputation_delta: null,
+          new_risk_flags: [],
+          activity_delta_7d: null,
+          identity_events: [],
+        },
+        receipt: "atx_b4c5d6e7f8a9b0c1d2e3f4a3",
+        priceUsdc: 0.49,
+      },
+    },
+    price: "490000",
+  },
+  schema: {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    title: "AgentTrustDeepReport",
+    input: {
+      type: "object",
+      required: ["address"],
+      properties: {
+        address: {
+          type: "string",
+          pattern: "^0x[0-9a-fA-F]{40}$",
+          description: "EVM address (URL path parameter :address)",
+        },
+      },
+    },
+    output: {
+      type: "object",
+      required: ["address", "erc8004", "onChainActivity", "riskFlags", "changeIndicators", "receipt", "priceUsdc"],
+      properties: {
+        address: { type: "string" },
+        erc8004: {
+          type: "object",
+          required: ["isRegistered", "registrations", "source"],
+          properties: {
+            isRegistered: { type: "boolean" },
+            registrations: { type: "array" },
+            source: { type: "string" },
+          },
+        },
+        reputation: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                feedbackCount: { type: "number" },
+                summaryValue: { type: "string" },
+                valueDecimals: { type: "number" },
+                source: { type: "string" },
+              },
+            },
+            { type: "null" },
+          ],
+        },
+        onChainActivity: {
+          type: "object",
+          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+          properties: {
+            txCountBucket: { type: "string" },
+            recentActivityDetected: { type: "boolean" },
+            recentActivityWindowBlocks: { type: "number" },
+            source: { type: "string" },
+          },
+        },
+        riskFlags: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["flag", "severity", "evidence"],
+            properties: {
+              flag: { type: "string" },
+              severity: { type: "string", enum: ["low", "medium", "high"] },
+              evidence: { type: "string" },
+            },
+          },
+        },
+        changeIndicators: {
+          type: "object",
+          required: ["reputation_delta", "new_risk_flags", "activity_delta_7d", "identity_events"],
+          properties: {
+            reputation_delta: { oneOf: [{ type: "number" }, { type: "null" }] },
+            new_risk_flags: { type: "array", items: { type: "string" } },
+            activity_delta_7d: { oneOf: [{ type: "number" }, { type: "null" }] },
+            identity_events: { type: "array", items: { type: "string" } },
+          },
+        },
+        receipt: { type: "string", pattern: "^atx_" },
+        priceUsdc: { type: "number" },
+      },
+    },
+  },
+};
+
+/**
+ * Bazaar discovery block for the monitoring route ($0.15 USDC).
+ * Lightweight snapshot for high-frequency polling; no riskFlags in output.
+ * Output fields verified from app/api/x402/agent-trust/[address]/monitor/route.ts:92-100
+ * (trustData spread: x402-agent-trust.ts:628-638; receipt: monitor/route.ts:75;
+ *  priceUsdc: monitor/route.ts:99).
+ */
+export const BAZAAR_INFO_MONITOR: BazaarInfo = {
+  info: {
+    input: {
+      type: "http",
+      method: "GET",
+      description:
+        "Lightweight monitoring snapshot: ERC-8004 registration status and on-chain activity for continuous agent surveillance at low cost. Designed for high-frequency polling. EVM address passed as URL path parameter :address.",
+    },
+    output: {
+      type: "json",
+      example: {
+        address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        erc8004: {
+          isRegistered: false,
+          registrations: [],
+          source: "ERC-8004 IdentityRegistry — BSC (0x8004A169FB4a3325136EB29fA0ceB6D2e539a432) and Base queried",
+        },
+        reputation: null,
+        onChainActivity: {
+          txCountBucket: "10-49",
+          recentActivityDetected: false,
+          recentActivityWindowBlocks: 900,
+          source: "Base mainnet eth_getTransactionCount (public RPC; scan window 900 blocks ≈ 30 min)",
+        },
+        receipt: "atx_c5d6e7f8a9b0c1d2e3f4a3b4",
+        priceUsdc: 0.15,
+      },
+    },
+    price: "150000",
+  },
+  schema: {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    title: "AgentTrustMonitor",
+    input: {
+      type: "object",
+      required: ["address"],
+      properties: {
+        address: {
+          type: "string",
+          pattern: "^0x[0-9a-fA-F]{40}$",
+          description: "EVM address (URL path parameter :address)",
+        },
+      },
+    },
+    output: {
+      type: "object",
+      required: ["address", "erc8004", "onChainActivity", "receipt", "priceUsdc"],
+      properties: {
+        address: { type: "string" },
+        erc8004: {
+          type: "object",
+          required: ["isRegistered", "registrations", "source"],
+          properties: {
+            isRegistered: { type: "boolean" },
+            registrations: { type: "array" },
+            source: { type: "string" },
+          },
+        },
+        reputation: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                feedbackCount: { type: "number" },
+                summaryValue: { type: "string" },
+                valueDecimals: { type: "number" },
+                source: { type: "string" },
+              },
+            },
+            { type: "null" },
+          ],
+        },
+        onChainActivity: {
+          type: "object",
+          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+          properties: {
+            txCountBucket: { type: "string" },
+            recentActivityDetected: { type: "boolean" },
+            recentActivityWindowBlocks: { type: "number" },
+            source: { type: "string" },
+          },
+        },
+        receipt: { type: "string", pattern: "^atx_" },
+        priceUsdc: { type: "number" },
+      },
+    },
+  },
+};
 
 /**
  * Build a spec-correct x402 v2 "402 Payment Required" challenge response.
  *
  * v2 wire shape:
  *   {x402Version:2, resource:{url,description,mimeType}, accepts:[{scheme,network,asset,
- *    amount,payTo,maxTimeoutSeconds,extra:{name,version}}], extensions:{builder-code:{code}}}
+ *    amount,payTo,maxTimeoutSeconds,extra:{name,version},discoverable}],
+ *    extensions:{builder-code:{code},bazaar:{info,schema}}}
  *
  * Key v2 changes from v1:
  *   - x402Version:2 (was 1)
@@ -175,6 +545,7 @@ export interface ChallengeOptions {
  *   - amount replaces maxAmountRequired
  *   - builderCode moved to top-level extensions block (not inside accepts)
  *   - PAYMENT-SIGNATURE is the v2 payment header (X-PAYMENT is legacy)
+ *   - discoverable restored in accepts for CDP Bazaar indexing (AC-6)
  */
 export function buildX402Challenge(
   address: string,
@@ -182,6 +553,12 @@ export function buildX402Challenge(
   opts: ChallengeOptions,
 ): NextResponse {
   const resourceUrl = new URL(req.url).pathname;
+  const extensions: Record<string, unknown> = Q402_BUILDER_CODE
+    ? { "builder-code": { code: Q402_BUILDER_CODE } }
+    : {};
+  if (opts.bazaar) {
+    extensions["bazaar"] = opts.bazaar;
+  }
   const body: Record<string, unknown> = {
     x402Version: 2,
     error: `payment required: pay ${opts.priceUsdc} USDC on Base via x402, then resend with a PAYMENT-SIGNATURE header`,
@@ -202,11 +579,10 @@ export function buildX402Challenge(
           name: USDC_TOKEN_NAME,
           version: USDC_TOKEN_VERSION,
         },
+        discoverable: opts.discoverable,
       },
     ],
-    extensions: Q402_BUILDER_CODE
-      ? { "builder-code": { code: Q402_BUILDER_CODE } }
-      : undefined,
+    extensions: Object.keys(extensions).length > 0 ? extensions : undefined,
   };
   if (opts.settleError) {
     body.settleError = opts.settleError;
@@ -214,7 +590,7 @@ export function buildX402Challenge(
   return NextResponse.json(body, { status: 402 });
 }
 
-/** Build the x402 v2 "402 Payment Required" challenge response. AC-1. */
+/** Build the x402 v2 "402 Payment Required" challenge response for the basic route. AC-1. */
 export function buildAgentTrustChallenge(
   address: string,
   req: NextRequest,
@@ -226,6 +602,7 @@ export function buildAgentTrustChallenge(
     description: `Agent Trust Check for ${address} — ERC-8004 identity, reputation, on-chain activity`,
     discoverable: true,
     settleError,
+    bazaar: BAZAAR_INFO_BASIC,
   });
 }
 

@@ -587,8 +587,8 @@ describe("AC-D1: builderCode in challenge extensions (v2)", () => {
     expect(body.extensions?.["builder-code"]?.code).toBe("bc_fu2v7kgf");
     // v2: builderCode is NOT inside accepts entries
     expect(body.accepts[0].builderCode).toBeUndefined();
-    // v2: discoverable is NOT in accepts (it's a v1 extension)
-    expect(body.accepts[0].discoverable).toBeUndefined();
+    // AC-6: discoverable restored in accepts for CDP Bazaar indexing
+    expect(body.accepts[0].discoverable).toBe(true);
   });
 });
 

@@ -19,6 +19,7 @@ import {
   USDC_BASE_ADDRESS,
   X402_DEEP_PRICE_USDC,
   X402_DEEP_PRICE_ATOMIC,
+  BAZAAR_INFO_DEEP,
 } from "@/app/lib/x402-agent-trust";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ export async function GET(
       priceUsdc: X402_DEEP_PRICE_USDC,
       description: `Deep Report for ${address} — ERC-8004 identity, reputation, risk flags, change indicators`,
       discoverable: true,
+      bazaar: BAZAAR_INFO_DEEP,
     });
   }
 
@@ -54,6 +56,7 @@ export async function GET(
       description: `Deep Report for ${address} — ERC-8004 identity, reputation, risk flags, change indicators`,
       discoverable: true,
       settleError: settle.error,
+      bazaar: BAZAAR_INFO_DEEP,
     });
   }
 
