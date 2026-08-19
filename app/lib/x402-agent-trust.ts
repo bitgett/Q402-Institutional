@@ -623,6 +623,7 @@ export function buildX402Challenge(
       url: resourceUrl,
       description: opts.description,
       mimeType: "application/json",
+      serviceName: "Quack AI",
     },
     accepts: [
       {
