@@ -49,11 +49,12 @@ const NAV: { heading: string; links: { label: string; href?: string; external?: 
   {
     heading: "Company",
     links: [
-      { label: "Vision",           href: "/vision"  },
-      { label: "Grant Program",    href: "/grant"   },
-      { label: "Contact Sales",    action: "openContactModal" },
-      { label: "Terms",            href: "/terms"   },
-      { label: "Privacy",          href: "/privacy" },
+      { label: "Vision",                href: "/vision"  },
+      { label: "Grant Program",         href: "/grant"   },
+      { label: "Contact Sales",         action: "openContactModal" },
+      { label: "Quack AI on IQ.wiki",   href: "https://iq.wiki/wiki/quack-ai", external: true },
+      { label: "Terms",                 href: "/terms"   },
+      { label: "Privacy",               href: "/privacy" },
     ],
   },
 ];
