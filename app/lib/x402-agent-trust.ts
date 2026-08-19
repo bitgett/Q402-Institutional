@@ -309,11 +309,11 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
         paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
       },
+      },
     },
+    required: ["input"],
   },
-  },
-      required: ["input"],
-    };
+};
 
 /**
  * Bazaar discovery block for the deep report route ($0.49 USDC).
@@ -447,11 +447,11 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
         paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
       },
+      },
     },
+    required: ["input"],
   },
-  },
-      required: ["input"],
-    };
+};
 
 /**
  * Bazaar discovery block for the monitoring route ($0.15 USDC).
@@ -549,11 +549,11 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
         paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
       },
+      },
     },
+    required: ["input"],
   },
-  },
-      required: ["input"],
-    };
+};
 
 /**
  * Build a spec-correct x402 v2 "402 Payment Required" challenge response.
