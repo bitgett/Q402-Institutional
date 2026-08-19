@@ -164,7 +164,7 @@ async function resolveClearOwner(
         {
           error: "TRIAL_BNB_ONLY",
           message:
-            "Trial apiKeys can only clear delegations on trial-eligible chains (BNB Chain; Mantle: 2026-08-21~08-28 UTC+9 only). " +
+            "Trial apiKeys can only clear delegations on trial-eligible chains (BNB Chain, Base; Mantle: 2026-08-21~08-28 UTC+9 only). " +
             "Present the Multichain key (or owner-sign) to clear a delegation on other chains.",
         },
         { status: 402 },

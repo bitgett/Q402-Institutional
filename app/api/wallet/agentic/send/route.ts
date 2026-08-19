@@ -833,7 +833,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         await refundAndRelease();
         const trialEndedMsg = body.chain === "avax"
           ? "The Avalanche trial has ended. Upgrade to a Multichain API Key at /payment to continue on Avalanche."
-          : "Trial apiKeys settle on BNB Chain and Mantle (2026-08-21~08-28 UTC+9 only). Present the Multichain key (or omit apiKey + sign the owner challenge) for other chains.";
+          : "Trial apiKeys settle on BNB Chain, Base, and Mantle (2026-08-21~08-28 UTC+9 only). Present the Multichain key (or omit apiKey + sign the owner challenge) for other chains.";
         return NextResponse.json(
           { error: "TRIAL_BNB_ONLY", message: trialEndedMsg },
           { status: 402 },

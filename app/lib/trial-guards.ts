@@ -58,7 +58,7 @@ export function isDisposableEmailDomain(email: string): boolean {
 /**
  * AC-1: Returns true when `chain` is eligible for trial-key relay at `atTime`.
  *
- * Permanent trial chain: "bnb" — always allowed, no time gate.
+ * Permanent trial chains: "bnb", "base" — always allowed, no time gate.
  * Ended trial chain: "avax" — trial window 2026-08-04~08-11 (UTC) has elapsed;
  *   eligibility is preserved as a closed window for audit, pattern mirrors Mantle.
  * Limited-time trial chain: "mantle" — allowed only within the activity window
@@ -69,7 +69,7 @@ export function isDisposableEmailDomain(email: string): boolean {
  * chain eligibility across relay, send, and clear-delegation routes.
  */
 export function isTrialChainAllowed(chain: string, atTime: Date = new Date()): boolean {
-  if (chain === "bnb") return true;
+  if (chain === "bnb" || chain === "base") return true;
   if (chain === "avax") {
     return atTime >= AVAX_TRIAL_START_UTC && atTime < AVAX_TRIAL_END_EXCLUSIVE_UTC;
   }

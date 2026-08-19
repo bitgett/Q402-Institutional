@@ -574,8 +574,8 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   }
 
   // ── 4b. Trial-scope keys → allowed-chain enforcement ─────────────────────
-  // Trial-scoped keys can only relay on permitted trial chains (BNB Chain
-  // permanently; Mantle during the limited-time activity window
+  // Trial-scoped keys can only relay on permitted trial chains (BNB Chain and
+  // Base, both permanently; Mantle during the limited-time activity window
   // 2026-08-21~08-28 UTC+9). Avalanche trial ended 2026-08-11.
   // isTrialChainAllowed() centralises this logic (AC-1). Sandbox keys bypass
   // (they don't move funds). Scoped on the KEY's plan, not the subscription's
@@ -583,7 +583,7 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   if (!isSandbox && isTrialScopedKey && !isTrialChainAllowed(chain)) {
     const errMessage = chain === "avax"
       ? `The Avalanche trial has ended. Upgrade to a Multichain API Key at /payment to continue on Avalanche.`
-      : `Trial API Key supports BNB Chain and Mantle (2026-08-21~08-28 UTC+9 only) — got "${chain}". Use a Multichain API Key for ${chain} and other paid chains. Upgrade at /payment.`;
+      : `Trial API Key supports BNB Chain, Base, and Mantle (2026-08-21~08-28 UTC+9 only) — got "${chain}". Use a Multichain API Key for ${chain} and other paid chains. Upgrade at /payment.`;
     return NextResponse.json(
       { error: errMessage, code: "TRIAL_BNB_ONLY" },
       { status: 403 },
