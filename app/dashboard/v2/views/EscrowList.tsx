@@ -71,6 +71,10 @@ const STATUS: Record<PublicEscrow["status"], { color: string; label: string }> =
   expired: { color: v2.muted, label: "Expired" },
 };
 
+// True once the /trust/{address} deep-report page (PR #22) is merged and live.
+// Until then the risk banner still shows flags but hides the purchase CTA.
+const DEEP_REPORT_PAGE_LIVE = false;
+
 const PAGE_SIZE = 100;
 const RESOLVE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000; // matches on-chain RESOLVE_WINDOW
 
@@ -119,6 +123,13 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
   const [confirming, setConfirming] = useState<{ id: string; action: EscrowAction } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<{ id: string; msg: string } | null>(null);
+  // AC-E2: upsell hint shown after a lock returns riskFlags.
+  const [riskUpsell, setRiskUpsell] = useState<{
+    escrowId: string;
+    riskFlags: { flag: string; severity: string }[];
+    deepReportUrl: string;
+    priceUsdc: number;
+  } | null>(null);
 
   const fetchPage = useCallback(
     async (pageOffset: number, append: boolean) => {
@@ -226,11 +237,27 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
           headers: { "Content-Type": "application/json" },
           body,
         });
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          trustPrecheck?: {
+            riskFlags: { flag: string; severity: string }[];
+            hasRisks: boolean;
+            deepReportUpsell?: { url: string; priceUsdc: number };
+          };
+        };
         if (!res.ok) {
           setActionErr({ id: esc.id, msg: data.error ?? `Could not ${action}.` });
           setBusy(null);
           return;
+        }
+        // AC-E2: show upsell hint when lock precheck found risk flags.
+        if (action === "lock" && data.trustPrecheck?.hasRisks && data.trustPrecheck.deepReportUpsell) {
+          setRiskUpsell({
+            escrowId: esc.id,
+            riskFlags: data.trustPrecheck.riskFlags,
+            deepReportUrl: data.trustPrecheck.deepReportUpsell.url,
+            priceUsdc: data.trustPrecheck.deepReportUpsell.priceUsdc,
+          });
         }
         // Refetch so the row reflects the new on-chain state + settle tx.
         await fetchPage(0, false);
@@ -285,6 +312,15 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
 
   return (
     <div style={{ overflowX: "auto" }}>
+      {/* AC-E2: risk upsell banner — shown after lock returns riskFlags */}
+      {riskUpsell && (
+        <RiskUpsellBanner
+          riskFlags={riskUpsell.riskFlags}
+          deepReportUrl={riskUpsell.deepReportUrl}
+          priceUsdc={riskUpsell.priceUsdc}
+          onDismiss={() => setRiskUpsell(null)}
+        />
+      )}
       <table style={{ width: "100%", minWidth: 720, borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ borderBottom: `1px solid ${v2.line}` }}>
@@ -533,6 +569,129 @@ function VaultGlyph({ size = 24, color }: { size?: number; color?: string }) {
     </svg>
   );
 }
+
+/**
+ * AC-E2: Risk upsell banner — shown after a lock when the trust precheck
+ * found risk flags on the seller.  Offers an optional deep-report upgrade
+ * at $0.49 (AC-PRICE) via the x402-gated /trust/{address} endpoint.
+ * Non-mandatory: user can dismiss or proceed without acting.
+ */
+function RiskUpsellBanner({
+  riskFlags,
+  deepReportUrl,
+  priceUsdc,
+  onDismiss,
+}: {
+  riskFlags: { flag: string; severity: string }[];
+  deepReportUrl: string;
+  priceUsdc: number;
+  onDismiss: () => void;
+}) {
+  const flagCount = riskFlags.length;
+  return (
+    <div style={upsellBanner}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+        <span style={upsellIcon}>
+          <ShieldWarnGlyph size={18} />
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ color: v2.text, fontWeight: 600, fontSize: fs.base, marginBottom: 3 }}>
+            {flagCount} risk signal{flagCount !== 1 ? "s" : ""} found for this seller
+          </div>
+          <div style={{ color: v2.muted, fontSize: fs.label, lineHeight: 1.5 }}>
+            The trust pre-check flagged{" "}
+            {riskFlags.map((f) => f.flag.replace(/_/g, " ")).join(", ")}.
+            {" "}Get the full deep report for{" "}
+            <span style={{ color: v2.yellow, fontWeight: 700 }}>${priceUsdc.toFixed(2)}</span>
+            {" "}to review on-chain evidence before releasing.
+          </div>
+        </div>
+        <button onClick={onDismiss} style={upsellDismiss} aria-label="Dismiss">
+          ×
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 10, marginLeft: 28 }}>
+        {DEEP_REPORT_PAGE_LIVE ? (
+          <a
+            href={deepReportUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={upsellCta}
+          >
+            Get deep report · ${priceUsdc.toFixed(2)}
+          </a>
+        ) : (
+          <span style={{ ...upsellCta, opacity: 0.4, cursor: "default" }} title="Deep report coming soon">
+            Get deep report · ${priceUsdc.toFixed(2)}
+          </span>
+        )}
+        <button onClick={onDismiss} style={upsellSkip}>
+          Proceed anyway
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ShieldWarnGlyph({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+      <path d="M12 9v4" />
+      <circle cx="12" cy="16" r=".6" fill="currentColor" />
+    </svg>
+  );
+}
+
+const upsellBanner: React.CSSProperties = {
+  background: "rgba(255,110,50,.07)",
+  border: "1px solid rgba(255,110,50,.28)",
+  borderRadius: 12,
+  padding: "13px 14px",
+  marginBottom: 14,
+  color: "#ff9d5c",
+};
+
+const upsellIcon: React.CSSProperties = {
+  flexShrink: 0,
+  marginTop: 1,
+  color: "#ff9d5c",
+};
+
+const upsellDismiss: React.CSSProperties = {
+  background: "transparent",
+  border: "none",
+  color: v2.muted2,
+  fontSize: 18,
+  lineHeight: 1,
+  cursor: "pointer",
+  padding: "0 2px",
+  flexShrink: 0,
+};
+
+const upsellCta: React.CSSProperties = {
+  display: "inline-block",
+  background: v2.yellow,
+  color: v2.actionText,
+  border: "none",
+  borderRadius: 8,
+  padding: "7px 13px",
+  fontSize: fs.body,
+  fontWeight: 700,
+  cursor: "pointer",
+  textDecoration: "none",
+};
+
+const upsellSkip: React.CSSProperties = {
+  background: "rgba(255,255,255,.04)",
+  border: `1px solid ${v2.line}`,
+  borderRadius: 8,
+  padding: "7px 13px",
+  fontSize: fs.body,
+  fontWeight: 600,
+  color: v2.text,
+  cursor: "pointer",
+};
 
 const emptyCta: React.CSSProperties = {
   marginTop: 18,

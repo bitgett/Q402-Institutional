@@ -23,6 +23,10 @@ import {
 } from "@/app/lib/agentic-wallet";
 import { signEscrowLockWithKey, signEscrowVaultActionWithKey } from "@/app/lib/escrow-agentic-sign";
 import type { EscrowRecord } from "@/app/lib/escrow";
+import {
+  runEscrowPrecheck,
+  type EscrowPrecheckVerdict,
+} from "@/app/lib/escrow-trust-precheck";
 
 /**
  * POST /api/escrow/[id]/{lock|release|refund|dispute|resolve}
@@ -100,6 +104,29 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return handleAgentFundedAction(rec, cfg, action, body);
   }
 
+  // ── AC-E1: trust pre-check before lock (client-signed path) ─────────────
+  // Minimal validation first — an unauthenticated POST with no signature fields
+  // must never trigger real RPC work or KV writes.
+  if (action === "lock" && (!body.witnessSig || !body.authorization || !body.nonce || !deadline)) {
+    return NextResponse.json({ error: "lock needs { witnessSig, authorization, nonce, deadline }" }, { status: 400 });
+  }
+  // Run before acquireEscrowActionLock so the lock is not held while the check
+  // is in flight. Never blocks: any failure degrades to null.
+  // isFirstTime=true is the conservative default: cache-miss means we haven't
+  // seen this counterparty within the 7-day TTL, so we treat it as first-time.
+  let clientPathPrecheck: EscrowPrecheckVerdict | null = null;
+  if (action === "lock" && rec.status === "pending") {
+    clientPathPrecheck = await runEscrowPrecheck({
+      escrowId: id,
+      counterparty: rec.seller,
+      isFirstTime: true,
+      amountUsd: Number(rec.amount),
+      // If the escrow token is USDT, the buyer is in the non-USDC rail — AC-E5 (b).
+      buyerHasUsdc: rec.token !== "USDT",
+      buyerUsdcBalance: null, // unknown for EOA client-signed path
+    }).catch(() => null);
+  }
+
   if (!(await acquireEscrowActionLock(id))) {
     return NextResponse.json({ error: "An action for this escrow is already in progress" }, { status: 409 });
   }
@@ -158,11 +185,21 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const lockedOk = await writeEscrowLockedMarker(id, { txHash: r.txHash, lockedAt: new Date().toISOString() }, rec.expiresAt);
       let flippedOk = false;
       try { flippedOk = !!(await markEscrowLocked(id, r.txHash)); } catch { flippedOk = false; }
+      // Build the precheck surface for the caller (AC-E2: riskFlags + upsell hint).
+      const precheckSurface = clientPathPrecheck
+        ? {
+            riskFlags: clientPathPrecheck.riskFlags,
+            hasRisks: clientPathPrecheck.hasRisks,
+            ...(clientPathPrecheck.deepReportUpsell
+              ? { deepReportUpsell: clientPathPrecheck.deepReportUpsell }
+              : {}),
+          }
+        : undefined;
       if (!lockedOk && !flippedOk) {
         releaseOnExit = false; // keep the lock; retry heals from chain truth
-        return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, warning: "locked on-chain but the record write failed; retry to reconcile (funds are safe)" });
+        return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, warning: "locked on-chain but the record write failed; retry to reconcile (funds are safe)", ...(precheckSurface ? { trustPrecheck: precheckSurface } : {}) });
       }
-      return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, escrow: toPublicEscrow((await getEscrow(id))!) });
+      return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, escrow: toPublicEscrow((await getEscrow(id))!), ...(precheckSurface ? { trustPrecheck: precheckSurface } : {}) });
     }
 
     // ── DISPUTE ─────────────────────────────────────────────────────────────
@@ -292,6 +329,20 @@ async function agentEscrowLock(
 ): Promise<NextResponse> {
   if (rec.status !== "pending") return NextResponse.json({ error: `Escrow is ${rec.status}` }, { status: 409 });
 
+  // ── AC-E1: trust pre-check before lock (agent-wallet path) ───────────────
+  // Runs before spending caps / wallet-chain lock so those are not held during
+  // the check. For USDT escrows the buyer is in the non-USDC rail (AC-E5 b).
+  // buyerUsdcBalance is unknown here without an extra RPC — pass null so the
+  // edge-case (a) test is skipped and the check defaults to a paid record.
+  const agentPathPrecheck = await runEscrowPrecheck({
+    escrowId: rec.id,
+    counterparty: rec.seller,
+    isFirstTime: true,
+    amountUsd: Number(rec.amount),
+    buyerHasUsdc: rec.token !== "USDT",
+    buyerUsdcBalance: null,
+  }).catch(() => null);
+
   // Idempotent reconcile (no charge): if a lock already landed, heal instead of
   // charging + broadcasting a second one (which reverts EscrowExists).
   const priorLock = await getEscrowLockedMarker(rec.id);
@@ -363,14 +414,24 @@ async function agentEscrowLock(
     const lockedOk = await writeEscrowLockedMarker(rec.id, { txHash: r.txHash, lockedAt: new Date().toISOString() }, rec.expiresAt);
     let flippedOk = false;
     try { flippedOk = !!(await markEscrowLocked(rec.id, r.txHash)); } catch { flippedOk = false; }
+    // Build the precheck surface for the caller (AC-E2: riskFlags + upsell hint).
+    const agentPrecheckSurface = agentPathPrecheck
+      ? {
+          riskFlags: agentPathPrecheck.riskFlags,
+          hasRisks: agentPathPrecheck.hasRisks,
+          ...(agentPathPrecheck.deepReportUpsell
+            ? { deepReportUpsell: agentPathPrecheck.deepReportUpsell }
+            : {}),
+        }
+      : undefined;
     if (!lockedOk && !flippedOk) {
       hold(); // funds locked on-chain but record write lost — hold lock, retry reconciles
-      return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, warning: "locked on-chain but the record write failed; retry to reconcile (funds are safe)" });
+      return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, warning: "locked on-chain but the record write failed; retry to reconcile (funds are safe)", ...(agentPrecheckSurface ? { trustPrecheck: agentPrecheckSurface } : {}) });
     }
     // Defensive: don't `!`-assert getEscrow — a KV blip here must not throw into
     // the catch (funds already moved; committed=true blocks a wrongful refund).
     const pub = await getEscrow(rec.id);
-    return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, ...(pub ? { escrow: toPublicEscrow(pub) } : {}) });
+    return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, ...(pub ? { escrow: toPublicEscrow(pub) } : {}), ...(agentPrecheckSurface ? { trustPrecheck: agentPrecheckSurface } : {}) });
   } catch (e) {
     // F-2: only refund if the funds did NOT move. A post-commit throw (e.g. a KV
     // blip building the response) must NOT credit the cap back — the spend is real.

@@ -95,6 +95,7 @@ import {
   settlementBucket,
   gatherTrustData,
   logPaidCall,
+  logEscrowPrecheckCall,
   AGENT_TRUST_NETWORK,
   USDC_BASE_ADDRESS,
   X402_PRICE_ATOMIC,
@@ -366,7 +367,7 @@ describe("AC-4: field sources + zero-PII", () => {
   it("q402Wallet (when present) has no raw amounts, no counterparty fields", async () => {
     const data = await gatherTrustData(TEST_ADDRESS);
     if (data.q402Wallet) {
-      const w = data.q402Wallet as Record<string, unknown>;
+      const w = data.q402Wallet as unknown as Record<string, unknown>;
       expect(w.amountUsdc).toBeUndefined();
       expect(w.recipient).toBeUndefined();
       expect(w.settlementCount).toBeUndefined();
@@ -527,6 +528,54 @@ describe("AC-A1: basic check reprice to $0.02", () => {
   });
 });
 
+// ── AC-E3: logEscrowPrecheckCall real KV payload ──────────────────────────────
+
+describe("logEscrowPrecheckCall / KV payload (AC-E3)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(kv.lpush).mockResolvedValue(1);
+    vi.mocked(kv.expire).mockResolvedValue(1);
+  });
+
+  it("writes to an isolated stats:x402:escrow-precheck: key (not stats:counter:*)", async () => {
+    await logEscrowPrecheckCall("esc_001", "0xabc", false);
+    const [key] = vi.mocked(kv.lpush).mock.calls[0];
+    expect(key).toMatch(/^stats:x402:escrow-precheck:/);
+    expect(key).not.toMatch(/stats:counter/);
+  });
+
+  it("payload has internalUse:true and no settleTxHash or amountUsdc field", async () => {
+    await logEscrowPrecheckCall("esc_002", "0xABC", false);
+    const [, payload] = vi.mocked(kv.lpush).mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.internalUse).toBe(true);
+    expect(payload.settleTxHash).toBeUndefined();
+    expect(payload.amountUsdc).toBeUndefined();
+  });
+
+  it("payload includes escrowId and lowercased counterparty", async () => {
+    await logEscrowPrecheckCall("esc_003", "0xABC123", false);
+    const [, payload] = vi.mocked(kv.lpush).mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.escrowId).toBe("esc_003");
+    expect(payload.counterparty).toBe("0xabc123");
+  });
+
+  it("payload records isFreeBasic=true and degradationReason when provided", async () => {
+    await logEscrowPrecheckCall("esc_004", "0xdef", true, "no_usdc_for_fee");
+    const [, payload] = vi.mocked(kv.lpush).mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.isFreeBasic).toBe(true);
+    expect(payload.degradationReason).toBe("no_usdc_for_fee");
+  });
+
+  it("calls kv.expire to set a long TTL on the stats key", async () => {
+    await logEscrowPrecheckCall("esc_005", "0xfed", false);
+    expect(vi.mocked(kv.expire)).toHaveBeenCalledWith(
+      expect.stringMatching(/^stats:x402:escrow-precheck:/),
+      expect.any(Number),
+    );
+  });
+});
+
+// ── AC-D1: builderCode always present ─────────────────────────────────────────
 // ── AC-D1: builderCode in challenge-level extensions (v2) ────────────────────
 
 describe("AC-D1: builderCode in challenge extensions (v2)", () => {

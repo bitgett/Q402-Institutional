@@ -717,6 +717,53 @@ export async function logMonitorCall(
   } catch { }
 }
 
+/**
+ * Log an escrow embedded pre-check call as an INTERNAL-USE settlement record.
+ *
+ * AC-E3(a): settlement write location.  Written to a monthly KV list keyed
+ * `stats:x402:escrow-precheck:{YYYY-MM}` — a key that is intentionally
+ * separate from `stats:counter:*` and `stats:hash:*` (the relay counters read
+ * by /api/stats/public via getStatsCounters).  Escrow precheck calls therefore
+ * never appear in external-revenue metrics.
+ *
+ * AC-E3(b): aggregation filter.  getStatsCounters() in db.ts reads only
+ * `stats:counter:settlements`, `stats:counter:volumeUsd`, `stats:set:payers`,
+ * `stats:set:recipients`, `stats:hash:perChain`, and `stats:hash:tierSplit` —
+ * none of which are written here.  The stats/public route therefore naturally
+ * excludes these internal-use records without any additional filtering.
+ *
+ * @param escrowId       The escrow record id (esc_…).
+ * @param counterparty   The seller / counterparty address being checked.
+ * @param isFreeBasic    True when the check was degraded to a free basic verdict.
+ * @param degradationReason  Why free basic was used (AC-E5 edge cases).
+ */
+export async function logEscrowPrecheckCall(
+  escrowId: string,
+  counterparty: string,
+  isFreeBasic: boolean,
+  degradationReason?: string,
+): Promise<void> {
+  try {
+    const month = new Date().toISOString().slice(0, 7);
+    const statsKey = `stats:x402:escrow-precheck:${month}`;
+    await Promise.all([
+      kv.lpush(statsKey, {
+        timestamp: new Date().toISOString(),
+        endpoint: "escrow-embedded-precheck",
+        escrowId,
+        counterparty: counterparty.toLowerCase(),
+        internalUse: true,
+        // No settleTxHash — this is an internal-use log; no x402 settlement occurs.
+        isFreeBasic,
+        ...(degradationReason ? { degradationReason } : {}),
+      }),
+      kv.expire(statsKey, 400 * 24 * 60 * 60),
+    ]);
+  } catch {
+    // non-fatal
+  }
+}
+
 // ─── Receipt ID ───────────────────────────────────────────────────────────────
 
 /** Generate a unique receipt ID for this verification query. AC-3. */
