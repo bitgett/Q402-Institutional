@@ -71,9 +71,8 @@ const STATUS: Record<PublicEscrow["status"], { color: string; label: string }> =
   expired: { color: v2.muted, label: "Expired" },
 };
 
-// True once the /trust/{address} deep-report page (PR #22) is merged and live.
-// Until then the risk banner still shows flags but hides the purchase CTA.
-const DEEP_REPORT_PAGE_LIVE = false;
+// /trust/{address} deep-report page (PR #22) is merged and live — CTA enabled.
+const DEEP_REPORT_PAGE_LIVE = true;
 
 const PAGE_SIZE = 100;
 const RESOLVE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000; // matches on-chain RESOLVE_WINDOW
