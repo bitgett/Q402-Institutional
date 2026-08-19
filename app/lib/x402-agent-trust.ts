@@ -242,7 +242,9 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
   schema: {
     $schema: "http://json-schema.org/draft-07/schema#",
     title: "AgentTrustCheck",
-    input: {
+    type: "object",
+    properties: {
+      input: {
       type: "object",
       required: ["address"],
       properties: {
@@ -309,7 +311,9 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
       },
     },
   },
-};
+  },
+      required: ["input"],
+    };
 
 /**
  * Bazaar discovery block for the deep report route ($0.49 USDC).
@@ -366,7 +370,9 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
   schema: {
     $schema: "http://json-schema.org/draft-07/schema#",
     title: "AgentTrustDeepReport",
-    input: {
+    type: "object",
+    properties: {
+      input: {
       type: "object",
       required: ["address"],
       properties: {
@@ -443,7 +449,9 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
       },
     },
   },
-};
+  },
+      required: ["input"],
+    };
 
 /**
  * Bazaar discovery block for the monitoring route ($0.15 USDC).
@@ -486,7 +494,9 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
   schema: {
     $schema: "http://json-schema.org/draft-07/schema#",
     title: "AgentTrustMonitor",
-    input: {
+    type: "object",
+    properties: {
+      input: {
       type: "object",
       required: ["address"],
       properties: {
@@ -541,7 +551,9 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
       },
     },
   },
-};
+  },
+      required: ["input"],
+    };
 
 /**
  * Build a spec-correct x402 v2 "402 Payment Required" challenge response.

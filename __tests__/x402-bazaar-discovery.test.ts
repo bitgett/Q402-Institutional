@@ -141,9 +141,9 @@ function validateExampleAgainstSchema(
   schema: Record<string, unknown>,
 ): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
-  const outputSchema = schema.output as Record<string, unknown> | undefined;
+  const outputSchema = (schema.properties as Record<string, unknown>)?.["output"] as Record<string, unknown> | undefined;
   if (!outputSchema) {
-    errors.push("schema.output is missing");
+    errors.push("schema.properties.output is missing");
     return { valid: false, errors };
   }
   const required = (outputSchema.required as string[]) ?? [];
@@ -280,25 +280,25 @@ describe("AC-3: info.output.type=json; example has only real engine output field
 describe("AC-4: schema is valid JSON Schema; example passes schema validation", () => {
   it("basic schema has $schema, input, output keys", () => {
     expect(BAZAAR_INFO_BASIC.schema.$schema).toBe("http://json-schema.org/draft-07/schema#");
-    expect(BAZAAR_INFO_BASIC.schema.input).toBeDefined();
-    expect(BAZAAR_INFO_BASIC.schema.output).toBeDefined();
+    expect(BAZAAR_INFO_BASIC.schema.properties.input).toBeDefined();
+    expect(BAZAAR_INFO_BASIC.schema.properties.output).toBeDefined();
   });
 
   it("deep schema has $schema, input, output keys", () => {
     expect(BAZAAR_INFO_DEEP.schema.$schema).toBe("http://json-schema.org/draft-07/schema#");
-    expect(BAZAAR_INFO_DEEP.schema.input).toBeDefined();
-    expect(BAZAAR_INFO_DEEP.schema.output).toBeDefined();
+    expect(BAZAAR_INFO_DEEP.schema.properties.input).toBeDefined();
+    expect(BAZAAR_INFO_DEEP.schema.properties.output).toBeDefined();
   });
 
   it("monitor schema has $schema, input, output keys", () => {
     expect(BAZAAR_INFO_MONITOR.schema.$schema).toBe("http://json-schema.org/draft-07/schema#");
-    expect(BAZAAR_INFO_MONITOR.schema.input).toBeDefined();
-    expect(BAZAAR_INFO_MONITOR.schema.output).toBeDefined();
+    expect(BAZAAR_INFO_MONITOR.schema.properties.input).toBeDefined();
+    expect(BAZAAR_INFO_MONITOR.schema.properties.output).toBeDefined();
   });
 
   it("basic schema output.required contains address, erc8004, onChainActivity, receipt, priceUsdc", () => {
     const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, unknown>>;
-    const required = schema.output.required as string[];
+    const required = schema.properties.output.required as string[];
     expect(required).toContain("address");
     expect(required).toContain("erc8004");
     expect(required).toContain("onChainActivity");
@@ -335,7 +335,7 @@ describe("AC-4: schema is valid JSON Schema; example passes schema validation", 
 
   it("basic schema input.properties.address has pattern for EVM address validation", () => {
     const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, unknown>>;
-    const inputProps = schema.input.properties as Record<string, Record<string, unknown>>;
+    const inputProps = schema.properties.input.properties as Record<string, Record<string, unknown>>;
     expect(inputProps.address.pattern).toBe("^0x[0-9a-fA-F]{40}$");
   });
 });
