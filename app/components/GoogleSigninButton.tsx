@@ -67,6 +67,8 @@ interface Props {
     sandboxApiKey: string;
     hasWallet: boolean;
     name?: string;
+    /** True when this is the user's first Google sign-in (new trial account). */
+    isNew?: boolean;
   }) => void;
   onError?: (error: string) => void;
   /** Width in pixels — the GIS rendered button takes a fixed pixel-width API. */

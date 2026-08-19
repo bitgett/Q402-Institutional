@@ -179,9 +179,16 @@ export default function ConnectModal({ onClose }: Props) {
                 <div className="space-y-2.5 flex flex-col items-stretch min-w-0">
                   <GoogleSigninButton
                     width={googleWidth}
-                    onSuccess={() => {
+                    onSuccess={(data) => {
                       onClose();
-                      router.push("/dashboard?signin=google");
+                      // New users go through the agentic-wallet onboarding
+                      // wizard (SCA-406 Work Flow C); returning users land
+                      // directly on the dashboard.
+                      if (data.isNew) {
+                        router.push("/onboarding");
+                      } else {
+                        router.push("/dashboard?signin=google");
+                      }
                     }}
                     onError={msg => setError(msg)}
                   />
