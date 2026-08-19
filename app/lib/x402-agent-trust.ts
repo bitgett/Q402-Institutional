@@ -250,13 +250,22 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
           type: { type: "string", const: "http" },
           method: { type: "string", enum: ["GET"] },
           description: { type: "string" },
+          queryParams: {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+            description: "No query parameters; the EVM address is the URL path segment.",
+          },
         },
         required: ["type", "method"],
       },
     output: {
       type: "object",
-      required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
       properties: {
+        type: { type: "string" },
+        example: {
+          type: "object",
+          properties: {
         address: { type: "string" },
         erc8004: {
           type: "object",
@@ -306,8 +315,11 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
         receipt: { type: "string", pattern: "^atx_" },
         paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
+          },
+        },
       },
-      },
+      required: ["type"],
+    },
     },
     required: ["input"],
   },
@@ -376,13 +388,22 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
           type: { type: "string", const: "http" },
           method: { type: "string", enum: ["GET"] },
           description: { type: "string" },
+          queryParams: {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+            description: "No query parameters; the EVM address is the URL path segment.",
+          },
         },
         required: ["type", "method"],
       },
     output: {
       type: "object",
-      required: ["address", "erc8004", "onChainActivity", "riskFlags", "changeIndicators", "receipt", "paidAt", "priceUsdc"],
       properties: {
+        type: { type: "string" },
+        example: {
+          type: "object",
+          properties: {
         address: { type: "string" },
         erc8004: {
           type: "object",
@@ -442,8 +463,11 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
         receipt: { type: "string", pattern: "^atx_" },
         paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
+          },
+        },
       },
-      },
+      required: ["type"],
+    },
     },
     required: ["input"],
   },
@@ -498,13 +522,22 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
           type: { type: "string", const: "http" },
           method: { type: "string", enum: ["GET"] },
           description: { type: "string" },
+          queryParams: {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+            description: "No query parameters; the EVM address is the URL path segment.",
+          },
         },
         required: ["type", "method"],
       },
     output: {
       type: "object",
-      required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
       properties: {
+        type: { type: "string" },
+        example: {
+          type: "object",
+          properties: {
         address: { type: "string" },
         erc8004: {
           type: "object",
@@ -542,8 +575,11 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
         receipt: { type: "string", pattern: "^atx_" },
         paidAt: { type: "string", format: "date-time" },
         priceUsdc: { type: "number" },
+          },
+        },
       },
-      },
+      required: ["type"],
+    },
     },
     required: ["input"],
   },
