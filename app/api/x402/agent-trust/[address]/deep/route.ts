@@ -30,9 +30,9 @@ export async function GET(
 ): Promise<NextResponse> {
   const { address: rawAddress } = await params;
 
-  if (!ethers.isAddress(rawAddress)) {
-    return NextResponse.json({ error: "invalid EVM address" }, { status: 400 });
-  }
+  // Discovery probes hit the literal "{address}" template — the paywall must
+  // answer 402 BEFORE address validation (x402scan probing contract). A paid
+  // request with an invalid address is still rejected below before any settle.
   const address = rawAddress.toLowerCase();
 
   const rateLimitResponse = await checkRateLimit(req);
@@ -46,6 +46,10 @@ export async function GET(
       discoverable: true,
       bazaar: BAZAAR_INFO_DEEP,
     });
+  }
+
+  if (!ethers.isAddress(rawAddress)) {
+    return NextResponse.json({ error: "invalid EVM address" }, { status: 400 });
   }
 
   const settle = await settleViaFacilitator(req, address, X402_DEEP_PRICE_ATOMIC, X402_DEEP_PRICE_USDC);

@@ -38,9 +38,9 @@ export async function GET(
   const { address: rawAddress } = await params;
 
   // Validate EVM address
-  if (!ethers.isAddress(rawAddress)) {
-    return NextResponse.json({ error: "invalid EVM address" }, { status: 400 });
-  }
+  // Discovery probes hit the literal "{address}" template — the paywall must
+  // answer 402 BEFORE address validation (x402scan probing contract). A paid
+  // request with an invalid address is still rejected below before any settle.
   const address = rawAddress.toLowerCase();
 
   // AC-6: per-IP rate limit (20 req/min)
@@ -50,6 +50,10 @@ export async function GET(
   // AC-1: no payment header → issue 402 challenge
   if (!hasX402Payment(req)) {
     return buildAgentTrustChallenge(address, req);
+  }
+
+  if (!ethers.isAddress(rawAddress)) {
+    return NextResponse.json({ error: "invalid EVM address" }, { status: 400 });
   }
 
   // AC-2 + AC-3: verify + settle via CDP facilitator
