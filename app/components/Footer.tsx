@@ -43,13 +43,12 @@ const NAV: { heading: string; links: { label: string; href?: string; external?: 
       { label: "Documentation",    href: "/docs" },
       { label: "MCP Server",       href: "https://www.npmjs.com/package/@quackai/q402-mcp", external: true },
       { label: "Trust Receipts",   href: "/docs#trust-receipt" },
-      { label: "GitHub",           href: "https://github.com/bitgett", external: true },
+      { label: "GitHub",           href: "https://github.com/quackai-org", external: true },
     ],
   },
   {
     heading: "Company",
     links: [
-      { label: "Vision",                href: "/vision"  },
       { label: "Grant Program",         href: "/grant"   },
       { label: "Contact Sales",         action: "openContactModal" },
       { label: "Quack AI on IQ.wiki",   href: "https://iq.wiki/wiki/quack-ai", external: true },
@@ -184,7 +183,7 @@ export default function Footer() {
               </svg>
             </a>
             <a
-              href="https://github.com/bitgett"
+              href="https://github.com/quackai-org"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="GitHub"

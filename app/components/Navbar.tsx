@@ -27,7 +27,7 @@ const PRODUCT_ITEMS: NavDropdownItem[] = [
 
 const DEVELOPER_ITEMS: NavDropdownItem[] = [
   { href: "/docs", label: "Docs", description: "SDK, API reference, quickstart." },
-  { href: "https://github.com/bitgett/Q402-Institutional", label: "GitHub", description: "Open source: landing, relayer, SDK.", external: true },
+  { href: "https://github.com/quackai-org/Q402-Institutional", label: "GitHub", description: "Open source: landing, relayer, SDK.", external: true },
 ];
 
 const GROUPS = [
