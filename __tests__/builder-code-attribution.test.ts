@@ -12,11 +12,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Attribution } from "ox/erc8021";
 
 // ── 6c: buildErc8021Suffix (pure function, no mocks needed) ──────────────────
 //
-// Correct ERC-8021 Schema 2 wire format (parsed from END of calldata):
-//   [CBOR({"s":code})][cborLen 2-byte BE][0x02 schemaId][16-byte marker]
+// Correct ERC-8021 schema 0 wire format (parsed from END of calldata):
+//   [codes: comma-separated ASCII][codesLen: 1-byte][0x00 schemaId][16-byte marker]
 // The 16-byte marker 0x80218021... MUST be the FINAL bytes.
 
 describe("buildErc8021Suffix", () => {
@@ -25,16 +26,13 @@ describe("buildErc8021Suffix", () => {
     expect(typeof mod.buildErc8021Suffix).toBe("function");
   });
 
-  it("produces the correct Schema 2 hex for bc_fu2v7kgf", async () => {
+  it("decodes via ox/erc8021 Attribution.fromData to codes=[bc_fu2v7kgf] schema 0", async () => {
     const { buildErc8021Suffix } = await import("@/app/lib/relayer");
     const suffix = buildErc8021Suffix("bc_fu2v7kgf");
-    // CBOR({"s":"bc_fu2v7kgf"}): a1 61 73 6b 62 63 5f 66 75 32 76 37 6b 67 66 (15 bytes)
-    // cborLen 2-byte BE: 00 0f
-    // schemaId 1 byte: 02
-    // ERC-8021 marker 16 bytes: 80218021802180218021802180218021
-    expect(suffix).toBe(
-      "0xa161736b62635f66753276376b6766000f0280218021802180218021802180218021",
-    );
+    const attribution = Attribution.fromData(suffix);
+    expect(attribution).toBeDefined();
+    expect(attribution!.id).toBe(0);
+    expect((attribution as { codes: string[] }).codes).toEqual(["bc_fu2v7kgf"]);
   });
 
   it("ends with the 16-byte ERC-8021 magic marker (marker LAST)", async () => {
@@ -43,40 +41,31 @@ describe("buildErc8021Suffix", () => {
     expect(suffix.toLowerCase()).toMatch(/80218021802180218021802180218021$/);
   });
 
-  it("byte immediately before the marker is schemaId 0x02", async () => {
+  it("byte immediately before the marker is schemaId 0x00", async () => {
     const { buildErc8021Suffix } = await import("@/app/lib/relayer");
     const suffix = buildErc8021Suffix("test_code");
     // Last 16 bytes = marker (32 hex chars), byte before that = schemaId
     const schemaHex = suffix.slice(suffix.length - 32 - 2, suffix.length - 32);
-    expect(schemaHex).toBe("02");
+    expect(schemaHex).toBe("00");
   });
 
-  it("CBOR payload decodes to the correct map structure for abc", async () => {
+  it("ox/erc8021 Attribution.fromData decodes codes=[abc] for buildErc8021Suffix(abc)", async () => {
     const { buildErc8021Suffix } = await import("@/app/lib/relayer");
     const suffix = buildErc8021Suffix("abc");
-    const bytes = Buffer.from(suffix.slice(2), "hex");
-    // Marker is last 16 bytes; schemaId is byte -17; cborLen is bytes -19..-18
-    const markerOffset = bytes.length - 16;
-    const schemaId = bytes[markerOffset - 1];
-    const cborLen = bytes.readUInt16BE(markerOffset - 3);
-    const cborStart = markerOffset - 3 - cborLen;
-    const cbor = bytes.subarray(cborStart, cborStart + cborLen);
-
-    expect(schemaId).toBe(0x02);
-    // CBOR: 0xa1 (map 1) + 0x61 0x73 (key "s") + 0x63 (str len 3) + "abc"
-    expect(Buffer.from(cbor).toString("hex")).toBe("a16173636162 63".replace(/\s/g, ""));
-    expect(cborLen).toBe(7); // a1 61 73 63 + 3 bytes = 7
+    const attribution = Attribution.fromData(suffix);
+    expect(attribution).toBeDefined();
+    expect(attribution!.id).toBe(0);
+    expect((attribution as { codes: string[] }).codes).toEqual(["abc"]);
   });
 
-  it("total byte length is cbor_len + 2 (cborLen field) + 1 (schemaId) + 16 (marker)", async () => {
+  it("total byte length is code_len + 1 (codesLen field) + 1 (schemaId) + 16 (marker)", async () => {
     const { buildErc8021Suffix } = await import("@/app/lib/relayer");
     const code = "bc_fu2v7kgf"; // 11 UTF-8 bytes
     const suffix = buildErc8021Suffix(code);
     const bytes = Buffer.from(suffix.slice(2), "hex");
-    // CBOR for {"s": 11-char string}: 0xa1 + 0x61 0x73 + (0x60+11) + 11 bytes = 15 bytes
-    const expectedCborLen = 4 + 11; // map head + "s" key + str head + code
-    const expectedTotal = expectedCborLen + 2 + 1 + 16;
-    expect(bytes.length).toBe(expectedTotal); // 15 + 2 + 1 + 16 = 34
+    // Schema 0: code bytes + 1 byte codesLen + 1 byte schemaId + 16 bytes marker
+    const expectedTotal = 11 + 1 + 1 + 16;
+    expect(bytes.length).toBe(expectedTotal); // 11 + 1 + 1 + 16 = 29
   });
 });
 

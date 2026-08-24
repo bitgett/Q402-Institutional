@@ -9,12 +9,13 @@ import {
   type Address,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { Attribution } from "ox/erc8021";
 import { loadRelayerKey } from "./relayer-key";
 import { isChainDisabled } from "./chain-status";
 
 // ── Builder Code (ERC-8021 Base attribution) ──────────────────────────────────
 // When Q402_BUILDER_CODE is set, every tx this relayer broadcasts on Base has
-// the ERC-8021 Schema 2 suffix appended to calldata, recording attribution
+// the ERC-8021 schema 0 suffix appended to calldata, recording attribution
 // on-chain. Inactive when the env var is unset or fails the format check.
 const Q402_BUILDER_CODE = (() => {
   const raw = process.env.Q402_BUILDER_CODE ?? "";
@@ -22,40 +23,16 @@ const Q402_BUILDER_CODE = (() => {
 })();
 
 /**
- * Encode an ERC-8021 Schema 2 builder-code data suffix for Base transactions.
+ * Encode an ERC-8021 schema 0 builder-code data suffix for Base transactions.
  *
  * Wire format (appended to calldata; indexers parse from the END):
- *   [CBOR({"s":code})][cborLen: 2-byte BE][0x02 schemaId][16-byte ERC-8021 marker]
+ *   [codes: comma-separated ASCII][codesLen: 1-byte][0x00 schemaId][16-byte ERC-8021 marker]
  *
  * The 16-byte marker 0x80218021... MUST be the final bytes of calldata.
  * Spec: eip.tools/eip/8021, x402-foundation/x402 specs/extensions/builder_code.md
  */
 export function buildErc8021Suffix(builderCode: string): Hex {
-  // 16-byte ERC-8021 magic — MUST be last in calldata so indexers detect it
-  const MARKER = Buffer.from("80218021802180218021802180218021", "hex");
-
-  const codeBytes = Buffer.from(builderCode, "utf8");
-  const len = codeBytes.length;
-  // CBOR major-type 3 (text string) head; codes are 1-32 bytes so len ≤ 32
-  const strHead = len <= 23
-    ? Buffer.from([0x60 + len])         // single-byte head for len 0-23
-    : Buffer.from([0x78, len]);          // two-byte head for len 24-32
-
-  // CBOR: map(1) { "s" => builderCode }
-  const cbor = Buffer.concat([
-    Buffer.from([0xa1]),                 // map of 1 entry
-    Buffer.from([0x61, 0x73]),           // text string "s" (len=1, 's'=0x73)
-    strHead,
-    codeBytes,
-  ]);
-
-  // 2-byte big-endian CBOR payload length, then 1-byte schema ID
-  const cborLen = Buffer.alloc(2);
-  cborLen.writeUInt16BE(cbor.length, 0);
-  const schemaId = Buffer.from([0x02]);  // Schema 2
-
-  const all = Buffer.concat([cbor, cborLen, schemaId, MARKER]);
-  return `0x${all.toString("hex")}` as Hex;
+  return Attribution.toDataSuffix({ codes: [builderCode] });
 }
 
 // ── Relayer nonce-collision retry ─────────────────────────────────────────────
@@ -433,7 +410,7 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
     let tx: { hash: string; wait: () => Promise<{ status: number | null; gasUsed: bigint; gasPrice: bigint; blockNumber: number } | null> };
 
     if (Q402_BUILDER_CODE && params.chainKey === "base") {
-      // Append ERC-8021 Schema 2 suffix: encode calldata manually so we can
+      // Append ERC-8021 schema 0 suffix: encode calldata manually so we can
       // concatenate the builder-code suffix before broadcast.
       const iface = new ethers.Interface(USDC_EIP3009_ABI);
       const callData = iface.encodeFunctionData("transferWithAuthorization", [
@@ -775,7 +752,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
       ],
     });
 
-    // Append ERC-8021 Schema 2 builder-code suffix on Base when configured.
+    // Append ERC-8021 schema 0 builder-code suffix on Base when configured.
     const txData = (Q402_BUILDER_CODE && params.chainKey === "base")
       ? (callData + buildErc8021Suffix(Q402_BUILDER_CODE).slice(2)) as Hex
       : callData;
