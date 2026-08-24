@@ -16,9 +16,10 @@
  *
  * Scope:
  *   - Paid multichain: every batchable chain, up to MAX_RECIPIENTS rows.
- *   - Free trial: the sponsored trial chains (BNB Chain + Avalanche) only,
- *     capped at TRIAL_MAX_RECIPIENTS rows. Each row burns its own trial
- *     credit and passes the same caps, so it equals N single /send calls.
+ *   - Free trial: trial-eligible chains only (permanent: BNB Chain, Base;
+ *     time-windowed: Mantle), capped at TRIAL_MAX_RECIPIENTS rows. Each row
+ *     burns its own trial credit and passes the same caps, so it equals N
+ *     single /send calls. Eligibility is always derived via isTrialChainAllowed.
  *   - Auth modes mirror /send:
  *       (A/B) Owner EIP-191 signature with intent-bound challenge.
  *       (C)   apiKey only — server-mediated MCP path. The intent fp is
@@ -66,6 +67,7 @@ import {
   type AgenticToken,
 } from "@/app/lib/agentic-wallet-sign";
 import { runHooks } from "@/app/lib/hooks";
+import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 import type { Address, Hex } from "viem";
 
 export const runtime = "nodejs";
@@ -76,13 +78,18 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const MAX_RECIPIENTS = 20;
-/** Chains the free trial can batch on — the same sponsored set /send allows
- *  (BNB Chain + Avalanche). Every other chain still needs paid multichain. */
-const TRIAL_BATCH_CHAINS = new Set(["bnb", "avax"]);
 /** Trial batches are capped tighter than paid ones. Each row still burns a
  *  trial credit and passes the same per-tx / daily caps, so a trial batch is
  *  exactly N single sends in one call — never a bigger blast radius. */
 const TRIAL_MAX_RECIPIENTS = 5;
+
+/** Derives a comma-separated description of chains currently eligible for trial batch.
+ *  Called only when building a rejection message so it stays accurate over time. */
+function currentTrialChainsDesc(atTime: Date = new Date()): string {
+  const candidates = ["bnb", "base", "avax", "mantle"] as const;
+  const allowed = candidates.filter((c) => isTrialChainAllowed(c, atTime));
+  return allowed.length > 0 ? allowed.join(", ") : "none currently";
+}
 const IDEMPOTENCY_TTL_SEC = 10 * 60;
 
 interface RecipientRow {
@@ -466,7 +473,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const sub = await getSubscription(owner);
   // Batch tiers:
   //   paid multichain → every batchable chain, up to MAX_RECIPIENTS rows.
-  //   free trial      → the sponsored trial chains (BNB + Avalanche) only,
+  //   free trial      → trial-eligible chains (derived via isTrialChainAllowed),
   //                     capped at TRIAL_MAX_RECIPIENTS rows.
   // A trial batch is exactly N single /send calls in one request: each row
   // burns its own trial credit, passes the same per-tx + daily caps, and the
@@ -476,13 +483,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const trialBatchAllowed =
     !paidScope &&
     !!sub?.trialApiKey &&
-    TRIAL_BATCH_CHAINS.has(body.chain) &&
+    isTrialChainAllowed(body.chain) &&
     rows.length <= TRIAL_MAX_RECIPIENTS;
   if (!paidScope && !trialBatchAllowed) {
     const why = !sub?.trialApiKey
       ? "Batch sends require an active trial or a paid subscription."
-      : !TRIAL_BATCH_CHAINS.has(body.chain)
-        ? `Trial batches settle on BNB Chain + Avalanche only — got "${body.chain}". Use a paid Multichain plan for other chains.`
+      : !isTrialChainAllowed(body.chain)
+        ? `Trial batches are limited to trial-eligible chains (currently: ${currentTrialChainsDesc()}) — got "${body.chain}". Use a paid Multichain plan for other chains.`
         : `Trial batches are capped at ${TRIAL_MAX_RECIPIENTS} recipients (you sent ${rows.length}). Split the batch, or upgrade for up to ${MAX_RECIPIENTS}.`;
     return NextResponse.json(
       { error: "SUBSCRIPTION_REQUIRED", message: why },

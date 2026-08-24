@@ -74,6 +74,7 @@ import { explorerAddressUrl, explorerLabel } from "@/app/lib/eip7702";
 import { AgenticWalletEarnSection } from "@/app/dashboard/components/AgenticWalletEarnSection";
 import { AgenticWalletBridgeModal } from "@/app/dashboard/components/AgenticWalletBridgeModal";
 import { useDashboardIdentity } from "../identity-context";
+import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 
 export interface TreasuryViewProps {
   /** Connected owner address (null until wallet connects). */
@@ -108,10 +109,6 @@ const CHAIN_META: ChainMeta[] = [
   { key: "base",      name: "Base",       token: "ETH",   color: "#0052FF", depositable: true },
   { key: "robinhood", name: "Robinhood Chain", token: "ETH", color: "#00C805", depositable: true },
 ];
-
-// Chains a trial-scoped account can transact on (BNB + Avalanche, mirroring
-// the rest of the dashboard's trial gating). Multichain unlocks all 12.
-const TRIAL_CHAINS = new Set(["bnb", "avax"]);
 
 const LINK_CHAINS = ["eth", "avax", "arbitrum"] as const;
 type LinkChain = (typeof LINK_CHAINS)[number];
@@ -364,7 +361,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
   );
 
   const visibleChains = useMemo(
-    () => (isMultichain ? CHAIN_META : CHAIN_META.filter((c) => TRIAL_CHAINS.has(c.key))),
+    () => (isMultichain ? CHAIN_META : CHAIN_META.filter((c) => isTrialChainAllowed(c.key))),
     [isMultichain],
   );
 
