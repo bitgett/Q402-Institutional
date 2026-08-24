@@ -75,6 +75,7 @@ import { AgenticWalletEarnSection } from "@/app/dashboard/components/AgenticWall
 import { AgenticWalletBridgeModal } from "@/app/dashboard/components/AgenticWalletBridgeModal";
 import { useDashboardIdentity } from "../identity-context";
 import { isTrialChainAllowed } from "@/app/lib/trial-guards";
+import { getTrialChainLabel } from "@/app/lib/trial-chain-label";
 
 export interface TreasuryViewProps {
   /** Connected owner address (null until wallet connects). */
@@ -472,7 +473,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
             </div>
             <div style={{ color: v2.muted, fontSize: fs.body, marginTop: 6, marginBottom: 18 }}>
               Gas Tank, Q402 Yield, and CCIP liquidity across{" "}
-              {isMultichain ? "12 networks" : "BNB + Avalanche (trial)"}.
+              {isMultichain ? "12 networks" : `${getTrialChainLabel()} (trial)`}.
               {demoMode && " Sample figures shown — connect a wallet to load live balances."}
             </div>
           </div>
@@ -764,7 +765,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                       ? `${DEMO_ROW_KEYS.length} active networks · sample data`
                       : isMultichain
                         ? `${CHAIN_META.length} networks · deposit to fund gas`
-                        : "Trial · BNB + Avax"
+                        : `Trial · ${getTrialChainLabel()}`
                   }
                 />
               </div>
@@ -1046,7 +1047,7 @@ function ScopeChipBadge({ isMultichain }: { isMultichain: boolean }) {
         whiteSpace: "nowrap",
       }}
     >
-      {isMultichain ? "Multichain · 12 chains" : "Trial · BNB + Avax"}
+      {isMultichain ? "Multichain · 12 chains" : `Trial · ${getTrialChainLabel()}`}
     </span>
   );
 }

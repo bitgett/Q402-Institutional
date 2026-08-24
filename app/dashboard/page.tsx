@@ -40,6 +40,7 @@ import {
 } from "./v2/identity-context";
 import { getAuthCreds, clearAuthCache, getActionAuth } from "../lib/auth-client";
 import { TRIAL_CREDITS } from "../lib/feature-flags";
+import { getTrialChainLabel, getTrialChainSentence } from "../lib/trial-chain-label";
 import { custodialOnboardingEnabled } from "../lib/custodial-flags";
 
 // Must mirror TIER_CREDITS / TIER_PLANS in app/lib/blockchain.ts — the server
@@ -733,7 +734,7 @@ export default function DashboardPage() {
 
           <h1 className="text-2xl font-bold mb-1">Welcome, {emailSession.email.split("@")[0]}</h1>
           <p className="text-white/60 text-sm mb-8">
-            Free trial active — {TRIAL_CREDITS.toLocaleString()} sponsored TX on BNB Chain + Avalanche.
+            Free trial active — {TRIAL_CREDITS.toLocaleString()} sponsored TX on {getTrialChainSentence()}.
           </p>
 
           {/* Trial summary card — sponsored TX gauge + days left + chain badge */}
@@ -780,7 +781,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between mb-2">
               <div className="text-[10px] uppercase tracking-widest text-white/45 font-semibold">Trial API Key</div>
               <span className="text-[10px] font-bold uppercase tracking-widest text-yellow bg-yellow/15 border border-yellow/40 rounded-sm px-1.5 py-0.5">
-                BNB + Avax
+                {getTrialChainLabel()}
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -965,7 +966,7 @@ export default function DashboardPage() {
   const pct = Math.min(100, Math.max(0, Math.round((1 - remainingCredits / Math.max(baseCredits, 1)) * 100)));
   // used = base minus remaining (clamped ≥ 0), consistent with pct.
   const usedCredits = Math.max(0, baseCredits - remainingCredits);
-  const daysLeft = expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000) : null;
+  const daysLeft = expiresAt ? Math.max(0, Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000)) : null;
 
   // ── Action handles (wired into the identity context) ──────────────────────
   async function rotateKey(scope: "trial" | "paid") {

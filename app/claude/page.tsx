@@ -23,6 +23,7 @@ import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
 import { MCP_VERSION } from "@/app/lib/version";
 import { MCP_INSTALL, MCP_CLIENTS } from "@/app/lib/mcp-clients";
+import { getTrialChainSentence } from "@/app/lib/trial-chain-label";
 
 const INK = "#E6EAF2";
 const MUT = "rgba(230,234,242,0.60)";
@@ -70,7 +71,7 @@ const MODES: { tag: string; title: string; desc: React.ReactNode; env: string[];
   {
     tag: "Mode C",
     title: "Server signs for you",
-    desc: <><span style={{ color: YELLOW }}>No PK in env.</span> No MetaMask popup. Best for AI agents. Free-trial keys work here too (BNB Chain + Avalanche).</>,
+    desc: <><span style={{ color: YELLOW }}>No PK in env.</span> No MetaMask popup. Best for AI agents. Free-trial keys work here too ({getTrialChainSentence()}).</>,
     // Q402_ENABLE_REAL_PAYMENTS=1 is NOT optional: without it every q402_pay
     // returns a sandbox hash and no funds move. Free-trial users hold a
     // q402_live_ TRIAL key, which belongs in its own slot — pasting it into the

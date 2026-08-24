@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { SDK_VERSION, MCP_VERSION } from "@/app/lib/version";
 import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
+import { getTrialChainLabel, getTrialChainSentence } from "@/app/lib/trial-chain-label";
 
 const NAV = [
   { id: "overview",       label: "Overview",        icon: "○" },
@@ -477,7 +478,7 @@ export default function DocsPage() {
               <div className="rounded-xl border border-yellow/20 bg-yellow/[0.04] px-4 py-3">
                 <p className="text-yellow font-semibold text-sm mb-1">Trial API Key</p>
                 <p className="text-white/70 text-xs leading-relaxed">
-                  BNB + Avalanche · {TRIAL_CREDITS.toLocaleString()} sponsored TX · Q402 pays gas. <a className="text-yellow hover:underline" href="/event">/event</a>.
+                  {getTrialChainLabel()} · {TRIAL_CREDITS.toLocaleString()} sponsored TX · Q402 pays gas. <a className="text-yellow hover:underline" href="/event">/event</a>.
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
@@ -488,14 +489,14 @@ export default function DocsPage() {
               </div>
             </div>
             <Callout type="tip">
-              Trial keys settle on BNB Chain + Avalanche (USDC on both; USDT on BNB); other chains return <code className="text-orange-300">TRIAL_BNB_ONLY</code>. Use Multichain for those.
+              Trial keys settle on {getTrialChainSentence()} (USDC + USDT on BNB + Base); other chains return <code className="text-orange-300">TRIAL_BNB_ONLY</code>. Use Multichain for those.
             </Callout>
 
             <h3 className="text-xs font-semibold text-white/50 uppercase tracking-widest mb-3 mt-6">1 · Load the SDK</h3>
             <CodeBlock lang="html" code={`<script src="https://q402.quackai.ai/q402-sdk.js"></script>`} />
 
-            <h3 className="text-xs font-semibold text-white/50 uppercase tracking-widest mb-3">2a · Trial key — sponsored payment (BNB + Avalanche)</h3>
-            <CodeBlock lang="javascript" code={`// Trial keys cover BNB Chain + Avalanche. No Gas Tank needed — Q402 sponsors gas.
+            <h3 className="text-xs font-semibold text-white/50 uppercase tracking-widest mb-3">{`2a · Trial key — sponsored payment (${getTrialChainSentence()})`}</h3>
+            <CodeBlock lang="javascript" code={`// Trial keys cover ${getTrialChainSentence()}. No Gas Tank needed — Q402 sponsors gas.
 const q402 = new Q402Client({
   apiKey: "q402_live_YOUR_TRIAL_KEY",   // from /event (your Trial API Key)
   chain:  "bnb",
@@ -757,7 +758,7 @@ Q402_MULTICHAIN_API_KEY=q402_live_...`}</pre>
 # setups stay in sandbox automatically.
 
 # ── API key (pick one or both for auto-routing) ──
-Q402_TRIAL_API_KEY=          # Free Trial, BNB + Avalanche (from /event)
+Q402_TRIAL_API_KEY=          # Free Trial, ${getTrialChainSentence()} (from /event)
 Q402_MULTICHAIN_API_KEY=     # Paid Multichain, all 12 chains (from /payment)
 
 # ── Signing path — pick ONE of Mode A / B / C ──
@@ -950,7 +951,7 @@ Claude → q402_receipt → verified: true · signed by 0xfc77...74ff466`} />
             <p className="text-white/70 text-sm mb-5">
               API key goes in the request body&apos;s <code className="text-yellow text-xs">apiKey</code> field.
               Sandbox keys (<code className="text-yellow text-xs">q402_test_*</code>) on wallet connect.
-              Live keys (<code className="text-yellow text-xs">q402_live_*</code>) from <a className="text-yellow hover:underline" href="/event">/event</a> (Trial, BNB + Avax)
+              Live keys (<code className="text-yellow text-xs">q402_live_*</code>) from <a className="text-yellow hover:underline" href="/event">/event</a> (Trial, {getTrialChainLabel()})
               or <a className="text-yellow hover:underline" href="/payment">/payment</a> (Multichain, 12 chains).
             </p>
             <CodeBlock lang="json" code={`// POST /api/relay
@@ -1412,7 +1413,7 @@ const signature = await signer.signTypedData(domain, types, {
               },
               {
                 q: "How do I get an API key?",
-                a: `Connect a wallet → sandbox key (q402_test_*). For a live key: /event (Trial, BNB + Avalanche, ${TRIAL_CREDITS.toLocaleString()} TX free) or /payment (Multichain, 12 chains).`
+                a: `Connect a wallet → sandbox key (q402_test_*). For a live key: /event (Trial, ${getTrialChainSentence()}, ${TRIAL_CREDITS.toLocaleString()} TX free) or /payment (Multichain, 12 chains).`
               },
               {
                 q: "How does billing work?",
