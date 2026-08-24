@@ -128,7 +128,7 @@ token addresses, and EIP-712 domains, per chain. Reference sender-contract sourc
 ## Develop
 
 ```bash
-git clone https://github.com/bitgett/Q402-Institutional.git
+git clone https://github.com/quackai-org/Q402-Institutional.git
 cd Q402-Institutional && npm install
 cp .env.example .env.local   # fill in the values you have; .env* is gitignored
 npm run dev                  # http://localhost:3000
