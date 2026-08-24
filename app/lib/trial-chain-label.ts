@@ -39,3 +39,22 @@ export function getTrialChainSentence(atTime: Date = new Date()): string {
   if (isMantleActive(atTime)) parts.push("Mantle");
   return parts.join(" + ");
 }
+
+/**
+ * The trial-eligible chain KEYS at `atTime`, for narrowing UI pickers.
+ *
+ * getTrialChainLabel()/Sentence() cover copy; this covers the values a
+ * picker is allowed to offer. Both derive from the same window constants,
+ * so a picker can never drift from the sentence printed above it — which
+ * is exactly what happened when WalletsView hardcoded ["bnb","avax"] and
+ * kept offering Avalanche after its trial ended on 2026-08-11 while Base
+ * and Mantle were unreachable from the deposit and send modals.
+ *
+ * Mirrors isTrialChainAllowed() in trial-guards.ts. Kept here so client
+ * components can import it without pulling server-side feature flags.
+ */
+export function getTrialChainKeys(atTime: Date = new Date()): ("bnb" | "base" | "mantle")[] {
+  const keys: ("bnb" | "base" | "mantle")[] = ["bnb", "base"];
+  if (isMantleActive(atTime)) keys.push("mantle");
+  return keys;
+}
