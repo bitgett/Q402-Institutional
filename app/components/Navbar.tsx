@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import WalletButton from "./WalletButton";
@@ -39,9 +38,8 @@ export default function Navbar() {
       <style>{`
         .q-nav-shell { position: sticky; top: 14px; z-index: 60; padding: 0 24px; }
         .q-nav { max-width: 1200px; margin: 14px auto 0; background: var(--q-navy); color: var(--q-on-navy); border-radius: 18px; box-shadow: var(--q-shadow-nav); display: flex; align-items: center; gap: 8px; padding: 12px 14px 12px 18px; }
-        .q-brand { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
-        .q-brand-mark { width: 30px; height: 30px; border-radius: 8px; display: block; box-shadow: 0 0 0 1px rgba(255,255,255,0.06); }
-        .q-brand-word { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: #fff; }
+        .q-brand { display: inline-flex; align-items: center; flex-shrink: 0; }
+        .q-brand-lockup { display: block; height: 40px; width: auto; }
         .q-nav-links { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
         .q-nav-link { font-size: 14.5px; font-weight: 500; color: var(--q-on-navy-70); padding: 8px 12px; border-radius: 9px; }
         .q-nav-link:hover { color: #fff; background: rgba(255,255,255,0.06); }
@@ -56,16 +54,14 @@ export default function Navbar() {
 
       <div className="q-nav-shell">
         <nav className="q-nav">
-          {/* Brand: Quack logomark left of "Q402" wordmark */}
+          {/* Brand lockup: mark + Q402 wordmark in one SVG (white-on-navy cut) */}
           <Link href="/" aria-label="Q402 home" className="q-brand">
-            <Image
-              src="/quack-logomark.png"
-              alt="Quack logomark"
-              width={30}
-              height={30}
-              className="q-brand-mark"
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/q402-lockup-h-white-on-navy.svg"
+              alt="Q402"
+              className="q-brand-lockup"
             />
-            <span className="q-brand-word">Q402</span>
           </Link>
 
           {/* Desktop nav */}

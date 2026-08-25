@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import RegisterModal from "./RegisterModal";
@@ -56,8 +55,8 @@ export default function Footer() {
         .q-foot-lgl { font-size: 12.5px; color: var(--q-on-navy-55); }
         .q-foot-soc { display: flex; gap: 18px; font-size: 13px; color: var(--q-on-navy-70); }
         .q-foot-soc a:hover { color: #fff; }
-        .q-brand-foot { display: inline-flex; align-items: center; gap: 10px; }
-        .q-brand-foot .word { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: #fff; }
+        .q-brand-foot { display: inline-flex; align-items: center; }
+        .q-brand-foot-lockup { display: block; height: 40px; width: auto; }
         @media (max-width: 900px) { .q-foot-grid { grid-template-columns: 1fr 1fr; gap: 30px; } }
         @media (max-width: 560px) { .q-foot-wrap { padding: 0 18px; } }
       `}</style>
@@ -67,15 +66,14 @@ export default function Footer() {
           <div className="q-foot-grid">
             {/* Brand column */}
             <div className="q-foot-brand">
+              {/* Brand lockup: mark + Q402 wordmark in one SVG (white-on-navy cut) */}
               <Link href="/" className="q-brand-foot" aria-label="Q402 home">
-                <Image
-                  src="/quack-logomark.png"
-                  alt="Quack logomark"
-                  width={30}
-                  height={30}
-                  style={{ borderRadius: 8, boxShadow: "0 0 0 1px rgba(255,255,255,0.06)", display: "block" }}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/q402-lockup-h-white-on-navy.svg"
+                  alt="Q402"
+                  className="q-brand-foot-lockup"
                 />
-                <span className="word">Q402</span>
               </Link>
               <p>Gasless stablecoin payment infrastructure for AI agents and Web3 apps. EIP-712 + EIP-7702, live on mainnet. By Quack AI.</p>
               <span className="q-foot-status">
