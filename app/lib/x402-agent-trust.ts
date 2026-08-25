@@ -25,6 +25,7 @@ import { ERC8004_NETWORKS, ERC8004_ABI } from "@/app/lib/erc8004";
 import { readReputationSummary } from "@/app/lib/erc8004-reputation";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
 import { getRelayedTxs } from "@/app/lib/db";
+import { settlePaymentEIP3009 } from "@/app/lib/relayer";
 
 // ─── x402 constants (AC-1, AC-9 code↔doc table) ──────────────────────────────
 
@@ -272,67 +273,61 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
         },
         required: ["type", "method"],
       },
-    output: {
-      type: "object",
-      properties: {
-        type: { type: "string" },
-        example: {
-          type: "object",
-          properties: {
-        address: { type: "string" },
-        erc8004: {
-          type: "object",
-          required: ["isRegistered", "registrations", "source"],
-          properties: {
-            isRegistered: { type: "boolean" },
-            registrations: { type: "array" },
-            source: { type: "string" },
+      output: {
+        type: "object",
+        required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
+        properties: {
+          address: { type: "string" },
+          erc8004: {
+            type: "object",
+            required: ["isRegistered", "registrations", "source"],
+            properties: {
+              isRegistered: { type: "boolean" },
+              registrations: { type: "array" },
+              source: { type: "string" },
+            },
           },
-        },
-        reputation: {
-          oneOf: [
-            {
+          reputation: {
+            oneOf: [
+              {
+                type: "object",
+                properties: {
+                  feedbackCount: { type: "number" },
+                  summaryValue: { type: "string" },
+                  valueDecimals: { type: "number" },
+                  source: { type: "string" },
+                },
+              },
+              { type: "null" },
+            ],
+          },
+          onChainActivity: {
+            type: "object",
+            required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+            properties: {
+              txCountBucket: { type: "string" },
+              recentActivityDetected: { type: "boolean" },
+              recentActivityWindowBlocks: { type: "number" },
+              source: { type: "string" },
+            },
+          },
+          riskFlags: {
+            type: "array",
+            items: {
               type: "object",
+              required: ["flag", "severity", "evidence"],
               properties: {
-                feedbackCount: { type: "number" },
-                summaryValue: { type: "string" },
-                valueDecimals: { type: "number" },
-                source: { type: "string" },
+                flag: { type: "string" },
+                severity: { type: "string", enum: ["low", "medium", "high"] },
+                evidence: { type: "string" },
               },
             },
-            { type: "null" },
-          ],
-        },
-        onChainActivity: {
-          type: "object",
-          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
-          properties: {
-            txCountBucket: { type: "string" },
-            recentActivityDetected: { type: "boolean" },
-            recentActivityWindowBlocks: { type: "number" },
-            source: { type: "string" },
           },
-        },
-        riskFlags: {
-          type: "array",
-          items: {
-            type: "object",
-            required: ["flag", "severity", "evidence"],
-            properties: {
-              flag: { type: "string" },
-              severity: { type: "string", enum: ["low", "medium", "high"] },
-              evidence: { type: "string" },
-            },
-          },
-        },
-        receipt: { type: "string", pattern: "^atx_" },
-        paidAt: { type: "string", format: "date-time" },
-        priceUsdc: { type: "number" },
-          },
+          receipt: { type: "string", pattern: "^atx_" },
+          paidAt: { type: "string", format: "date-time" },
+          priceUsdc: { type: "number" },
         },
       },
-      required: ["type"],
-    },
     },
     required: ["input"],
   },
@@ -415,77 +410,71 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
         },
         required: ["type", "method"],
       },
-    output: {
-      type: "object",
-      properties: {
-        type: { type: "string" },
-        example: {
-          type: "object",
-          properties: {
-        address: { type: "string" },
-        erc8004: {
-          type: "object",
-          required: ["isRegistered", "registrations", "source"],
-          properties: {
-            isRegistered: { type: "boolean" },
-            registrations: { type: "array" },
-            source: { type: "string" },
+      output: {
+        type: "object",
+        required: ["address", "erc8004", "onChainActivity", "changeIndicators", "receipt", "paidAt", "priceUsdc"],
+        properties: {
+          address: { type: "string" },
+          erc8004: {
+            type: "object",
+            required: ["isRegistered", "registrations", "source"],
+            properties: {
+              isRegistered: { type: "boolean" },
+              registrations: { type: "array" },
+              source: { type: "string" },
+            },
           },
-        },
-        reputation: {
-          oneOf: [
-            {
+          reputation: {
+            oneOf: [
+              {
+                type: "object",
+                properties: {
+                  feedbackCount: { type: "number" },
+                  summaryValue: { type: "string" },
+                  valueDecimals: { type: "number" },
+                  source: { type: "string" },
+                },
+              },
+              { type: "null" },
+            ],
+          },
+          onChainActivity: {
+            type: "object",
+            required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+            properties: {
+              txCountBucket: { type: "string" },
+              recentActivityDetected: { type: "boolean" },
+              recentActivityWindowBlocks: { type: "number" },
+              source: { type: "string" },
+            },
+          },
+          riskFlags: {
+            type: "array",
+            items: {
               type: "object",
+              required: ["flag", "severity", "evidence"],
               properties: {
-                feedbackCount: { type: "number" },
-                summaryValue: { type: "string" },
-                valueDecimals: { type: "number" },
-                source: { type: "string" },
+                flag: { type: "string" },
+                severity: { type: "string", enum: ["low", "medium", "high"] },
+                evidence: { type: "string" },
               },
             },
-            { type: "null" },
-          ],
-        },
-        onChainActivity: {
-          type: "object",
-          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
-          properties: {
-            txCountBucket: { type: "string" },
-            recentActivityDetected: { type: "boolean" },
-            recentActivityWindowBlocks: { type: "number" },
-            source: { type: "string" },
           },
-        },
-        riskFlags: {
-          type: "array",
-          items: {
+          changeIndicators: {
             type: "object",
-            required: ["flag", "severity", "evidence"],
+            required: ["reputation_delta", "new_risk_flags", "activity_delta_7d", "identity_events"],
             properties: {
-              flag: { type: "string" },
-              severity: { type: "string", enum: ["low", "medium", "high"] },
-              evidence: { type: "string" },
+              reputation_delta: { oneOf: [{ type: "number" }, { type: "null" }] },
+              new_risk_flags: { type: "array", items: { type: "string" } },
+              activity_delta_7d: { oneOf: [{ type: "number" }, { type: "null" }] },
+              identity_events: { type: "array", items: { type: "string" } },
             },
           },
-        },
-        changeIndicators: {
-          type: "object",
-          required: ["reputation_delta", "new_risk_flags", "activity_delta_7d", "identity_events"],
-          properties: {
-            reputation_delta: { oneOf: [{ type: "number" }, { type: "null" }] },
-            new_risk_flags: { type: "array", items: { type: "string" } },
-            activity_delta_7d: { oneOf: [{ type: "number" }, { type: "null" }] },
-            identity_events: { type: "array", items: { type: "string" } },
-          },
-        },
-        receipt: { type: "string", pattern: "^atx_" },
-        paidAt: { type: "string", format: "date-time" },
-        priceUsdc: { type: "number" },
-          },
+          receipt: { type: "string", pattern: "^atx_" },
+          paidAt: { type: "string", format: "date-time" },
+          priceUsdc: { type: "number" },
         },
       },
-      required: ["type"],
-    },
     },
     required: ["input"],
   },
@@ -554,55 +543,49 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
         },
         required: ["type", "method"],
       },
-    output: {
-      type: "object",
-      properties: {
-        type: { type: "string" },
-        example: {
-          type: "object",
-          properties: {
-        address: { type: "string" },
-        erc8004: {
-          type: "object",
-          required: ["isRegistered", "registrations", "source"],
-          properties: {
-            isRegistered: { type: "boolean" },
-            registrations: { type: "array" },
-            source: { type: "string" },
-          },
-        },
-        reputation: {
-          oneOf: [
-            {
-              type: "object",
-              properties: {
-                feedbackCount: { type: "number" },
-                summaryValue: { type: "string" },
-                valueDecimals: { type: "number" },
-                source: { type: "string" },
-              },
+      output: {
+        type: "object",
+        required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
+        properties: {
+          address: { type: "string" },
+          erc8004: {
+            type: "object",
+            required: ["isRegistered", "registrations", "source"],
+            properties: {
+              isRegistered: { type: "boolean" },
+              registrations: { type: "array" },
+              source: { type: "string" },
             },
-            { type: "null" },
-          ],
-        },
-        onChainActivity: {
-          type: "object",
-          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
-          properties: {
-            txCountBucket: { type: "string" },
-            recentActivityDetected: { type: "boolean" },
-            recentActivityWindowBlocks: { type: "number" },
-            source: { type: "string" },
           },
-        },
-        receipt: { type: "string", pattern: "^atx_" },
-        paidAt: { type: "string", format: "date-time" },
-        priceUsdc: { type: "number" },
+          reputation: {
+            oneOf: [
+              {
+                type: "object",
+                properties: {
+                  feedbackCount: { type: "number" },
+                  summaryValue: { type: "string" },
+                  valueDecimals: { type: "number" },
+                  source: { type: "string" },
+                },
+              },
+              { type: "null" },
+            ],
           },
+          onChainActivity: {
+            type: "object",
+            required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+            properties: {
+              txCountBucket: { type: "string" },
+              recentActivityDetected: { type: "boolean" },
+              recentActivityWindowBlocks: { type: "number" },
+              source: { type: "string" },
+            },
+          },
+          receipt: { type: "string", pattern: "^atx_" },
+          paidAt: { type: "string", format: "date-time" },
+          priceUsdc: { type: "number" },
         },
       },
-      required: ["type"],
-    },
     },
     required: ["input"],
   },
@@ -817,69 +800,74 @@ export type SettleResult =
   | { ok: false; status: number; error: string };
 
 /**
- * Call CDP facilitator /verify then /settle using the x402 v2 VerifyRequest format.
- *
- * v2 flow (docs.cdp.coinbase.com/x402 → Facilitator API):
- *   - Accepts PAYMENT-SIGNATURE (v2) and X-PAYMENT (v1 legacy) headers. AC-2.
- *   - Header value is a base64-encoded JSON paymentPayload; decoded and sent as an
- *     object to CDP (not as a raw base64 string as in v1). AC-3, AC-4.
- *   - VerifyRequest shape: {x402Version:2, paymentPayload:<decoded object>,
- *     paymentRequirements:<v2 shape>}. AC-4.
- *   - Extensions round-trip verbatim from paymentPayload to the VerifyRequest,
- *     avoiding extension_echo_mismatch. AC-3.
- *
- * Any failure → returns ok=false with the raw facilitator invalidReason. AC-5.
- * A failed settle NEVER returns 200 or trust data. AC-2.
+ * Internal: self-built EIP-3009 relayer fallback for Base (x402 exact/USDC).
+ * Parses the x402 v2 paymentPayload, extracts ERC-3009 authorization fields,
+ * and broadcasts USDC.transferWithAuthorization() via the self-built relayer EOA.
+ * Called when CDP is unavailable (5xx) or unconfigured. AC-3.
  */
-export async function settleViaFacilitator(
-  req: NextRequest,
-  address: string,
-  priceAtomic: string = X402_PRICE_ATOMIC,
-  _priceUsdc: number = X402_PRICE_USDC,
+async function _settleViaBuiltInRelayer(
+  paymentPayload: unknown,
+  _priceAtomic: string,
 ): Promise<SettleResult> {
-  const paymentHeader = req.headers.get("payment-signature") || req.headers.get("x-payment");
-  if (!paymentHeader) {
-    return { ok: false, status: 402, error: "missing payment header" };
-  }
-  if (!CDP_API_KEY_ID || !CDP_API_KEY_SECRET) {
-    return { ok: false, status: 503, error: "CDP facilitator not configured (CDP_API_KEY_ID or CDP_API_KEY_SECRET unset)" };
-  }
-  if (!X402_PAY_TO) {
-    return { ok: false, status: 503, error: "X402_PAYTO_ADDRESS not configured" };
-  }
-
-  // Decode base64 payment header to object (v2 paymentPayload). AC-3.
-  let paymentPayload: unknown;
   try {
-    const decoded = Buffer.from(paymentHeader, "base64").toString("utf-8");
-    paymentPayload = JSON.parse(decoded);
-  } catch {
-    return { ok: false, status: 402, error: "invalid payment header: could not decode base64 JSON" };
+    const outer = paymentPayload as Record<string, unknown>;
+    const inner = outer.payload as Record<string, unknown> | undefined;
+    const authorization = inner?.authorization as Record<string, unknown> | undefined;
+    const signature = inner?.signature as string | undefined;
+
+    if (!authorization || !signature) {
+      return { ok: false, status: 402, error: "fallback: x402 payload missing authorization or signature" };
+    }
+
+    const from = authorization.from as string;
+    const to = authorization.to as string;
+    const value = authorization.value as string;
+    const validAfter = (authorization.validAfter as string) ?? "0";
+    const validBefore = authorization.validBefore as string;
+    const nonce = authorization.nonce as string;
+
+    if (!from || !to || !value || !validBefore || !nonce) {
+      return { ok: false, status: 402, error: "fallback: missing required authorization fields" };
+    }
+
+    const result = await settlePaymentEIP3009({
+      from,
+      to,
+      amount: BigInt(value),
+      validAfter: BigInt(validAfter),
+      validBefore: BigInt(validBefore),
+      nonce,
+      sig: signature,
+      chainKey: "base",
+      token: "USDC",
+    });
+
+    if (!result.success) {
+      return { ok: false, status: 502, error: `fallback relayer: ${result.error ?? "settlement failed"}` };
+    }
+
+    return { ok: true, txHash: result.txHash ?? "", payer: from };
+  } catch (e) {
+    return { ok: false, status: 502, error: `fallback error: ${e instanceof Error ? e.message : String(e)}` };
   }
+}
 
-  // v2 paymentRequirements: mirrors the accepts entry we advertised. AC-4.
-  // No maxAmountRequired, no resource field, no builderCode inside.
-  const paymentRequirements = {
-    scheme: "exact",
-    network: AGENT_TRUST_NETWORK,
-    asset: USDC_BASE_ADDRESS,
-    amount: priceAtomic,
-    payTo: X402_PAY_TO,
-    maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-    extra: {
-      name: USDC_TOKEN_NAME,
-      version: USDC_TOKEN_VERSION,
-    },
-  };
+/**
+ * Internal: call CDP /verify then /settle.
+ * Returns ok=false with status 502 on CDP server errors (5xx/network) so the caller
+ * can attempt the self-built relayer fallback; returns 402 for payment-validation failures.
+ */
+async function _cdpVerifyAndSettle(
+  paymentPayloadForCdp: unknown,
+  paymentRequirements: Record<string, unknown>,
+): Promise<SettleResult> {
+  const CDP_HOST = "api.cdp.coinbase.com";
 
-  // v2 VerifyRequest body. AC-4.
   const verifyRequestBody = {
     x402Version: 2,
-    paymentPayload,
+    paymentPayload: paymentPayloadForCdp,
     paymentRequirements,
   };
-
-  const CDP_HOST = "api.cdp.coinbase.com";
 
   // Step 1: verify — ref: docs.cdp.coinbase.com/x402 → Facilitator API → POST /verify
   let verifyResp: { isValid?: boolean; invalidReason?: string | null; payer?: string };
@@ -901,7 +889,9 @@ export async function settleViaFacilitator(
     });
     if (!vr.ok) {
       const body = await vr.text().catch(() => "");
-      return { ok: false, status: 402, error: `facilitator verify HTTP ${vr.status}: ${body.slice(0, 120)}` };
+      // 5xx = CDP server error → signal caller to try fallback
+      const statusOut = vr.status >= 500 ? 502 : 402;
+      return { ok: false, status: statusOut, error: `facilitator verify HTTP ${vr.status}: ${body.slice(0, 120)}` };
     }
     verifyResp = (await vr.json()) as { isValid?: boolean; invalidReason?: string | null; payer?: string };
   } catch (e) {
@@ -912,7 +902,7 @@ export async function settleViaFacilitator(
     return { ok: false, status: 402, error: verifyResp.invalidReason ?? "payment verification failed" };
   }
 
-  // Step 2: settle — AC-2: only reached after confirmed-valid payment
+  // Step 2: settle — only reached after confirmed-valid payment
   // ref: docs.cdp.coinbase.com/x402 → Facilitator API → POST /settle
   let settleResp: { success?: boolean; txHash?: string; payer?: string; error?: string };
   try {
@@ -933,7 +923,8 @@ export async function settleViaFacilitator(
     });
     if (!sr.ok) {
       const body = await sr.text().catch(() => "");
-      return { ok: false, status: 402, error: `facilitator settle HTTP ${sr.status}: ${body.slice(0, 120)}` };
+      const statusOut = sr.status >= 500 ? 502 : 402;
+      return { ok: false, status: statusOut, error: `facilitator settle HTTP ${sr.status}: ${body.slice(0, 120)}` };
     }
     settleResp = (await sr.json()) as { success?: boolean; txHash?: string; payer?: string; error?: string };
   } catch (e) {
@@ -949,6 +940,90 @@ export async function settleViaFacilitator(
     txHash: settleResp.txHash ?? "",
     payer: verifyResp.payer ?? settleResp.payer ?? "",
   };
+}
+
+/**
+ * Settle an x402 payment for the agent-trust route family via CDP Facilitator.
+ *
+ * Settlement strategy:
+ *   1. Accepts PAYMENT-SIGNATURE (v2) and X-PAYMENT (v1 legacy) headers. AC-7.
+ *   2. Decodes base64 payment header → paymentPayload object.
+ *   3. Injects resource URL into paymentPayload before sending to CDP. AC-2.
+ *   4. If CDP is configured (CDP_API_KEY_ID + CDP_API_KEY_SECRET set), tries CDP first.
+ *      - CDP payment-validation failure (402) → propagated directly (no fallback).
+ *      - CDP server error (5xx/network) → falls back to self-built relayer. AC-3.
+ *   5. If CDP credentials are absent, uses self-built relayer directly. AC-3.
+ *
+ * AC-1: only this route family calls CDP; all other routes use the self-built relayer.
+ * Env: Q402_CDP_FACILITATOR_ROUTES (default "agent-trust") — set to "disabled" to force
+ * self-built relayer for all settlements (one-command rollback).
+ *
+ * A failed settle NEVER returns 200 or trust data.
+ */
+export async function settleViaFacilitator(
+  req: NextRequest,
+  address: string,
+  priceAtomic: string = X402_PRICE_ATOMIC,
+  _priceUsdc: number = X402_PRICE_USDC,
+): Promise<SettleResult> {
+  // AC-7: accept both v2 (PAYMENT-SIGNATURE) and v1 legacy (X-PAYMENT) headers.
+  const paymentHeader = req.headers.get("payment-signature") || req.headers.get("x-payment");
+  if (!paymentHeader) {
+    return { ok: false, status: 402, error: "missing payment header" };
+  }
+  if (!X402_PAY_TO) {
+    return { ok: false, status: 503, error: "X402_PAYTO_ADDRESS not configured" };
+  }
+
+  // Decode base64 payment header → object (v2 paymentPayload).
+  let paymentPayload: unknown;
+  try {
+    const decoded = Buffer.from(paymentHeader, "base64").toString("utf-8");
+    paymentPayload = JSON.parse(decoded);
+  } catch {
+    return { ok: false, status: 402, error: "invalid payment header: could not decode base64 JSON" };
+  }
+
+  // v2 paymentRequirements: mirrors the accepts entry we advertised. AC-4.
+  const paymentRequirements = {
+    scheme: "exact",
+    network: AGENT_TRUST_NETWORK,
+    asset: USDC_BASE_ADDRESS,
+    amount: priceAtomic,
+    payTo: X402_PAY_TO,
+    maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+    extra: {
+      name: USDC_TOKEN_NAME,
+      version: USDC_TOKEN_VERSION,
+    },
+  };
+
+  // AC-2: inject resource URL so CDP Bazaar can index and validate this call.
+  const pathname = new URL(req.url).pathname;
+  const resourceUrl = `${X402_ORIGIN}${pathname}`;
+  const paymentPayloadForCdp = {
+    ...(paymentPayload as Record<string, unknown>),
+    resource: resourceUrl,
+  };
+
+  // AC-1: only agent-trust routes use CDP (env switch for one-command rollback).
+  const cdpEnabled =
+    !!(CDP_API_KEY_ID && CDP_API_KEY_SECRET) &&
+    (process.env.Q402_CDP_FACILITATOR_ROUTES ?? "agent-trust") !== "disabled";
+
+  if (cdpEnabled) {
+    const cdpResult = await _cdpVerifyAndSettle(paymentPayloadForCdp, paymentRequirements);
+    if (cdpResult.ok) return cdpResult;
+
+    // 402 = payment itself is invalid (wrong amount, expired, etc.) — don't fallback.
+    if (cdpResult.status === 402) return cdpResult;
+
+    // 502 = CDP server error or network failure → fall back to self-built relayer. AC-3.
+  }
+
+  // AC-3 fallback: self-built Base EIP-3009 relayer.
+  // Used when: CDP is disabled, credentials absent, or CDP returned a server error.
+  return _settleViaBuiltInRelayer(paymentPayload, priceAtomic);
 }
 
 // ─── ERC-8004 identity lookup ──────────────────────────────────────────────────

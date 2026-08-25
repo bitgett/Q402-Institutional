@@ -51,6 +51,14 @@ vi.mock("@/app/lib/db", () => ({
   getRelayedTxs: vi.fn(async () => []),
 }));
 
+// Default: relayer returns failure (tests with invalid payloads never reach it anyway).
+vi.mock("@/app/lib/relayer", () => ({
+  settlePaymentEIP3009: vi.fn(async () => ({
+    success: false,
+    error: "relayer not configured in test (default mock)",
+  })),
+}));
+
 // Avoid actual RPC calls: mock viem createPublicClient to return balanceOf=0
 vi.mock("viem", async (importOriginal) => {
   const orig = await importOriginal<typeof import("viem")>();
@@ -108,7 +116,6 @@ import * as x402Lib from "@/app/lib/x402-agent-trust";
 import { GET } from "@/app/api/x402/agent-trust/[address]/route";
 import { rateLimit } from "@/app/lib/ratelimit";
 import { kv } from "@vercel/kv";
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const TEST_ADDRESS = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
@@ -651,5 +658,345 @@ describe("AC-B4: changeIndicators", () => {
     }];
     const indicators = await computeChangeIndicators(TEST_ADDRESS, trust, flags);
     expect(indicators.new_risk_flags).toContain("no_8004_identity");
+  });
+});
+
+// ── Helper: a minimal valid x402 v2 payload with ERC-3009 authorization ───────
+
+function makeValidX402Payload(overrides: Record<string, unknown> = {}): string {
+  const payload = {
+    x402Version: 2,
+    accepted: { scheme: "exact", network: "eip155:8453" },
+    payload: {
+      signature: "0xsig",
+      authorization: {
+        from: TEST_ADDRESS,
+        to: "0xpayto",
+        value: "20000",
+        validAfter: "0",
+        validBefore: "9999999999",
+        nonce: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+      },
+    },
+    ...overrides,
+  };
+  return Buffer.from(JSON.stringify(payload)).toString("base64");
+}
+
+// ── AC-2 (SCA-520): resource URL injected into paymentPayload for CDP ─────────
+
+describe("AC-2 (SCA-520): paymentPayload.resource present in CDP settle body", () => {
+  it("CDP verify request body contains paymentPayload.resource with the full route URL", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-ac2");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac2");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac2");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac2"),
+    }));
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => ({ success: false, error: "mock" })),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isValid: true, payer: "0xpayer", invalidReason: null }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, txHash: "0xtxac2", payer: "0xpayer" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    await settle(req, TEST_ADDRESS);
+
+    const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    // AC-2: paymentPayload.resource must be a non-empty string (the full resource URL)
+    expect(typeof verifyBody.paymentPayload.resource).toBe("string");
+    expect((verifyBody.paymentPayload.resource as string).length).toBeGreaterThan(0);
+    expect(verifyBody.paymentPayload.resource).toContain("/api/x402/agent-trust/");
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
+// ── AC-3 (SCA-520): fallback to self-built relayer on CDP failure ─────────────
+
+describe("AC-3 (SCA-520): fallback to self-built relayer when CDP is unavailable", () => {
+  it("CDP returns 5xx → self-built relayer completes settlement successfully", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-ac3a");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac3a");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac3a");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac3a"),
+    }));
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => ({
+        success: true,
+        txHash: "0xfallback5xx",
+      })),
+    }));
+
+    // CDP returns 5xx server error
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response("internal server error", { status: 500 }),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    // AC-3: fallback relayer must complete settlement — result is ok
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.txHash).toBe("0xfallback5xx");
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("CDP credentials not configured → self-built relayer completes settlement successfully", async () => {
+    // No CDP_API_KEY_ID / CDP_API_KEY_SECRET set
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac3b");
+    vi.resetModules();
+
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => ({
+        success: true,
+        txHash: "0xfallbacknocreds",
+      })),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    // AC-3: self-built relayer must handle settlement when CDP is unconfigured
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.txHash).toBe("0xfallbacknocreds");
+
+    // CDP endpoints must NOT be called when credentials are absent
+    const cdpCalls = fetchSpy.mock.calls.filter(
+      ([url]) => (url as string).includes("api.cdp.coinbase.com"),
+    );
+    expect(cdpCalls).toHaveLength(0);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("CDP returns 402 (invalid payment) → does NOT fallback to self-built relayer", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-ac3c");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac3c");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac3c");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac3c"),
+    }));
+    let relayerCalled = false;
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => {
+        relayerCalled = true;
+        return { success: true, txHash: "0xshouldnotreach" };
+      }),
+    }));
+
+    // CDP returns a payment-validation failure (402 = invalid payment)
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isValid: false, invalidReason: "expired payment" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    // Payment is genuinely invalid — must propagate error, not fallback
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("expired payment");
+    expect(relayerCalled).toBe(false);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
+// ── AC-1 (SCA-520): CDP only used on agent-trust route, not on BNB/others ─────
+
+describe("AC-1 (SCA-520): CDP settlement is exclusive to agent-trust routes", () => {
+  it("when CDP succeeds, self-built relayer is NOT called (no cross-contamination)", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-ac1");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac1");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac1");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac1"),
+    }));
+    let relayerCallCount = 0;
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => {
+        relayerCallCount++;
+        return { success: true, txHash: "0xrelayershouldbeskipped" };
+      }),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isValid: true, payer: "0xpayer", invalidReason: null }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, txHash: "0xcdptxac1", payer: "0xpayer" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.txHash).toBe("0xcdptxac1");
+
+    // AC-1: when CDP handles the settlement, self-built BNB/Base relayer is not invoked
+    expect(relayerCallCount).toBe(0);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("Q402_CDP_FACILITATOR_ROUTES=disabled forces self-built relayer (circuit-breaker)", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-ac1b");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac1b");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac1b");
+    vi.stubEnv("Q402_CDP_FACILITATOR_ROUTES", "disabled");
+    vi.resetModules();
+
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => ({
+        success: true,
+        txHash: "0xforcedrelayer",
+      })),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.txHash).toBe("0xforcedrelayer");
+
+    // With CDP disabled via env, no CDP calls should have been made
+    const cdpCalls = fetchSpy.mock.calls.filter(
+      ([url]) => (url as string).includes("api.cdp.coinbase.com"),
+    );
+    expect(cdpCalls).toHaveLength(0);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
+// ── AC-7 (SCA-520): v1 (X-PAYMENT) and v2 (PAYMENT-SIGNATURE) both accepted ──
+
+describe("AC-7 (SCA-520): v1 (X-PAYMENT) and v2 (PAYMENT-SIGNATURE) headers both work with CDP", () => {
+  async function runWithHeader(headerName: "x-payment" | "payment-signature"): Promise<{ ok: boolean; cdpCalled: boolean }> {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-ac7");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac7");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac7");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac7"),
+    }));
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => ({ success: false, error: "should not be called" })),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isValid: true, payer: "0xpayer", invalidReason: null }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, txHash: "0xtxac7", payer: "0xpayer" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { [headerName]: makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+    const cdpCalled = fetchSpy.mock.calls.some(
+      ([url]) => (url as string).includes("api.cdp.coinbase.com"),
+    );
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+
+    return { ok: result.ok, cdpCalled };
+  }
+
+  it("v2 PAYMENT-SIGNATURE header reaches CDP settlement and succeeds", async () => {
+    const { ok, cdpCalled } = await runWithHeader("payment-signature");
+    expect(ok).toBe(true);
+    expect(cdpCalled).toBe(true);
+  });
+
+  it("v1 X-PAYMENT header reaches CDP settlement and succeeds", async () => {
+    const { ok, cdpCalled } = await runWithHeader("x-payment");
+    expect(ok).toBe(true);
+    expect(cdpCalled).toBe(true);
   });
 });
