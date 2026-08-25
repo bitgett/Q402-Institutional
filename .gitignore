@@ -67,3 +67,7 @@ scripts/check-master.mjs
 # A2MCP relay key (secret — never commit)
 .a2mcp-relay-key.txt
 .a2mcp-owner.txt
+
+# Foundry build artifacts
+contracts/out/
+cache/
