@@ -1,42 +1,33 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import WalletButton from "./WalletButton";
-import NavDropdown, { Hex, type NavDropdownItem } from "./NavDropdown";
+import NavDropdown, { type NavDropdownItem } from "./NavDropdown";
 import MobileMenu from "./MobileMenu";
 import { EVENT_MODE } from "@/app/lib/feature-flags";
 
-/**
- * Navbar - fixed top bar, 72px tall, full-bleed so the brand mark (left) and the
- * WalletButton (right) keep their original viewport-edge positions. Flat
- * datasheet styling, house colors only (navy + #F5C518 + #5BC8FA).
- *
- * Composition: the flagship product pages (Agent Wallet, MCP server) lead the
- * Product menu; Developers holds the build resources; Grant and Visualization
- * are standalone links (no more single-item Community dropdown).
- */
-
 const PRODUCT_ITEMS: NavDropdownItem[] = [
-  { href: "/agents", label: "Agent Wallet", description: "Gasless, bounded spend for AI agents.", accent: "yellow" },
-  { href: "/claude", label: "MCP server", description: "Q402 in Claude, Codex, Cursor, Cline.", accent: "cyan", badge: { label: "NEW", color: "cyan" } },
+  { href: "/agents",        label: "Agent Wallet", description: "Gasless, bounded spend for AI agents." },
+  { href: "/claude",        label: "MCP server",   description: "Q402 in Claude, Codex, Cursor, Cline." },
   { href: "/#how-it-works", label: "How it works", description: "EIP-712 signing + facilitator relay, end to end." },
-  { href: "/#use-cases", label: "Use cases", description: "DeFi, AI agents, payments, payouts." },
-  { href: "/#pricing", label: "Pricing", description: "Per-30-day credits across all chains." },
+  { href: "/#use-cases",    label: "Use cases",    description: "DeFi, AI agents, payments, payouts." },
+  { href: "/#pricing",      label: "Pricing",      description: "Per-30-day credits across all chains." },
 ];
 
 const DEVELOPER_ITEMS: NavDropdownItem[] = [
-  { href: "/docs", label: "Docs", description: "SDK, API reference, quickstart." },
-  { href: "https://github.com/quackai-org/Q402-Institutional", label: "GitHub", description: "Open source: landing, relayer, SDK.", external: true },
+  { href: "/docs",                                              label: "Docs",   description: "SDK, API reference, quickstart." },
+  { href: "https://github.com/quackai-org/Q402-Institutional",  label: "GitHub", description: "Open source: landing, relayer, SDK.", external: true },
 ];
 
 const GROUPS = [
-  { label: "Product", items: PRODUCT_ITEMS },
+  { label: "Product",    items: PRODUCT_ITEMS },
   { label: "Developers", items: DEVELOPER_ITEMS },
 ];
 
 const LINKS = [
-  { href: "/grant", label: "Grant" },
+  { href: "/grant",         label: "Grant" },
   { href: "/visualization", label: "Visualization" },
 ];
 
@@ -44,60 +35,65 @@ export default function Navbar() {
   const pathname = usePathname();
 
   return (
-    <nav
-      className="fixed top-0 left-0 right-0 z-50 border-b border-white/10"
-      style={{ background: "rgba(7,11,20,0.8)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)" }}
-    >
-      <div className="w-full px-5 lg:px-8 h-[72px] flex items-center justify-between gap-4">
-        <style dangerouslySetInnerHTML={{ __html: `
-          .q402-navshine{position:absolute;inset:0;background:linear-gradient(110deg,transparent 32%,rgba(255,255,255,0.62) 50%,transparent 68%);transform:translateX(-130%);animation:q402NavShine 3.6s ease-in-out infinite;pointer-events:none;}
-          @keyframes q402NavShine{0%,55%{transform:translateX(-130%);}82%,100%{transform:translateX(130%);}}
-          @media(prefers-reduced-motion:reduce){.q402-navshine{animation:none;opacity:0;}}
-        ` }} />
-        {/* Brand - left corner, at the viewport edge (unchanged position) */}
-        <Link href="/" className="flex items-center gap-2.5 flex-shrink-0 group">
-          <span className="w-7 h-7 rounded-md bg-yellow flex items-center justify-center shadow-[0_0_12px_rgba(245,197,24,0.35)] transition-transform group-hover:scale-105">
-            <span className="w-3 h-3 rounded-sm bg-navy/90" />
-          </span>
-          <span className="text-yellow font-bold text-lg tracking-tight leading-none">Q402</span>
-          <span className="text-white/30 text-xs font-light hidden sm:block leading-none">by Quack AI</span>
-        </Link>
+    <>
+      <style>{`
+        .q-nav-shell { position: sticky; top: 14px; z-index: 60; padding: 0 24px; }
+        .q-nav { max-width: 1200px; margin: 14px auto 0; background: var(--q-navy); color: var(--q-on-navy); border-radius: 18px; box-shadow: var(--q-shadow-nav); display: flex; align-items: center; gap: 8px; padding: 12px 14px 12px 18px; }
+        .q-brand { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+        .q-brand-mark { width: 30px; height: 30px; border-radius: 8px; display: block; box-shadow: 0 0 0 1px rgba(255,255,255,0.06); }
+        .q-brand-word { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: #fff; }
+        .q-nav-links { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
+        .q-nav-link { font-size: 14.5px; font-weight: 500; color: var(--q-on-navy-70); padding: 8px 12px; border-radius: 9px; }
+        .q-nav-link:hover { color: #fff; background: rgba(255,255,255,0.06); }
+        .q-nav-link.active { color: #fff; }
+        .q-nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+        .q-btn-login { font-size: 14.5px; font-weight: 600; color: #fff; padding: 9px 18px; border-radius: 999px; border: 1.5px solid var(--q-on-navy-line); background: rgba(255,255,255,0.02); }
+        .q-btn-login:hover { background: rgba(255,255,255,0.08); }
+        .q-event-pill { font-size: 13px; font-weight: 700; color: var(--q-navy); background: var(--q-yellow); padding: 7px 14px; border-radius: 999px; margin-right: 4px; }
+        @media (max-width: 900px) { .q-nav-links { display: none !important; } }
+        @media (max-width: 560px) { .q-nav-shell { padding: 0 18px; } }
+      `}</style>
 
-        {/* Center nav - md and up */}
-        <div className="hidden md:flex items-center gap-0.5">
-          {EVENT_MODE && (
-            <Link
-              href="/event"
-              className="relative overflow-hidden inline-flex items-center mr-2 px-3.5 py-1.5 rounded-full text-[12.5px] font-extrabold tracking-wide text-navy bg-yellow shadow-[0_0_15px_rgba(245,197,24,0.45)] hover:shadow-[0_0_26px_rgba(245,197,24,0.8)] hover:scale-[1.03] transition-all"
-            >
-              <span className="relative z-10">Free trial</span>
-              <span aria-hidden className="q402-navshine" />
-            </Link>
-          )}
-          <NavDropdown label="Product" items={PRODUCT_ITEMS} />
-          <NavDropdown label="Developers" items={DEVELOPER_ITEMS} />
-          {LINKS.map((l) => {
-            const isActive = pathname === l.href;
-            return (
+      <div className="q-nav-shell">
+        <nav className="q-nav">
+          {/* Brand: Quack logomark left of "Q402" wordmark */}
+          <Link href="/" aria-label="Q402 home" className="q-brand">
+            <Image
+              src="/quack-logomark.png"
+              alt="Quack logomark"
+              width={30}
+              height={30}
+              className="q-brand-mark"
+            />
+            <span className="q-brand-word">Q402</span>
+          </Link>
+
+          {/* Desktop nav */}
+          <div className="q-nav-links">
+            {EVENT_MODE && (
+              <Link href="/event" className="q-event-pill">Free trial</Link>
+            )}
+            <NavDropdown label="Product"    items={PRODUCT_ITEMS} />
+            <NavDropdown label="Developers" items={DEVELOPER_ITEMS} />
+            {LINKS.map((l) => (
               <Link
                 key={l.href}
                 href={l.href}
-                className={`relative inline-flex items-center gap-1.5 px-3 py-2 text-sm font-semibold tracking-tight transition-all ${isActive ? "text-white [text-shadow:0_0_12px_rgba(245,197,24,0.4)]" : "text-white/60 hover:text-white hover:[text-shadow:0_0_12px_rgba(245,197,24,0.4)]"}`}
+                className={`q-nav-link${pathname === l.href ? " active" : ""}`}
               >
-                <Hex className="opacity-55" size={12} />
                 {l.label}
-                {isActive && <span aria-hidden className="absolute left-3 right-3 -bottom-0.5 h-px" style={{ background: "#F5C518" }} />}
               </Link>
-            );
-          })}
-        </div>
+            ))}
+          </div>
 
-        {/* Right - wallet + mobile trigger */}
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <WalletButton />
-          <MobileMenu groups={GROUPS} links={LINKS} eventMode={EVENT_MODE} />
-        </div>
+          {/* Right */}
+          <div className="q-nav-right">
+            <Link href="/dashboard" className="q-btn-login">Login</Link>
+            <WalletButton />
+            <MobileMenu groups={GROUPS} links={LINKS} eventMode={EVENT_MODE} />
+          </div>
+        </nav>
       </div>
-    </nav>
+    </>
   );
 }

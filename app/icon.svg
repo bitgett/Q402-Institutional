@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <rect x="2" y="2" width="28" height="28" rx="7" fill="#F5C518"/>
-  <rect x="12" y="12" width="8" height="8" rx="2" fill="#0B1220"/>
+  <!-- Navy rounded square, white Q — interim mark until SCA-479 delivers a designed Q402 icon -->
+  <rect x="2" y="2" width="28" height="28" rx="7" fill="#0F1D35"/>
+  <text x="16" y="22" text-anchor="middle" font-family="Gilroy, Inter, system-ui, sans-serif" font-size="18" font-weight="800" fill="#FFFFFF" letter-spacing="-0.5">Q</text>
 </svg>
