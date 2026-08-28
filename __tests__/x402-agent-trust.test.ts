@@ -174,6 +174,14 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     expect(res.status).toBe(402);
   });
 
+  it("returns 400 for an invalid address when payment header is present", async () => {
+    // Address validation runs after the paywall check (discovery probes must see 402).
+    // A paid request with an invalid address is rejected 400 before any settlement attempt.
+    const req = makeReq("not-an-address", { "x-payment": "dW5wYXJzZWFibGU=" });
+    const res = await GET(req, makeParams("not-an-address"));
+    expect(res.status).toBe(400);
+  });
+
   it("buildAgentTrustChallenge returns a 402 NextResponse", () => {
     const req = makeReq(TEST_ADDRESS);
     const res = buildAgentTrustChallenge(TEST_ADDRESS, req);

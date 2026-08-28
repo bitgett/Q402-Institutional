@@ -46,7 +46,7 @@ export function getTrialChainSentence(atTime: Date = new Date()): string {
  * getTrialChainLabel()/Sentence() cover copy; this covers the values a
  * picker is allowed to offer. Both derive from the same window constants,
  * so a picker can never drift from the sentence printed above it — which
- * is exactly what happened when WalletsView hardcoded ["bnb","avax"] and
+ * is exactly what happened when WalletsView hardcoded the stale bnb+avax list and
  * kept offering Avalanche after its trial ended on 2026-08-11 while Base
  * and Mantle were unreachable from the deposit and send modals.
  *

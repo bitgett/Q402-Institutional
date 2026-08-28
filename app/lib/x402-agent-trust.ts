@@ -250,6 +250,11 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
           type: { type: "string", const: "http" },
           method: { type: "string", enum: ["GET"] },
           description: { type: "string" },
+          address: {
+            type: "string",
+            pattern: "^0x[0-9a-fA-F]{40}$",
+            description: "EVM address as URL path segment (e.g. /api/x402/agent-trust/0xABC…).",
+          },
           queryParams: {
             type: "object",
             properties: {},
@@ -388,6 +393,11 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
           type: { type: "string", const: "http" },
           method: { type: "string", enum: ["GET"] },
           description: { type: "string" },
+          address: {
+            type: "string",
+            pattern: "^0x[0-9a-fA-F]{40}$",
+            description: "EVM address as URL path segment (e.g. /api/x402/agent-trust/0xABC…/deep).",
+          },
           queryParams: {
             type: "object",
             properties: {},
@@ -522,6 +532,11 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
           type: { type: "string", const: "http" },
           method: { type: "string", enum: ["GET"] },
           description: { type: "string" },
+          address: {
+            type: "string",
+            pattern: "^0x[0-9a-fA-F]{40}$",
+            description: "EVM address as URL path segment (e.g. /api/x402/agent-trust/0xABC…/monitor).",
+          },
           queryParams: {
             type: "object",
             properties: {},
