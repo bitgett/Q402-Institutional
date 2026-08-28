@@ -165,10 +165,13 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     expect(typeof accepts[0].payTo).toBe("string");
   });
 
-  it("returns 400 for an invalid address", async () => {
+  it("returns 402 for an invalid address (paywall answers before address validation per discovery probing contract)", async () => {
+    // commit 084c9ea: discovery probes (e.g. x402scan) send the literal "{address}"
+    // template — the route must answer 402 before validating the address so that
+    // probing bots can discover payment requirements without a valid EVM address.
     const req = makeReq("not-an-address");
     const res = await GET(req, makeParams("not-an-address"));
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(402);
   });
 
   it("buildAgentTrustChallenge returns a 402 NextResponse", () => {

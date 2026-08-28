@@ -111,9 +111,16 @@ describe("AC-1: helper derives from MANTLE_TRIAL constants (not hardcoded dates)
     expect(src).toMatch(/MANTLE_TRIAL_END_EXCLUSIVE_UTC/);
   });
 
-  it("trial-chain-label.ts does not hardcode Avalanche chain names", () => {
+  it("trial-chain-label.ts does not hardcode Avalanche chain names in executable code", () => {
+    // Strip JSDoc/block comments (/** ... */) and single-line comments (// ...)
+    // before checking. A JSDoc on getTrialChainKeys() references ["bnb","avax"]
+    // as a historical example of what NOT to do — that is a comment, not a
+    // hardcoded chain name in the executable code.
     const src = readFileSync(resolve(ROOT, "app/lib/trial-chain-label.ts"), "utf8");
-    expect(src.toLowerCase()).not.toMatch(/["']avalanche["']|["']avax["']/);
+    const srcNoComments = src
+      .replace(/\/\*[\s\S]*?\*\//g, "")  // strip block / JSDoc comments
+      .replace(/\/\/.*/g, "");           // strip single-line comments
+    expect(srcNoComments.toLowerCase()).not.toMatch(/["']avalanche["']|["']avax["']/);
   });
 });
 
