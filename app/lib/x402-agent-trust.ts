@@ -273,61 +273,67 @@ export const BAZAAR_INFO_BASIC: BazaarInfo = {
         },
         required: ["type", "method"],
       },
-      output: {
-        type: "object",
-        required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
-        properties: {
-          address: { type: "string" },
-          erc8004: {
-            type: "object",
-            required: ["isRegistered", "registrations", "source"],
-            properties: {
-              isRegistered: { type: "boolean" },
-              registrations: { type: "array" },
-              source: { type: "string" },
-            },
+    output: {
+      type: "object",
+      properties: {
+        type: { type: "string" },
+        example: {
+          type: "object",
+          properties: {
+        address: { type: "string" },
+        erc8004: {
+          type: "object",
+          required: ["isRegistered", "registrations", "source"],
+          properties: {
+            isRegistered: { type: "boolean" },
+            registrations: { type: "array" },
+            source: { type: "string" },
           },
-          reputation: {
-            oneOf: [
-              {
-                type: "object",
-                properties: {
-                  feedbackCount: { type: "number" },
-                  summaryValue: { type: "string" },
-                  valueDecimals: { type: "number" },
-                  source: { type: "string" },
-                },
-              },
-              { type: "null" },
-            ],
-          },
-          onChainActivity: {
-            type: "object",
-            required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
-            properties: {
-              txCountBucket: { type: "string" },
-              recentActivityDetected: { type: "boolean" },
-              recentActivityWindowBlocks: { type: "number" },
-              source: { type: "string" },
-            },
-          },
-          riskFlags: {
-            type: "array",
-            items: {
+        },
+        reputation: {
+          oneOf: [
+            {
               type: "object",
-              required: ["flag", "severity", "evidence"],
               properties: {
-                flag: { type: "string" },
-                severity: { type: "string", enum: ["low", "medium", "high"] },
-                evidence: { type: "string" },
+                feedbackCount: { type: "number" },
+                summaryValue: { type: "string" },
+                valueDecimals: { type: "number" },
+                source: { type: "string" },
               },
             },
+            { type: "null" },
+          ],
+        },
+        onChainActivity: {
+          type: "object",
+          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+          properties: {
+            txCountBucket: { type: "string" },
+            recentActivityDetected: { type: "boolean" },
+            recentActivityWindowBlocks: { type: "number" },
+            source: { type: "string" },
           },
-          receipt: { type: "string", pattern: "^atx_" },
-          paidAt: { type: "string", format: "date-time" },
-          priceUsdc: { type: "number" },
+        },
+        riskFlags: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["flag", "severity", "evidence"],
+            properties: {
+              flag: { type: "string" },
+              severity: { type: "string", enum: ["low", "medium", "high"] },
+              evidence: { type: "string" },
+            },
+          },
+        },
+        receipt: { type: "string", pattern: "^atx_" },
+        paidAt: { type: "string", format: "date-time" },
+        priceUsdc: { type: "number" },
+          },
         },
       },
+      required: ["type"],
+    },
     },
     required: ["input"],
   },
@@ -410,71 +416,77 @@ export const BAZAAR_INFO_DEEP: BazaarInfo = {
         },
         required: ["type", "method"],
       },
-      output: {
-        type: "object",
-        required: ["address", "erc8004", "onChainActivity", "changeIndicators", "receipt", "paidAt", "priceUsdc"],
-        properties: {
-          address: { type: "string" },
-          erc8004: {
-            type: "object",
-            required: ["isRegistered", "registrations", "source"],
-            properties: {
-              isRegistered: { type: "boolean" },
-              registrations: { type: "array" },
-              source: { type: "string" },
-            },
+    output: {
+      type: "object",
+      properties: {
+        type: { type: "string" },
+        example: {
+          type: "object",
+          properties: {
+        address: { type: "string" },
+        erc8004: {
+          type: "object",
+          required: ["isRegistered", "registrations", "source"],
+          properties: {
+            isRegistered: { type: "boolean" },
+            registrations: { type: "array" },
+            source: { type: "string" },
           },
-          reputation: {
-            oneOf: [
-              {
-                type: "object",
-                properties: {
-                  feedbackCount: { type: "number" },
-                  summaryValue: { type: "string" },
-                  valueDecimals: { type: "number" },
-                  source: { type: "string" },
-                },
-              },
-              { type: "null" },
-            ],
-          },
-          onChainActivity: {
-            type: "object",
-            required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
-            properties: {
-              txCountBucket: { type: "string" },
-              recentActivityDetected: { type: "boolean" },
-              recentActivityWindowBlocks: { type: "number" },
-              source: { type: "string" },
-            },
-          },
-          riskFlags: {
-            type: "array",
-            items: {
+        },
+        reputation: {
+          oneOf: [
+            {
               type: "object",
-              required: ["flag", "severity", "evidence"],
               properties: {
-                flag: { type: "string" },
-                severity: { type: "string", enum: ["low", "medium", "high"] },
-                evidence: { type: "string" },
+                feedbackCount: { type: "number" },
+                summaryValue: { type: "string" },
+                valueDecimals: { type: "number" },
+                source: { type: "string" },
               },
             },
+            { type: "null" },
+          ],
+        },
+        onChainActivity: {
+          type: "object",
+          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+          properties: {
+            txCountBucket: { type: "string" },
+            recentActivityDetected: { type: "boolean" },
+            recentActivityWindowBlocks: { type: "number" },
+            source: { type: "string" },
           },
-          changeIndicators: {
+        },
+        riskFlags: {
+          type: "array",
+          items: {
             type: "object",
-            required: ["reputation_delta", "new_risk_flags", "activity_delta_7d", "identity_events"],
+            required: ["flag", "severity", "evidence"],
             properties: {
-              reputation_delta: { oneOf: [{ type: "number" }, { type: "null" }] },
-              new_risk_flags: { type: "array", items: { type: "string" } },
-              activity_delta_7d: { oneOf: [{ type: "number" }, { type: "null" }] },
-              identity_events: { type: "array", items: { type: "string" } },
+              flag: { type: "string" },
+              severity: { type: "string", enum: ["low", "medium", "high"] },
+              evidence: { type: "string" },
             },
           },
-          receipt: { type: "string", pattern: "^atx_" },
-          paidAt: { type: "string", format: "date-time" },
-          priceUsdc: { type: "number" },
+        },
+        changeIndicators: {
+          type: "object",
+          required: ["reputation_delta", "new_risk_flags", "activity_delta_7d", "identity_events"],
+          properties: {
+            reputation_delta: { oneOf: [{ type: "number" }, { type: "null" }] },
+            new_risk_flags: { type: "array", items: { type: "string" } },
+            activity_delta_7d: { oneOf: [{ type: "number" }, { type: "null" }] },
+            identity_events: { type: "array", items: { type: "string" } },
+          },
+        },
+        receipt: { type: "string", pattern: "^atx_" },
+        paidAt: { type: "string", format: "date-time" },
+        priceUsdc: { type: "number" },
+          },
         },
       },
+      required: ["type"],
+    },
     },
     required: ["input"],
   },
@@ -543,49 +555,55 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
         },
         required: ["type", "method"],
       },
-      output: {
-        type: "object",
-        required: ["address", "erc8004", "onChainActivity", "receipt", "paidAt", "priceUsdc"],
-        properties: {
-          address: { type: "string" },
-          erc8004: {
-            type: "object",
-            required: ["isRegistered", "registrations", "source"],
-            properties: {
-              isRegistered: { type: "boolean" },
-              registrations: { type: "array" },
-              source: { type: "string" },
-            },
+    output: {
+      type: "object",
+      properties: {
+        type: { type: "string" },
+        example: {
+          type: "object",
+          properties: {
+        address: { type: "string" },
+        erc8004: {
+          type: "object",
+          required: ["isRegistered", "registrations", "source"],
+          properties: {
+            isRegistered: { type: "boolean" },
+            registrations: { type: "array" },
+            source: { type: "string" },
           },
-          reputation: {
-            oneOf: [
-              {
-                type: "object",
-                properties: {
-                  feedbackCount: { type: "number" },
-                  summaryValue: { type: "string" },
-                  valueDecimals: { type: "number" },
-                  source: { type: "string" },
-                },
+        },
+        reputation: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                feedbackCount: { type: "number" },
+                summaryValue: { type: "string" },
+                valueDecimals: { type: "number" },
+                source: { type: "string" },
               },
-              { type: "null" },
-            ],
-          },
-          onChainActivity: {
-            type: "object",
-            required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
-            properties: {
-              txCountBucket: { type: "string" },
-              recentActivityDetected: { type: "boolean" },
-              recentActivityWindowBlocks: { type: "number" },
-              source: { type: "string" },
             },
+            { type: "null" },
+          ],
+        },
+        onChainActivity: {
+          type: "object",
+          required: ["txCountBucket", "recentActivityDetected", "recentActivityWindowBlocks", "source"],
+          properties: {
+            txCountBucket: { type: "string" },
+            recentActivityDetected: { type: "boolean" },
+            recentActivityWindowBlocks: { type: "number" },
+            source: { type: "string" },
           },
-          receipt: { type: "string", pattern: "^atx_" },
-          paidAt: { type: "string", format: "date-time" },
-          priceUsdc: { type: "number" },
+        },
+        receipt: { type: "string", pattern: "^atx_" },
+        paidAt: { type: "string", format: "date-time" },
+        priceUsdc: { type: "number" },
+          },
         },
       },
+      required: ["type"],
+    },
     },
     required: ["input"],
   },
