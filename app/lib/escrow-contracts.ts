@@ -12,9 +12,13 @@
  *   lock tx    0xe84914162b41e62a8a930561cb73e4e734bab97c64e68ba8dd0a8a151147f5b8
  *   release tx 0x76d0380a30281f2976e98923ffe9e1ae189d004b16fb6537c6439efd4a50419a
  *
- * Base Sepolia (chainId 84532): vault + lockImpl pending deployment from
- * scripts/deploy-smoke-base-sepolia.ts. Token addresses are the mock ERC-20s
- * deployed by that script (not Circle canonical USDC — testnet only).
+ * Base Sepolia (chainId 84532): v6-final contracts deployed 2026-08-19. Token
+ * addresses are the mock ERC-20s deployed by deploy-smoke-base-sepolia.ts (not
+ * Circle canonical USDC — testnet only). Deploy tx hashes on sepolia.basescan.org:
+ *   MockUSDC deploy  0xe648434cce06a2966ac43a03547ffc3550d3ef6bf7861d83e1a2843640a49d3e
+ *   MockUSDT deploy  0x1db425bd73d693fe3a96b052f9b583db7cef8567ea0bf72541c482f9b15fef7d
+ *   Vault deploy     0x025e81c95b1333ddf4b2e60aa2c7f9d74305faf26fa35c08e4a4fc890a0c1d30
+ *   LockImpl deploy  0x5580ae56932c831698d1b35477cfff75c5f1c5a23c2a5e830a77a271e9ce0b43
  *
  * Base mainnet (chainId 8453): vault + lockImpl are GATED/PLACEHOLDER — populated
  * ONLY after the hands-run mainnet deploy (AC-7 runbook). ESCROW_ENABLED_CHAINS
@@ -65,21 +69,20 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     decimals: 18,
     explorerTx: "https://bscscan.com/tx/",
   },
-  // Base Sepolia testnet (chainId 84532) — PENDING DEPLOYMENT.
-  // Run scripts/deploy-smoke-base-sepolia.ts in q402-avalanche with a funded
-  // ESCROW_TESTNET_KEY, then replace the placeholder addresses below with the
-  // deploy output (vault, lockImpl, mock USDC, mock USDT).
-  // Not servable until ESCROW_ENABLED_CHAINS explicitly includes "base-sepolia".
+  // Base Sepolia testnet (chainId 84532) — DEPLOYED 2026-08-19.
+  // v6-final contracts (same audit-clean source as Sepolia/BNB).
+  // Mock USDC/USDT deployed by deploy-smoke-base-sepolia.ts (testnet only).
+  // Servable when ESCROW_ENABLED_CHAINS explicitly includes "base-sepolia".
   "base-sepolia": {
     chainId: 84532,
     rpc: process.env.BASE_SEPOLIA_RPC_URL || "https://sepolia.base.org",
-    vault: "",     // TODO: fill from deploy-smoke-base-sepolia.ts output
-    lockImpl: "",  // TODO: fill from deploy-smoke-base-sepolia.ts output
+    vault: "0xab05f1356B8D79688cD89Ca915faCb1826C8A451",
+    lockImpl: "0x2Eb3633Fd2B38dff00eB57850aF60eeBf48aF22E",
     vaultDomainName: "Q402 Escrow",
     lockDomainName: "Q402 Escrow Lock",
     tokens: {
-      USDC: "", // TODO: fill — mock ERC-20 deployed by the smoke script
-      USDT: "", // TODO: fill — mock ERC-20 deployed by the smoke script
+      USDC: "0x3552601A1088Cd201e0ad0715B50173A56fA34b9",
+      USDT: "0x6737076eF348399f33971732e02a3D3DE99bf623",
     },
     decimals: 6,
     explorerTx: "https://sepolia.basescan.org/tx/",

@@ -31,14 +31,15 @@ describe("isEscrowChainAvailable", () => {
     expect(isEscrowChainAvailable("bnb")).toBe(false);
   });
 
-  // AC-5: whitelist unset → all DEPLOYED chains are available; undeployed are not
-  it("AC-5: ESCROW_ENABLED_CHAINS unset → deployed chains (sepolia, bnb) available; undeployed (base-sepolia, base) blocked", async () => {
+  // AC-5: whitelist unset → all DEPLOYED chains are available; gated placeholder is not
+  it("AC-5: ESCROW_ENABLED_CHAINS unset → deployed chains (sepolia, bnb, base-sepolia) available; gated placeholder (base) blocked", async () => {
     vi.stubEnv("ESCROW_ENABLED_CHAINS", "");
     const { isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
     expect(isEscrowChainAvailable("sepolia")).toBe(true);
     expect(isEscrowChainAvailable("bnb")).toBe(true);
-    // base-sepolia and base have empty vault/lockImpl — blocked by hasDeployedContracts guard
-    expect(isEscrowChainAvailable("base-sepolia")).toBe(false);
+    // base-sepolia is now deployed — available when whitelist is inactive
+    expect(isEscrowChainAvailable("base-sepolia")).toBe(true);
+    // base mainnet still has empty vault/lockImpl — blocked by hasDeployedContracts guard
     expect(isEscrowChainAvailable("base")).toBe(false);
   });
 
@@ -73,17 +74,17 @@ describe("isEscrowChainAvailable", () => {
 // hasDeployedContracts guard — the three scenarios the reviewer requires
 describe("hasDeployedContracts guard", () => {
   // unset-env + empty vault: whitelist inactive, but empty vault must still block
-  it("unset env + empty-vault chain (base-sepolia) → NOT available", async () => {
+  it("unset env + empty-vault chain (base mainnet) → NOT available", async () => {
     vi.stubEnv("ESCROW_ENABLED_CHAINS", "");
     const { isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
-    expect(isEscrowChainAvailable("base-sepolia")).toBe(false);
+    expect(isEscrowChainAvailable("base")).toBe(false);
   });
 
   // whitelisted-but-empty: explicit whitelist cannot override missing contracts
-  it("whitelisted but empty vault (ESCROW_ENABLED_CHAINS=base-sepolia) → NOT available", async () => {
-    vi.stubEnv("ESCROW_ENABLED_CHAINS", "base-sepolia");
+  it("whitelisted but empty vault (ESCROW_ENABLED_CHAINS=base) → NOT available", async () => {
+    vi.stubEnv("ESCROW_ENABLED_CHAINS", "base");
     const { isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
-    expect(isEscrowChainAvailable("base-sepolia")).toBe(false);
+    expect(isEscrowChainAvailable("base")).toBe(false);
   });
 
   // filled-and-whitelisted: deployed chain + explicit whitelist → available
@@ -99,23 +100,28 @@ describe("hasDeployedContracts guard", () => {
     const { isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
     expect(isEscrowChainAvailable("sepolia")).toBe(true);
   });
-});
 
-// AC-2 (SCA-446) — Base Sepolia availability + Base mainnet gating
-describe("Base Sepolia availability (AC-2 SCA-446)", () => {
-  // base-sepolia has empty placeholder vault/lockImpl — blocked by hasDeployedContracts
-  // regardless of whitelist. These tests will flip to true once addresses are filled
-  // in after the deploy-smoke-base-sepolia.ts run with a funded ESCROW_TESTNET_KEY.
-  it("base-sepolia is NOT available when ESCROW_ENABLED_CHAINS includes it (vault still empty placeholder)", async () => {
+  // base-sepolia is now deployed — whitelisted → available
+  it("filled vault + whitelisted (base-sepolia) → available", async () => {
     vi.stubEnv("ESCROW_ENABLED_CHAINS", "base-sepolia");
     const { isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
-    expect(isEscrowChainAvailable("base-sepolia")).toBe(false);
+    expect(isEscrowChainAvailable("base-sepolia")).toBe(true);
+  });
+});
+
+// AC-2 (SCA-446) — Base Sepolia availability (deployed) + Base mainnet gating
+describe("Base Sepolia availability (AC-2 SCA-446)", () => {
+  // base-sepolia is now deployed — available when whitelisted
+  it("base-sepolia IS available when ESCROW_ENABLED_CHAINS includes it (deployed)", async () => {
+    vi.stubEnv("ESCROW_ENABLED_CHAINS", "base-sepolia");
+    const { isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
+    expect(isEscrowChainAvailable("base-sepolia")).toBe(true);
   });
 
-  it("base-sepolia is NOT available alongside other chains (vault still empty placeholder)", async () => {
+  it("base-sepolia is available alongside other chains when whitelisted", async () => {
     vi.stubEnv("ESCROW_ENABLED_CHAINS", "sepolia,base-sepolia");
     const { isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
-    expect(isEscrowChainAvailable("base-sepolia")).toBe(false);
+    expect(isEscrowChainAvailable("base-sepolia")).toBe(true);
     expect(isEscrowChainAvailable("sepolia")).toBe(true);
     expect(isEscrowChainAvailable("bnb")).toBe(false);
     expect(isEscrowChainAvailable("base")).toBe(false);
@@ -159,12 +165,15 @@ describe("Base mainnet gating (AC-2 SCA-446)", () => {
     expect(getEscrowChain("base")?.explorerTx).toBe("https://basescan.org/tx/");
   });
 
-  it("base-sepolia is in ESCROW_CHAINS (config exists)", async () => {
+  it("base-sepolia is in ESCROW_CHAINS (config exists) and deployed", async () => {
     const { isEscrowChain, getEscrowChain } = await import("@/app/lib/escrow-contracts");
     expect(isEscrowChain("base-sepolia")).toBe(true);
     expect(getEscrowChain("base-sepolia")).not.toBeNull();
     expect(getEscrowChain("base-sepolia")?.chainId).toBe(84532);
     expect(getEscrowChain("base-sepolia")?.explorerTx).toBe("https://sepolia.basescan.org/tx/");
+    // Confirm addresses are populated (deployed)
+    expect(getEscrowChain("base-sepolia")?.vault).toBe("0xab05f1356B8D79688cD89Ca915faCb1826C8A451");
+    expect(getEscrowChain("base-sepolia")?.lockImpl).toBe("0x2Eb3633Fd2B38dff00eB57850aF60eeBf48aF22E");
   });
 });
 
@@ -194,14 +203,15 @@ describe("ESCROW_ENABLED master switch", () => {
     expect(isEscrowChainAvailable("bnb")).toBe(false);
   });
 
-  it("ESCROW_ENABLED=1 + base-sepolia in whitelist → base-sepolia NOT available (vault empty), base blocked", async () => {
+  it("ESCROW_ENABLED=1 + base-sepolia in whitelist → base-sepolia available (deployed), base blocked", async () => {
     vi.stubEnv("ESCROW_ENABLED", "1");
     vi.stubEnv("ESCROW_ENABLED_CHAINS", "base-sepolia");
     vi.resetModules();
     const { ESCROW_ENABLED, isEscrowChainAvailable } = await import("@/app/lib/escrow-contracts");
     expect(ESCROW_ENABLED).toBe(true);
-    // base-sepolia blocked by hasDeployedContracts guard (vault still empty placeholder)
-    expect(isEscrowChainAvailable("base-sepolia")).toBe(false);
+    // base-sepolia is now deployed — available when whitelisted
+    expect(isEscrowChainAvailable("base-sepolia")).toBe(true);
+    // base mainnet still gated (vault empty until AC-7 runbook)
     expect(isEscrowChainAvailable("base")).toBe(false);
     expect(isEscrowChainAvailable("sepolia")).toBe(false);
     expect(isEscrowChainAvailable("bnb")).toBe(false);
