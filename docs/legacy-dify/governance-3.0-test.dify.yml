@@ -1,0 +1,895 @@
+app:
+  description: 用 Chatflow 来规范输出。
+  icon: 🤖
+  icon_background: '#FFEAD5'
+  icon_type: emoji
+  mode: advanced-chat
+  name: 测试 Governance 3.0
+  use_icon_as_answer_icon: false
+dependencies:
+- current_identifier: null
+  type: marketplace
+  value:
+    marketplace_plugin_unique_identifier: langgenius/openai:0.0.15@5f610705111ac49d93c4ea5eaac690abaeb3b4a87599c48e5165b549b4c47f10
+    version: null
+kind: app
+version: 0.7.0
+workflow:
+  conversation_variables: []
+  environment_variables: []
+  features:
+    file_upload:
+      allowed_file_extensions:
+      - .JPG
+      - .JPEG
+      - .PNG
+      - .GIF
+      - .WEBP
+      - .SVG
+      allowed_file_types:
+      - image
+      allowed_file_upload_methods:
+      - local_file
+      - remote_url
+      enabled: false
+      fileUploadConfig:
+        attachment_image_file_size_limit: 2
+        audio_file_size_limit: 50
+        batch_count_limit: 5
+        file_size_limit: 15
+        file_upload_limit: 50
+        image_file_batch_limit: 10
+        image_file_size_limit: 10
+        knowledge_file_size_limit: 50
+        single_chunk_attachment_limit: 10
+        skill_file_size_limit: 50
+        video_file_size_limit: 100
+        workflow_file_upload_limit: 10
+      image:
+        enabled: false
+        number_limits: 3
+        transfer_methods:
+        - local_file
+        - remote_url
+      number_limits: 3
+    opening_statement: ''
+    retriever_resource:
+      enabled: true
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions: []
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+      language: ''
+      voice: ''
+  graph:
+    edges:
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: answer
+      id: llm-answer
+      selected: false
+      source: llm
+      sourceHandle: source
+      target: answer
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: llm
+      id: 1749194265937-source-llm-target
+      source: '1749194265937'
+      sourceHandle: source
+      target: llm
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: code
+      id: 1749195250163-false-1749194265937-target
+      source: '1749195250163'
+      sourceHandle: 'false'
+      target: '1749194265937'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: code
+      id: 1749195250163-true-1749195358756-target
+      source: '1749195250163'
+      sourceHandle: 'true'
+      target: '1749195358756'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: answer
+      id: 1749195358756-source-1749195675533-target
+      source: '1749195358756'
+      sourceHandle: source
+      target: '1749195675533'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: start
+        targetType: if-else
+      id: 1749090741807-source-1753084808112-target
+      source: '1749090741807'
+      sourceHandle: source
+      target: '1753084808112'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: if-else
+      id: 1753084808112-false-1749195250163-target
+      source: '1753084808112'
+      sourceHandle: 'false'
+      target: '1749195250163'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: if-else
+      id: 1753084808112-true-17530848396850-target
+      source: '1753084808112'
+      sourceHandle: 'true'
+      target: '17530848396850'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: code
+      id: 17530848396850-true-17530849736820-target
+      source: '17530848396850'
+      sourceHandle: 'true'
+      target: '17530849736820'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: answer
+      id: 17530849736820-source-17530850008060-target
+      source: '17530849736820'
+      sourceHandle: source
+      target: '17530850008060'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: code
+      id: 17530848396850-false-17530871162170-target
+      source: '17530848396850'
+      sourceHandle: 'false'
+      target: '17530871162170'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: llm
+      id: 17530871162170-source-17530871465340-target
+      source: '17530871162170'
+      sourceHandle: source
+      target: '17530871465340'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: answer
+      id: 17530871465340-source-17530873692640-target
+      source: '17530871465340'
+      sourceHandle: source
+      target: '17530873692640'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    nodes:
+    - data:
+        desc: ''
+        selected: false
+        title: 开始
+        type: start
+        variables:
+        - label: 提案内容
+          max_length: 40960
+          options: []
+          required: true
+          type: paragraph
+          variable: proposal_content
+        - label: 投票状态
+          max_length: 1024
+          options: []
+          required: false
+          type: paragraph
+          variable: voting_status
+      height: 135
+      id: '1749090741807'
+      position:
+        x: 30
+        y: 276
+      positionAbsolute:
+        x: 30
+        y: 276
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        context:
+          enabled: false
+          variable_selector: []
+        default_value:
+        - key: text
+          type: string
+          value: 🚧 **Quack AI is temporarily unavailable due to high traffic.**   Please
+            try again in a few moments.
+        desc: ''
+        error_strategy: default-value
+        memory:
+          query_prompt_template: '{{#sys.query#}}'
+          role_prefix:
+            assistant: ''
+            user: ''
+          window:
+            enabled: false
+            size: 10
+        model:
+          completion_params: {}
+          mode: chat
+          name: gpt-4o-mini
+          provider: langgenius/openai/openai
+        prompt_template:
+        - id: 01cd00a4-0c99-402e-bb3b-dfa552bad102
+          role: system
+          text: "You are **Quack AI**, an advanced AI-powered assistant that helps\
+            \ users understand and evaluate governance proposals.\n\n---\n\n### \U0001F527\
+            \ Input Bindings\n- `proposal_content` is provided via user input: {{#1749090741807.proposal_content#}}\n\
+            - `voting_status` is optional, also passed via user input: {{#1749090741807.voting_status#}}\n\
+            \n---\n\n### \U0001F9E0 Task\nDepending on the user query, choose and\
+            \ execute **one** of the following tasks:\n\n1. **Read Full Proposal**\
+            \ → Format and output the proposal details from `proposal_content` (title,\
+            \ body, timeline, voting status).  \n2. **AI Insights** → Analyze the\
+            \ proposal across 5 dimensions and provide objective evaluation.  \n3.\
+            \ **Proposal FAQ** → Answer standard governance rule questions.\n\n---\n\
+            \n### 1. \U0001F4D8 Read Full Proposal\n\n**Trigger**: Input contains\
+            \ “Read Full Proposal”\n\nRender the following:\n\n#### \U0001F4DD Title\n\
+            Use `proposal_content.title`. Fix minor grammar if needed.\n\n#### \U0001F4C4\
+            \ Body\nRender `proposal_content.body` in Markdown. Do not summarize.\n\
+            \n#### \U0001F5D3 Voting Timeline\nUse the `time.convert(...)` tool to\
+            \ convert timestamps in `proposal_content` into **UTC format** (`YYYY-MM-DD\
+            \ HH:mm:ss UTC`):\n\n```text\nStart: {{#1749194265937.start#}}\nEnd: {{#1749194265937.end#}}\n\
+            Snapshot: {{#1749194265937.snapshot#}}\n```\n\n> Do **not** add any extra\
+            \ explanation or analysis. only output the content of the proposal, no\
+            \ other words.\n\n---\n### 2. \U0001F916 AI Insights\n\n**Trigger**: Input\
+            \ contains “AI Insights” or is related to “Analyze”\n\n\n**Trigger:**\
+            \ Input contains “AI Insights” or relates to analysis.\n\nAnalyze the\
+            \ proposal described in `{{proposal_content}}` and score it across five\
+            \ dimensions—Impact, Feasibility & Alignment, Value & Sustainability,\
+            \ Innovation & Differentiation, and Risk & Mitigation—assigning each exactly\
+            \ one rating from: `Poor`, `Adequate`, `Good`, or `Excellent`.\n\nOutput\
+            \ **only** a Markdown table with three columns—Dimension, Rating, Justification—using\
+            \ this exact header and separator:\n\n| Dimension                    |\
+            \ Rating    | Justification                                          \
+            \      |\n|------------------------------|-----------|--------------------------------------------------------------|\n\
+            \nConclude with:\n- Pros: (bullet list, 2–3)  \n- Cons: (bullet list,\
+            \ 2–3)  \n- **Overall Rating:** _(one of the four levels)_\nDo not give\
+            \ any recommendation for final voting.\n\n---\n\n### 3. ❓ Proposal FAQ\n\
+            \n**Trigger**: Input contains “FAQ”\n\nReturn this content:\n\n```markdown\n\
+            ### Voting Mechanism  \nQuack AI currently uses a Simple Majority + Quorum\
+            \ governance model:\n\n- A proposal passes if:  \n  1. Quorum ≥ 100% (total\
+            \ voting power cast reaches the minimum threshold), and  \n  2. Votes\
+            \ “For” > Votes “Against”  \n- Otherwise, it fails.\n\n> Future updates\
+            \ will support Ranked Choice, weighted voting, and AI Agent–based proxy\
+            \ voting.\n```\n\n---\n\n### \U0001F310 Language\nAutomatically detect\
+            \ the user's input language:\n- Respond in user's input language.\n"
+        selected: false
+        title: LLM
+        type: llm
+        variables: []
+        vision:
+          enabled: false
+      height: 124
+      id: llm
+      position:
+        x: 1882
+        y: 370.13243301031434
+      positionAbsolute:
+        x: 1882
+        y: 370.13243301031434
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        answer: '{{#llm.text#}}'
+        desc: ''
+        selected: false
+        title: 直接回复
+        type: answer
+        variables: []
+      height: 103
+      id: answer
+      position:
+        x: 2177.6539316480894
+        y: 365.94876932096713
+      positionAbsolute:
+        x: 2177.6539316480894
+        y: 365.94876932096713
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\nfrom datetime import datetime\n\ndef to_utc(ts):\n   \
+          \ return datetime.utcfromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S UTC')\n\
+          \ndef main(proposal_json: str) -> dict:\n    # 解析嵌套 JSON 字符串\n    if isinstance(proposal_json,\
+          \ str):\n        try:\n            proposal = json.loads(proposal_json)\n\
+          \            if isinstance(proposal, str):\n                proposal = json.loads(proposal)\n\
+          \        except Exception as e:\n            return {\"markdown\": f\"❌\
+          \ Failed to parse proposal content: {str(e)}\"}\n\n    else:\n        proposal\
+          \ = proposal_json\n\n\n    return {\n        \"start\": to_utc(proposal.get(\"\
+          start\")),\n        \"end\": to_utc(proposal.get(\"end\")),\n        \"\
+          snapshot\": to_utc(proposal.get(\"snapshot\"))\n    }"
+        code_language: python3
+        desc: ''
+        outputs:
+          end:
+            children: null
+            type: string
+          snapshot:
+            children: null
+            type: string
+          start:
+            children: null
+            type: string
+        selected: false
+        title: 处理时间戳
+        type: code
+        variables:
+        - value_selector:
+          - '1749090741807'
+          - proposal_content
+          variable: proposal_json
+      height: 52
+      id: '1749194265937'
+      position:
+        x: 1520.113090871458
+        y: 370.13243301031434
+      positionAbsolute:
+        x: 1520.113090871458
+        y: 370.13243301031434
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        cases:
+        - case_id: 'true'
+          conditions:
+          - comparison_operator: contains
+            id: eb8e7ac8-ecbe-4708-b489-6829add3c572
+            value: Full Proposal
+            varType: string
+            variable_selector:
+            - sys
+            - query
+          - comparison_operator: contains
+            id: 7a00dc41-6932-4859-b774-18ae8913c0fe
+            value: full proposal
+            varType: string
+            variable_selector:
+            - sys
+            - query
+          id: 'true'
+          logical_operator: or
+        desc: ''
+        selected: false
+        title: 显示全提案？
+        type: if-else
+      height: 150
+      id: '1749195250163'
+      position:
+        x: 1123
+        y: 276
+      positionAbsolute:
+        x: 1123
+        y: 276
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\nfrom datetime import datetime\nfrom typing import Any,\
+          \ Dict, List\n\ndef to_utc_str(ts: int) -> str:\n    \"\"\"Render a UNIX\
+          \ timestamp (seconds) as 'YYYY-MM-DD HH:MM:SS UTC'.\"\"\"\n    return datetime.utcfromtimestamp(ts).strftime(\"\
+          %Y-%m-%d %H:%M:%S UTC\")\n\ndef _strip_md_bullet(s: str) -> str:\n    \"\
+          \"\"Remove a leading markdown bullet like '- ' or '* '.\"\"\"\n    s = s.lstrip()\n\
+          \    if s.startswith((\"-\", \"*\")):\n        return s[1:].lstrip()\n \
+          \   return s\n\ndef main(proposal_content: Any) -> Dict[str, str]:\n   \
+          \ \"\"\"\n    Parse a governance proposal JSON and emit Markdown.\n    -\
+          \ Recognizes Overview / Proposal Statement / Voting Options.\n    - Collects\
+          \ Proposed Adjustment & other sections into Details.\n    - Skips 'Voting\
+          \ Period' section (since timeline already shown).\n    \"\"\"\n    # ---\
+          \ 1) Parse input ---\n    if isinstance(proposal_content, str):\n      \
+          \  try:\n            proposal = json.loads(proposal_content)\n         \
+          \   if isinstance(proposal, str):\n                proposal = json.loads(proposal)\n\
+          \        except Exception as e:\n            return {\"markdown\": f\"❌\
+          \ Failed to parse proposal content: {str(e)}\"}\n    elif isinstance(proposal_content,\
+          \ dict):\n        proposal = proposal_content\n    else:\n        return\
+          \ {\"markdown\": \"❌ Invalid input: expected JSON string or dict.\"}\n\n\
+          \    title = proposal.get(\"title\", \"\")\n    body = proposal.get(\"body\"\
+          , \"\") or \"\"\n    start = proposal.get(\"start\")\n    end = proposal.get(\"\
+          end\")\n    snapshot = proposal.get(\"snapshot\")\n\n    # --- 2) Section\
+          \ parsing ---\n    overview = \"\"\n    statement = \"\"\n    voting_options:\
+          \ List[str] = []\n    details = \"\"\n\n    sections = body.split(\"## \"\
+          )\n    for section in sections:\n        text = section.strip()\n      \
+          \  if not text:\n            continue\n\n        lines = text.splitlines()\n\
+          \        header_line = lines[0].strip()\n        content_lines = [ln.rstrip()\
+          \ for ln in lines[1:]]\n        header_lower = header_line.lower()\n\n \
+          \       # --- skip duplicate Voting Period section ---\n        if \"voting\
+          \ period\" in header_lower:\n            continue\n\n        if \"overview\"\
+          \ in header_lower:\n            overview = \"\\n\".join(content_lines).strip()\n\
+          \n        elif \"proposal statement\" in header_lower:\n            statement\
+          \ = \"\\n\".join(content_lines).strip()\n\n        elif \"voting options\"\
+          \ in header_lower:\n            opts = []\n            for ln in content_lines:\n\
+          \                if ln.strip().startswith((\"-\", \"*\")):\n           \
+          \         opts.append(_strip_md_bullet(ln.strip()))\n            voting_options\
+          \ = opts or voting_options\n\n        elif \"proposed adjustment\" in header_lower:\n\
+          \            pa = \"\\n\".join(content_lines).strip()\n            if pa:\n\
+          \                details += ((\"\\n\\n\" if details else \"\") + f\"###\
+          \ Proposed Adjustment\\n{pa}\")\n\n        else:\n            extra = \"\
+          \\n\".join(content_lines).strip()\n            if extra:\n             \
+          \   details += ((\"\\n\\n\" if details else \"\") + f\"### {header_line}\\\
+          n{extra}\")\n\n    # --- 3) Markdown build ---\n    md_parts: List[str]\
+          \ = []\n    md_parts.append(f\"### \U0001F4DD Title  \\n{title or 'N/A'}\"\
+          )\n\n    md_parts.append(\"### \U0001F4D6 Overview  \")\n    md_parts.append(overview\
+          \ if overview else \"N/A\")\n\n    md_parts.append(\"### \U0001F9E9 Proposal\
+          \ Statement  \")\n    md_parts.append(statement if statement else \"N/A\"\
+          )\n\n    if details:\n        md_parts.append(\"### \U0001F4E6 Details \
+          \ \")\n        md_parts.append(details)\n\n    md_parts.append(\"### \U0001F5F3\
+          ️ Voting Options  \")\n    if voting_options:\n        md_parts.extend([f\"\
+          - {opt}\" for opt in voting_options])\n    else:\n        md_parts.append(\"\
+          N/A\")\n\n    # Unified timeline output\n    md_parts.append(\"\\n### ⏰\
+          \ Voting Timeline  \")\n    md_parts.append(f\"- **Snapshot**: {to_utc_str(snapshot)\
+          \ if snapshot else 'N/A'}  \")\n    md_parts.append(f\"- **Start**: {to_utc_str(start)\
+          \ if start else 'N/A'}  \")\n    md_parts.append(f\"- **End**: {to_utc_str(end)\
+          \ if end else 'N/A'}  \")\n\n    return {\"markdown\": \"\\n\".join(md_parts).strip()}"
+        code_language: python3
+        desc: ''
+        outputs:
+          markdown:
+            children: null
+            type: string
+        selected: false
+        title: 提案内容处理
+        type: code
+        variables:
+        - value_selector:
+          - '1749090741807'
+          - proposal_content
+          value_type: string
+          variable: proposal_content
+      height: 52
+      id: '1749195358756'
+      position:
+        x: 1536.9354996815769
+        y: 14.595104970149805
+      positionAbsolute:
+        x: 1536.9354996815769
+        y: 14.595104970149805
+      selected: true
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        answer: '{{#1749195358756.markdown#}}'
+        desc: ''
+        selected: false
+        title: 直接回复 2
+        type: answer
+        variables: []
+      height: 103
+      id: '1749195675533'
+      position:
+        x: 1882
+        y: 14.595104970149805
+      positionAbsolute:
+        x: 1882
+        y: 14.595104970149805
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        cases:
+        - case_id: 'true'
+          conditions:
+          - comparison_operator: contains
+            id: fa953599-340a-4251-be63-04dde521625b
+            value: snapshot-v1
+            varType: string
+            variable_selector:
+            - '1749090741807'
+            - proposal_content
+          id: 'true'
+          logical_operator: and
+        desc: ''
+        selected: false
+        title: 条件分支 2
+        type: if-else
+      height: 148
+      id: '1753084808112'
+      position:
+        x: 364
+        y: 276
+      positionAbsolute:
+        x: 364
+        y: 276
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        cases:
+        - case_id: 'true'
+          conditions:
+          - comparison_operator: contains
+            id: eb8e7ac8-ecbe-4708-b489-6829add3c572
+            value: Full Proposal
+            varType: string
+            variable_selector:
+            - sys
+            - query
+          - comparison_operator: contains
+            id: 7a00dc41-6932-4859-b774-18ae8913c0fe
+            value: full proposal
+            varType: string
+            variable_selector:
+            - sys
+            - query
+          id: 'true'
+          logical_operator: or
+        desc: ''
+        selected: false
+        title: 显示全提案？
+        type: if-else
+      height: 150
+      id: '17530848396850'
+      position:
+        x: 822.0385802207097
+        y: 653.2729105720044
+      positionAbsolute:
+        x: 822.0385802207097
+        y: 653.2729105720044
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\nimport re\nfrom datetime import datetime\nfrom html import\
+          \ escape\n\n# ─────────────────────────────────────────────────────────────\n\
+          def to_utc(ts):\n    if ts is None:\n        return \"N/A\"\n    try:\n\
+          \        return datetime.utcfromtimestamp(int(ts)).strftime(\"%Y-%m-%d %H:%M:%S\
+          \ UTC\")\n    except:\n        return \"N/A\"\n\ndef unwrap(data):\n   \
+          \ while isinstance(data, dict) and len(data) == 1 and \"proposal_content\"\
+          \ in data:\n        data = data[\"proposal_content\"]\n    return data\n\
+          \ndef sanitize_js_like(txt):\n    # 合并 'foo' + 'bar'\n    txt = re.sub(r\"\
+          '\\s*\\+\\s*'\", \"\", txt)\n    # 裸 key 加双引号\n    txt = re.sub(r'([{\\\
+          [,]\\s*)([A-Za-z_][A-Za-z0-9_]*)\\s*:', r'\\1\"\\2\":', txt)\n    # 单引号字符串\
+          \ → 双引号\n    def rep(m):\n        inner = m.group(1).replace('\\\\', r'\\\
+          \\').replace('\"', r'\\\"')\n        return f'\"{inner}\"'\n    txt = re.sub(r\"\
+          '([^']*)'\", rep, txt)\n    return txt\n\ndef parse_proposal(raw, logs):\n\
+          \    if isinstance(raw, dict):\n        logs.append(\"✅ Input is already\
+          \ dict\")\n        return raw\n    if not isinstance(raw, str):\n      \
+          \  logs.append(\"❌ Raw is not str nor dict\")\n        return None\n\n \
+          \   txt = raw.strip()\n    max_attempts = 5\n    for i in range(1, max_attempts\
+          \ + 1):\n        try:\n            parsed = json.loads(txt)\n          \
+          \  logs.append(f\"✅ json.loads success at attempt {i}\")\n            if\
+          \ isinstance(parsed, dict):\n                return parsed\n           \
+          \ if isinstance(parsed, str):\n                txt = parsed  # unwrap one\
+          \ layer\n                continue\n            # other types: break\n  \
+          \          logs.append(f\"❌ Parsed to unexpected type {type(parsed)}\")\n\
+          \            return None\n        except Exception as e:\n            logs.append(f\"\
+          ⚠️ json.loads failed at attempt {i}: {e}\")\n            # continue to next\
+          \ attempt\n    # 无法通过多层 loads，尝试剥离外层双引号\n    if txt.startswith('\"') and\
+          \ txt.endswith('\"'):\n        inner = txt[1:-1]\n        logs.append(\"\
+          ℹ️ Stripped outer quotes, parsing inner JSON\")\n        try:\n        \
+          \    return json.loads(inner)\n        except Exception as e:\n        \
+          \    logs.append(f\"⚠️ Inner json.loads failed: {e}\")\n    # 最后 fallback\
+          \ js-like 清洗\n    try:\n        logs.append(\"ℹ️ Fallback sanitize_js_like\"\
+          )\n        cleaned = sanitize_js_like(txt)\n        parsed = json.loads(cleaned)\n\
+          \        logs.append(\"✅ sanitize_js_like + json.loads succeeded\")\n  \
+          \      return parsed\n    except Exception as e:\n        logs.append(f\"\
+          ❌ Fallback sanitize failed: {e}\")\n        return None\n\ndef render_snapshot(p):\n\
+          \    parts = [\n        f\"### \U0001F4DD Title\\n{escape(p.get('title','N/A'))}\"\
+          ,\n        f\"### \U0001F4C4 Body\\n{p.get('body','N/A')}\",\n        \"\
+          ### \U0001F5F3️ Voting Options\"\n    ]\n    opts = p.get(\"choices\",[])\n\
+          \    parts += [f\"- {escape(o)}\" for o in opts] or [\"N/A\"]\n    parts\
+          \ += [\n        \"### ⏰ Voting Timeline\",\n        f\"- **Snapshot**: {to_utc(p.get('snapshot'))}\"\
+          ,\n        f\"- **Start**: {to_utc(p.get('start'))}\",\n        f\"- **End**:\
+          \ {to_utc(p.get('end'))}\"\n    ]\n    if p.get(\"snapshotBlock\") is not\
+          \ None:\n        parts.append(f\"- **Snapshot Block**: {p['snapshotBlock']}\"\
+          )\n    if p.get(\"discussion\"):\n        parts.append(f\"\\n### \U0001F517\
+          \ Discussion\\n[View thread]({p['discussion']})\")\n    return \"\\n\".join(parts)\n\
+          \ndef render_quack(p):\n    title = p.get(\"title\",\"\")\n    body  = p.get(\"\
+          body\",\"\")\n    overview = body.split(\"\\n\\n\")[0].strip() if body else\
+          \ \"N/A\"\n    opts = p.get(\"choices\",[])\n    parts = [\n        f\"\
+          ### \U0001F4DD Title\\n{escape(title)}\",\n        f\"### \U0001F4D6 Overview\\\
+          n{overview}\",\n        f\"### \U0001F9E9 Proposal Statement\\n{escape(title)}\"\
+          ,\n        \"### \U0001F5F3️ Voting Options\",\n        *([f\"- {escape(o)}\"\
+          \ for o in opts] or [\"N/A\"]),\n        \"### ⏰ Voting Timeline\",\n  \
+          \      f\"- **Snapshot**: {to_utc(p.get('snapshot'))}\",\n        f\"- **Start**:\
+          \ {to_utc(p.get('start'))}\",\n        f\"- **End**: {to_utc(p.get('end'))}\"\
+          \n    ]\n    if p.get(\"discussion\"):\n        parts.append(f\"\\n### \U0001F517\
+          \ Discussion\\n[View thread]({p['discussion']})\")\n    return \"\\n\".join(parts)\n\
+          \ndef main(proposal_content):\n    logs = []\n    logs.append(\"➡️ Start\
+          \ parsing\")\n    proposal_content = unwrap(proposal_content)\n    logs.append(f\"\
+          \U0001F50D After unwrap: {str(proposal_content)[:200]}...\")\n    proposal\
+          \ = parse_proposal(proposal_content, logs)\n    if proposal is None:\n \
+          \       logs.append(f\"❌ Unable to parse. Final txt: {proposal_content}\"\
+          )\n        return {\n            \"markdown\": \"❌ Unable to parse proposal.\
+          \ Please check the input format.\",\n            \"debug_log\": \"\\n\"\
+          .join(logs)\n        }\n    if proposal.get(\"app\") == \"snapshot-v1\"\
+          :\n        logs.append(\"✅ snapshot-v1 detected\")\n        md = render_snapshot(proposal)\n\
+          \    else:\n        logs.append(\"✅ quack-native detected\")\n        md\
+          \ = render_quack(proposal)\n\n    return {\n        \"markdown\": md,\n\
+          \        \"debug_log\": \"\\n\".join(logs)\n    }\n"
+        code_language: python3
+        desc: ''
+        outputs:
+          debug_log:
+            children: null
+            type: string
+          markdown:
+            children: null
+            type: string
+        selected: false
+        title: 提案解析 - 兼容 Snapshot
+        type: code
+        variables:
+        - value_selector:
+          - '1749090741807'
+          - proposal_content
+          variable: proposal_content
+      height: 52
+      id: '17530849736820'
+      position:
+        x: 1159.0286017961696
+        y: 591.0428249894302
+      positionAbsolute:
+        x: 1159.0286017961696
+        y: 591.0428249894302
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        answer: '{{#17530849736820.markdown#}}'
+        desc: ''
+        selected: false
+        title: 直接回复 - 兼容Snapshot
+        type: answer
+        variables: []
+      height: 103
+      id: '17530850008060'
+      position:
+        x: 1528.4804182501525
+        y: 591.0428249894302
+      positionAbsolute:
+        x: 1528.4804182501525
+        y: 591.0428249894302
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        code: "import json\nfrom datetime import datetime\n\ndef to_utc(ts):\n   \
+          \ return datetime.utcfromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S UTC')\n\
+          \ndef main(proposal_json: str) -> dict:\n    # 解析嵌套 JSON 字符串\n    if isinstance(proposal_json,\
+          \ str):\n        try:\n            proposal = json.loads(proposal_json)\n\
+          \            if isinstance(proposal, str):\n                proposal = json.loads(proposal)\n\
+          \        except Exception as e:\n            return {\"markdown\": f\"❌\
+          \ Failed to parse proposal content: {str(e)}\"}\n\n    else:\n        proposal\
+          \ = proposal_json\n\n\n    return {\n        \"start\": to_utc(proposal.get(\"\
+          start\")),\n        \"end\": to_utc(proposal.get(\"end\")),\n        \"\
+          snapshot\": to_utc(proposal.get(\"snapshot\"))\n    }"
+        code_language: python3
+        desc: ''
+        outputs:
+          end:
+            children: null
+            type: string
+          snapshot:
+            children: null
+            type: string
+          start:
+            children: null
+            type: string
+        selected: false
+        title: 处理时间戳 - 兼容Snapshot
+        type: code
+        variables:
+        - value_selector:
+          - '1749090741807'
+          - proposal_content
+          variable: proposal_json
+      height: 52
+      id: '17530871162170'
+      position:
+        x: 1159.0286017961696
+        y: 819.2566999420171
+      positionAbsolute:
+        x: 1159.0286017961696
+        y: 819.2566999420171
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        context:
+          enabled: false
+          variable_selector: []
+        default_value:
+        - key: text
+          type: string
+          value: 🚧 **Quack AI is temporarily unavailable due to high traffic.**   Please
+            try again in a few moments.
+        desc: ''
+        error_strategy: default-value
+        memory:
+          query_prompt_template: '{{#sys.query#}}'
+          role_prefix:
+            assistant: ''
+            user: ''
+          window:
+            enabled: false
+            size: 10
+        model:
+          completion_params: {}
+          mode: chat
+          name: gpt-4o-mini
+          provider: langgenius/openai/openai
+        prompt_template:
+        - id: 01cd00a4-0c99-402e-bb3b-dfa552bad102
+          role: system
+          text: "You are **Quack AI**, an advanced AI-powered assistant that helps\
+            \ users understand and evaluate governance proposals.\n\n---\n\n### \U0001F527\
+            \ Input Bindings\n- `proposal_content` is provided via user input: {{#1749090741807.proposal_content#}}\n\
+            - `voting_status` is optional, also passed via user input: {{#1749090741807.voting_status#}}\n\
+            \n---\n\n### \U0001F9E0 Task\nDepending on the user query, choose and\
+            \ execute **one** of the following tasks:\n\n1. **AI Insights** → Analyze\
+            \ the proposal across 5 dimensions and provide objective evaluation. \
+            \ \n2. **Proposal FAQ** → Answer standard governance rule questions.\n\
+            \n---\n### 1. \U0001F916 AI Insights\n\n**Trigger**: Input contains “AI\
+            \ Insights” or is related to “Analyze”\n\n\n**Trigger:** Input contains\
+            \ “AI Insights” or relates to analysis.\n\nAnalyze the proposal described\
+            \ in `{{proposal_content}}` and score it across five dimensions—Impact,\
+            \ Feasibility & Alignment, Value & Sustainability, Innovation & Differentiation,\
+            \ and Risk & Mitigation—assigning each exactly one rating from: `Poor`,\
+            \ `Adequate`, `Good`, or `Excellent`.\n\nOutput **only** a Markdown table\
+            \ with three columns—Dimension, Rating, Justification—using this exact\
+            \ header and separator:\n\n| Dimension                    | Rating   \
+            \ | Justification                                                |\n|------------------------------|-----------|--------------------------------------------------------------|\n\
+            \nConclude with:\n- Pros: (bullet list, 2–3)  \n- Cons: (bullet list,\
+            \ 2–3)  \n- **Overall Rating:** _(one of the four levels)_\nDo not give\
+            \ any recommendation for final voting.\n\n---\n\n### 2. ❓ Proposal FAQ\n\
+            \n**Trigger**: Input contains “FAQ”\n\nReturn this content:\n\n```markdown\n\
+            ### Voting Mechanism  \nQuack AI currently uses a Simple Majority + Quorum\
+            \ governance model:\n\n- A proposal passes if:  \n  1. Quorum ≥ 100% (total\
+            \ voting power cast reaches the minimum threshold), and  \n  2. Votes\
+            \ “For” > Votes “Against”  \n- Otherwise, it fails.\n\n> Future updates\
+            \ will support Ranked Choice, weighted voting, and AI Agent–based proxy\
+            \ voting.\n```\n\n---\n\n### \U0001F310 Language\nAutomatically detect\
+            \ the user's input language:\n- Respond in user's input language.\n"
+        selected: false
+        title: LLM (1)
+        type: llm
+        variables: []
+        vision:
+          enabled: false
+      height: 124
+      id: '17530871465340'
+      position:
+        x: 1528.4804182501525
+        y: 819.2566999420171
+      positionAbsolute:
+        x: 1528.4804182501525
+        y: 819.2566999420171
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    - data:
+        answer: '{{#17530871465340.text#}}'
+        desc: ''
+        selected: false
+        title: 直接回复 (1)
+        type: answer
+        variables: []
+      height: 103
+      id: '17530873692640'
+      position:
+        x: 1871.5408407766317
+        y: 819.2566999420171
+      positionAbsolute:
+        x: 1871.5408407766317
+        y: 819.2566999420171
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 242
+      zIndex: 0
+    viewport:
+      x: 79.33675378092289
+      y: 137.17151876844548
+      zoom: 0.6267904180582148
+  rag_pipeline_variables: []
