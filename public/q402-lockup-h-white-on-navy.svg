@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 286 128" width="286" height="128">
-<rect width="286" height="128" fill="#0F1D35"/>
+<!-- Dark-surface cut: Settlement Tile glyph only. No outer tile. Transparent background. -->
+<!-- Glyph scaled 96/59 = 1.627x to fill the 96u bounding box the outer tile occupied. -->
 <g transform="translate(16,16)">
-  <rect x="0" y="0" width="96" height="96" rx="11" fill="#FFFFFF"/>
-  <path d="M 12,0 L 47,0 Q 59,0 59,12 L 59,59 L 12,59 Q 0,59 0,47 L 0,12 Q 0,0 12,0 Z M 21.5,21.5 L 21.5,37.5 L 37.5,37.5 L 37.5,21.5 Z" fill-rule="evenodd" fill="#0F1D35" transform="translate(18.5,18.5)"/>
+  <path d="M 19.5,0 L 76.5,0 Q 96,0 96,19.5 L 96,96 L 19.5,96 Q 0,96 0,76.5 L 0,19.5 Q 0,0 19.5,0 Z M 35,35 L 35,61 L 61,61 L 61,35 Z" fill-rule="evenodd" fill="#FFFFFF"/>
 </g>
 <g>  <path d="M653 535H944L1068 378L1230 192L1480 -116H1154L979 92L876 241ZM779 -20Q578 -20 416.5 69.0Q255 158 161.5 328.5Q68 499 68 744Q68 990 161.5 1161.5Q255 1333 416.5 1421.5Q578 1510 779 1510Q979 1510 1140.0 1421.5Q1301 1333 1395.0 1161.5Q1489 990 1489 744Q1489 499 1395.0 328.0Q1301 157 1140.0 68.5Q979 -20 779 -20ZM779 295Q886 295 963.0 347.0Q1040 399 1081.0 499.0Q1122 599 1122 744Q1122 890 1081.0 990.5Q1040 1091 963.0 1143.0Q886 1195 779 1195Q672 1195 595.0 1143.0Q518 1091 476.5 990.5Q435 890 435 744Q435 599 476.5 499.0Q518 399 595.0 347.0Q672 295 779 295Z" transform="matrix(0.02625,0,0,-0.02625,124.0000,83.5563)" fill="#FFFFFF"/>
   <path d="M62 247V528L673 1490H922V1108H778L420 542V530H1305V247ZM782 0V332L790 457V1490H1126V0Z" transform="matrix(0.02625,0,0,-0.02625,164.9500,83.5563)" fill="#FFFFFF"/>
