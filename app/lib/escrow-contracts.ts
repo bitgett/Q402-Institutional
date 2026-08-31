@@ -27,6 +27,8 @@
 
 export interface EscrowChainCfg {
   chainId: number;
+  /** CAIP-2 network string (e.g. "eip155:84532") for x402 challenge network field. */
+  caip2: string;
   rpc: string;
   vault: string;
   lockImpl: string;
@@ -34,6 +36,12 @@ export interface EscrowChainCfg {
   vaultDomainName: string;   // "Q402 Escrow"
   lockDomainName: string;    // "Q402 Escrow Lock"
   tokens: Record<string, string>;   // symbol -> address (the vault allowlist)
+  /**
+   * EIP-712 domain info for each token — required by x402 v2 challenge `extra`
+   * so the buyer can sign the EIP-3009 transferWithAuthorization correctly.
+   * Keys match the `tokens` symbol map. name+version must match the deployed token.
+   */
+  tokenEip712: Record<string, { name: string; version: string }>;
   decimals: number;          // token decimals on this chain (USDC/USDT share 6)
   explorerTx: string;        // prefix for tx links
 }
@@ -41,6 +49,7 @@ export interface EscrowChainCfg {
 export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
   sepolia: {
     chainId: 11155111,
+    caip2: "eip155:11155111",
     rpc: process.env.SEPOLIA_RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com",
     vault: "0xd9C571D2930Cb8BFD1823A95090952d8E2272323",
     lockImpl: "0x999FE0b452212445f6c32a78F1443E62f77d7F71",
@@ -50,6 +59,14 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
       USDC: "0x4b49A0a7B17E77CddA51F4c0bA533e12246e58e3",
       USDT: "0x7A07e97b509543fed5B3DDc1A20Ec2dDA6F7e2e5",
     },
+    // Sepolia mock tokens are deployed by deploy-smoke-sepolia.ts (MockERC20,
+    // no EIP-3009). These values apply if an EIP-3009 token is substituted in
+    // future; the x402 path only activates where tokenEip712 is non-null and
+    // the vault is an EIP-3009 superset vault.
+    tokenEip712: {
+      USDC: { name: "USD Coin", version: "2" },
+      USDT: { name: "Tether USD", version: "1" },
+    },
     decimals: 6,
     explorerTx: "https://sepolia.etherscan.io/tx/",
   },
@@ -57,6 +74,7 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
   // Real Binance-Peg USDC + BSC-USD (both 18 decimals) in the immutable allowlist.
   bnb: {
     chainId: 56,
+    caip2: "eip155:56",
     rpc: process.env.BNB_RPC_URL || "https://bsc-dataseed1.binance.org/",
     vault: "0x56c2A0B14341bd3FEF3174714EF664D8bb6F1256",
     lockImpl: "0x1da993Ac47bf492A72FA8e5DCBcFb5C0AFDD8a56",
@@ -66,15 +84,25 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
       USDC: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
       USDT: "0x55d398326f99059fF775485246999027B3197955",
     },
+    // BNB mainnet: Binance-Peg USDC and BSC-USD (Circle USDC v2 domain on BSC;
+    // BSC-USD is Tether's EVM deployment with domain version "1").
+    tokenEip712: {
+      USDC: { name: "USD Coin", version: "2" },
+      USDT: { name: "Tether USD", version: "1" },
+    },
     decimals: 18,
     explorerTx: "https://bscscan.com/tx/",
   },
   // Base Sepolia testnet (chainId 84532) — DEPLOYED 2026-08-19.
-  // v6-final contracts (same audit-clean source as Sepolia/BNB).
-  // Mock USDC/USDT deployed by deploy-smoke-base-sepolia.ts (testnet only).
+  // v6-final contracts (same audit-clean source as Sepolia/BNB). Superset vault
+  // supports both lockFrom (EIP-7702) and lockFromAuthorization (EIP-3009/x402).
+  // Mock USDC/USDT are MockERC20EIP3009 from q402-avalanche/contracts, deployed by
+  // deploy-smoke-base-sepolia.ts. EIP-712 domain: version "1" is hardcoded in the
+  // MockERC20EIP3009 constructor (keccak256("1")); names are from constructor args.
   // Servable when ESCROW_ENABLED_CHAINS explicitly includes "base-sepolia".
   "base-sepolia": {
     chainId: 84532,
+    caip2: "eip155:84532",
     rpc: process.env.BASE_SEPOLIA_RPC_URL || "https://sepolia.base.org",
     vault: "0xab05f1356B8D79688cD89Ca915faCb1826C8A451",
     lockImpl: "0x2Eb3633Fd2B38dff00eB57850aF60eeBf48aF22E",
@@ -83,6 +111,14 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     tokens: {
       USDC: "0x3552601A1088Cd201e0ad0715B50173A56fA34b9",
       USDT: "0x6737076eF348399f33971732e02a3D3DE99bf623",
+    },
+    // MockERC20EIP3009 DOMAIN_SEPARATOR: name from constructor arg, version = "1"
+    // (hardcoded in contracts/MockERC20EIP3009.sol constructor as keccak256("1")).
+    // chainId + verifyingContract are baked into the on-chain DOMAIN_SEPARATOR
+    // but derived from chain config + token address at sign time, not stored here.
+    tokenEip712: {
+      USDC: { name: "Mock USDC", version: "1" },
+      USDT: { name: "Mock USDT", version: "1" },
     },
     decimals: 6,
     explorerTx: "https://sepolia.basescan.org/tx/",
@@ -94,6 +130,7 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
   // bridged USDT on Base mainnet (set in the immutable allowlist at deploy time).
   base: {
     chainId: 8453,
+    caip2: "eip155:8453",
     rpc: process.env.BASE_RPC_URL || "https://mainnet.base.org",
     vault: "",     // TODO: fill after hands-run mainnet deploy (AC-7 runbook)
     lockImpl: "",  // TODO: fill after hands-run mainnet deploy (AC-7 runbook)
@@ -102,6 +139,11 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     tokens: {
       USDC: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", // Circle native USDC on Base mainnet
       USDT: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", // Bridged USDT on Base mainnet
+    },
+    // Base mainnet: Circle native USDC (USD Coin v2) and bridged USDT (Tether v1).
+    tokenEip712: {
+      USDC: { name: "USD Coin", version: "2" },
+      USDT: { name: "Tether USD", version: "1" },
     },
     decimals: 6,
     explorerTx: "https://basescan.org/tx/",

@@ -21,6 +21,9 @@ const VAULT_ABI = [
   "function dispute(bytes32 escrowId, uint256 nonce, uint256 deadline, bytes partySig) external",
   "function resolve(bytes32 escrowId, bool toSeller, uint256 nonce, uint256 deadline, bytes arbiterSig) external",
   "function getEscrow(bytes32 escrowId) view returns ((address buyer,address seller,address token,uint256 amount,uint256 releaseDeadline,address arbiter,uint8 state))",
+  // AC-8 Path 1a — EIP-3009 lock: pulls buyer→vault via transferWithAuthorization,
+  // no EIP-7702 delegation needed. Buyer is recovered from the EIP-3009 sig.
+  "function lockFromAuthorization(bytes32 salt, address buyer, address seller, address token, uint256 amount, uint256 releaseDeadline, address arbiter, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s) external",
 ];
 
 export type SettleResult =
@@ -162,4 +165,53 @@ export async function readEscrowOnchainState(chain: string, escrowId: string): P
   } catch {
     return null;
   }
+}
+
+export interface LockFromAuthorizationParams {
+  salt: string;
+  buyer: string;
+  seller: string;
+  token: string;     // ERC-20 address
+  amount: string;    // atomic units as decimal string
+  releaseDeadline: string; // unix timestamp as decimal string
+  arbiter: string;
+  validAfter: string;
+  validBefore: string;
+  nonce: string;     // 32-byte hex
+  v: number;
+  r: string;
+  s: string;
+}
+
+/**
+ * AC-8 Path 1a — EIP-3009 escrow lock via lockFromAuthorization.
+ *
+ * Submits a plain vault call (no EIP-7702, no authorizationList). The vault
+ * recovers the buyer from the EIP-3009 sig and pulls funds buyer→vault via
+ * transferWithAuthorization in a single transaction.
+ *
+ * The relayer sponsors gas (same key as EIP-7702 path). The buyer's private key
+ * is NEVER seen by the server — only the buyer's signed EIP-3009 authorization.
+ */
+export async function settleEscrowLockFromAuthorization(
+  chain: string,
+  p: LockFromAuthorizationParams,
+): Promise<SettleResult> {
+  const cfg = getEscrowChain(chain);
+  if (!cfg) return { ok: false, error: "escrow not supported on chain" };
+  const relayer = relayerFor(cfg);
+  if (!relayer) return { ok: false, error: "escrow relayer not configured" };
+  const tokenInAllowlist = Object.values(cfg.tokens).some(
+    (addr) => addr.toLowerCase() === p.token.toLowerCase(),
+  );
+  if (!tokenInAllowlist) {
+    return { ok: false, error: "token not in escrow allowlist for this chain" };
+  }
+  const vault = new ethers.Contract(cfg.vault, VAULT_ABI, relayer);
+  return broadcast(() =>
+    vault.lockFromAuthorization(
+      p.salt, p.buyer, p.seller, p.token, p.amount, p.releaseDeadline, p.arbiter,
+      p.validAfter, p.validBefore, p.nonce, p.v, p.r, p.s,
+    ),
+  );
 }
