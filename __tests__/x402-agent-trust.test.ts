@@ -663,22 +663,32 @@ describe("AC-B4: changeIndicators", () => {
 
 // ── Helper: a minimal valid x402 v2 payload with ERC-3009 authorization ───────
 
-function makeValidX402Payload(overrides: Record<string, unknown> = {}): string {
+function makeValidX402Payload(opts: {
+  payTo?: string;
+  value?: string;
+  scheme?: string;
+  network?: string;
+} = {}): string {
+  const {
+    payTo = "0xpayto",
+    value = "20000",
+    scheme = "exact",
+    network = "eip155:8453",
+  } = opts;
   const payload = {
     x402Version: 2,
-    accepted: { scheme: "exact", network: "eip155:8453" },
+    accepted: { scheme, network },
     payload: {
       signature: "0xsig",
       authorization: {
         from: TEST_ADDRESS,
-        to: "0xpayto",
-        value: "20000",
+        to: payTo,
+        value,
         validAfter: "0",
         validBefore: "9999999999",
         nonce: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
       },
     },
-    ...overrides,
   };
   return Buffer.from(JSON.stringify(payload)).toString("base64");
 }
@@ -750,7 +760,7 @@ describe("AC-3 (SCA-520): fallback to self-built relayer when CDP is unavailable
       })),
     }));
 
-    // CDP returns 5xx server error
+    // CDP returns 5xx server error on verify (before settle is reached)
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         new Response("internal server error", { status: 500 }),
@@ -759,7 +769,8 @@ describe("AC-3 (SCA-520): fallback to self-built relayer when CDP is unavailable
     const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
     const req = new NextRequest(
       `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
-      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+      // payTo must match X402_PAYTO_ADDRESS so fallback relayer validation passes
+      { headers: { "payment-signature": makeValidX402Payload({ payTo: "0xpayto_ac3a" }), "x-real-ip": "127.0.0.1" } },
     );
 
     const result = await settle(req, TEST_ADDRESS);
@@ -790,7 +801,8 @@ describe("AC-3 (SCA-520): fallback to self-built relayer when CDP is unavailable
     const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
     const req = new NextRequest(
       `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
-      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+      // payTo must match X402_PAYTO_ADDRESS so fallback relayer validation passes
+      { headers: { "payment-signature": makeValidX402Payload({ payTo: "0xpayto_ac3b" }), "x-real-ip": "127.0.0.1" } },
     );
 
     const result = await settle(req, TEST_ADDRESS);
@@ -923,7 +935,8 @@ describe("AC-1 (SCA-520): CDP settlement is exclusive to agent-trust routes", ()
     const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
     const req = new NextRequest(
       `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
-      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+      // payTo must match X402_PAYTO_ADDRESS so fallback relayer validation passes
+      { headers: { "payment-signature": makeValidX402Payload({ payTo: "0xpayto_ac1b" }), "x-real-ip": "127.0.0.1" } },
     );
 
     const result = await settle(req, TEST_ADDRESS);
@@ -998,5 +1011,155 @@ describe("AC-7 (SCA-520): v1 (X-PAYMENT) and v2 (PAYMENT-SIGNATURE) headers both
     const { ok, cdpCalled } = await runWithHeader("x-payment");
     expect(ok).toBe(true);
     expect(cdpCalled).toBe(true);
+  });
+});
+
+// ── SCA-593 Bug-1: fallback relayer validates recipient, amount, scheme, network ─
+
+describe("SCA-593 Bug-1: fallback relayer rejects tampered payment fields (relayer call count = 0)", () => {
+  async function runFallbackValidation(payloadOpts: Parameters<typeof makeValidX402Payload>[0]): Promise<{ result: Awaited<ReturnType<typeof import("@/app/lib/x402-agent-trust").settleViaFacilitator>>; relayerCallCount: number }> {
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xcorrect_payto");
+    vi.stubEnv("Q402_CDP_FACILITATOR_ROUTES", "disabled");
+    vi.resetModules();
+
+    let relayerCallCount = 0;
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => {
+        relayerCallCount++;
+        return { success: true, txHash: "0xshouldnotreach" };
+      }),
+    }));
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(payloadOpts), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    vi.unstubAllEnvs();
+    vi.resetModules();
+
+    return { result, relayerCallCount };
+  }
+
+  it("recipient mismatch → returns 402 and relayer is NOT called", async () => {
+    const { result, relayerCallCount } = await runFallbackValidation({
+      payTo: "0xattacker_address",  // does not match X402_PAYTO_ADDRESS
+      value: "20000",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+    expect(relayerCallCount).toBe(0);
+  });
+
+  it("amount less than required price → returns 402 and relayer is NOT called", async () => {
+    const { result, relayerCallCount } = await runFallbackValidation({
+      payTo: "0xcorrect_payto",
+      value: "1",  // 1 atomic unit instead of required 20000
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+    expect(relayerCallCount).toBe(0);
+  });
+
+  it("network mismatch → returns 402 and relayer is NOT called", async () => {
+    const { result, relayerCallCount } = await runFallbackValidation({
+      payTo: "0xcorrect_payto",
+      value: "20000",
+      network: "eip155:1",  // Ethereum mainnet instead of Base
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+    expect(relayerCallCount).toBe(0);
+  });
+
+  it("scheme not 'exact' → returns 402 and relayer is NOT called", async () => {
+    const { result, relayerCallCount } = await runFallbackValidation({
+      payTo: "0xcorrect_payto",
+      value: "20000",
+      scheme: "stream",  // not 'exact'
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+    expect(relayerCallCount).toBe(0);
+  });
+
+  it("valid payload with correct fields → relayer IS called", async () => {
+    const { result, relayerCallCount } = await runFallbackValidation({
+      payTo: "0xcorrect_payto",
+      value: "20000",
+      scheme: "exact",
+      network: "eip155:8453",
+    });
+    expect(result.ok).toBe(true);
+    expect(relayerCallCount).toBe(1);
+  });
+});
+
+// ── SCA-593 Bug-2: CDP settle-phase errors do NOT fallback to built-in relayer ─
+
+describe("SCA-593 Bug-2: CDP settle-phase errors do not trigger self-built relayer fallback", () => {
+  async function runSettlePhaseError(mockSettleResponse: () => Promise<Response> | never): Promise<{ result: Awaited<ReturnType<typeof import("@/app/lib/x402-agent-trust").settleViaFacilitator>>; relayerCallCount: number }> {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-sca593");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-sca593");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_sca593");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.sca593"),
+    }));
+    let relayerCallCount = 0;
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => {
+        relayerCallCount++;
+        return { success: true, txHash: "0xshouldnotreach" };
+      }),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      // CDP verify succeeds
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isValid: true, payer: "0xpayer", invalidReason: null }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      )
+      // CDP settle: controlled by test
+      .mockImplementationOnce(mockSettleResponse);
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload({ payTo: "0xpayto_sca593" }), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+
+    return { result, relayerCallCount };
+  }
+
+  it("CDP settle returns 503 → self-built relayer is NOT called, error returned", async () => {
+    const { result, relayerCallCount } = await runSettlePhaseError(async () =>
+      new Response("service unavailable", { status: 503 }),
+    );
+    expect(result.ok).toBe(false);
+    // Must not have fallen back to relayer — on-chain state unknown, double-spend risk
+    expect(relayerCallCount).toBe(0);
+    // Error message must signal fundsMoved:unknown so the caller knows not to retry
+    if (!result.ok) expect(result.error).toContain("fundsMoved: unknown");
+  });
+
+  it("CDP settle throws network error → self-built relayer is NOT called, error returned", async () => {
+    const { result, relayerCallCount } = await runSettlePhaseError(() => {
+      throw new Error("ECONNRESET");
+    });
+    expect(result.ok).toBe(false);
+    expect(relayerCallCount).toBe(0);
+    if (!result.ok) expect(result.error).toContain("fundsMoved: unknown");
   });
 });

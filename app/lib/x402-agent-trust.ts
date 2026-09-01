@@ -823,9 +823,16 @@ export type SettleResult =
  * and broadcasts USDC.transferWithAuthorization() via the self-built relayer EOA.
  * Called when CDP is unavailable (5xx) or unconfigured. AC-3.
  */
+// Internal result type for _cdpVerifyAndSettle: extends SettleResult with a flag
+// indicating whether the failure occurred after a settle request was sent
+// (meaning on-chain outcome is unknown).
+type _CdpResult =
+  | { ok: true; txHash: string; payer: string }
+  | { ok: false; status: number; error: string; settleAttempted?: true };
+
 async function _settleViaBuiltInRelayer(
   paymentPayload: unknown,
-  _priceAtomic: string,
+  priceAtomic: string,
 ): Promise<SettleResult> {
   try {
     const outer = paymentPayload as Record<string, unknown>;
@@ -846,6 +853,33 @@ async function _settleViaBuiltInRelayer(
 
     if (!from || !to || !value || !validBefore || !nonce) {
       return { ok: false, status: 402, error: "fallback: missing required authorization fields" };
+    }
+
+    // Validate recipient address matches our configured pay-to address.
+    if (to.toLowerCase() !== X402_PAY_TO) {
+      return { ok: false, status: 402, error: "fallback: payment recipient does not match X402_PAY_TO" };
+    }
+
+    // Validate amount exactly equals the required price — no under-payments.
+    let valueBigInt: bigint;
+    try {
+      valueBigInt = BigInt(value);
+    } catch {
+      return { ok: false, status: 402, error: "fallback: invalid amount in authorization" };
+    }
+    if (valueBigInt !== BigInt(priceAtomic)) {
+      return { ok: false, status: 402, error: "fallback: payment amount does not match required price" };
+    }
+
+    // Validate scheme and network match what we advertised.
+    const accepted = outer.accepted as Record<string, unknown> | undefined;
+    const scheme = accepted?.scheme as string | undefined;
+    const network = accepted?.network as string | undefined;
+    if (scheme !== "exact") {
+      return { ok: false, status: 402, error: `fallback: unsupported payment scheme '${scheme}'` };
+    }
+    if (network !== AGENT_TRUST_NETWORK) {
+      return { ok: false, status: 402, error: `fallback: unsupported network '${network}', expected '${AGENT_TRUST_NETWORK}'` };
     }
 
     const result = await settlePaymentEIP3009({
@@ -872,13 +906,15 @@ async function _settleViaBuiltInRelayer(
 
 /**
  * Internal: call CDP /verify then /settle.
- * Returns ok=false with status 502 on CDP server errors (5xx/network) so the caller
+ * Returns ok=false with status 502 on CDP verify-phase errors (5xx/network) so the caller
  * can attempt the self-built relayer fallback; returns 402 for payment-validation failures.
+ * Settle-phase errors (5xx/network after the settle request is sent) set settleAttempted:true
+ * so the caller does NOT fallback — the on-chain outcome is unknown at that point.
  */
 async function _cdpVerifyAndSettle(
   paymentPayloadForCdp: unknown,
   paymentRequirements: Record<string, unknown>,
-): Promise<SettleResult> {
+): Promise<_CdpResult> {
   const CDP_HOST = "api.cdp.coinbase.com";
 
   const verifyRequestBody = {
@@ -942,11 +978,23 @@ async function _cdpVerifyAndSettle(
     if (!sr.ok) {
       const body = await sr.text().catch(() => "");
       const statusOut = sr.status >= 500 ? 502 : 402;
-      return { ok: false, status: statusOut, error: `facilitator settle HTTP ${sr.status}: ${body.slice(0, 120)}` };
+      // settleAttempted:true on 5xx — the request reached CDP; on-chain outcome is unknown.
+      return {
+        ok: false,
+        status: statusOut,
+        error: `facilitator settle HTTP ${sr.status}: ${body.slice(0, 120)}`,
+        ...(statusOut === 502 ? { settleAttempted: true as const } : {}),
+      };
     }
     settleResp = (await sr.json()) as { success?: boolean; txHash?: string; payer?: string; error?: string };
   } catch (e) {
-    return { ok: false, status: 502, error: `CDP settle network error: ${e instanceof Error ? e.message : String(e)}` };
+    // Network error after the settle request was sent — outcome unknown.
+    return {
+      ok: false,
+      status: 502,
+      error: `CDP settle network error: ${e instanceof Error ? e.message : String(e)}`,
+      settleAttempted: true,
+    };
   }
 
   if (!settleResp.success) {
@@ -1036,7 +1084,18 @@ export async function settleViaFacilitator(
     // 402 = payment itself is invalid (wrong amount, expired, etc.) — don't fallback.
     if (cdpResult.status === 402) return cdpResult;
 
-    // 502 = CDP server error or network failure → fall back to self-built relayer. AC-3.
+    // Settle-phase 5xx/network error: the settle request reached CDP; on-chain outcome
+    // is unknown. Do NOT fallback (would rebroadcast same authorization), do NOT replay.
+    // Return a structured "fundsMoved: unknown" error for manual reconciliation.
+    if (cdpResult.settleAttempted) {
+      return {
+        ok: false,
+        status: 502,
+        error: `settle status unknown (fundsMoved: unknown) — do not retry; ${cdpResult.error}`,
+      };
+    }
+
+    // 502 verify-phase CDP error or network failure → fall back to self-built relayer. AC-3.
   }
 
   // AC-3 fallback: self-built Base EIP-3009 relayer.
