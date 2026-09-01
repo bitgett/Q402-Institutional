@@ -18,6 +18,16 @@ interface WalletCtx {
   signMessage: (message: string) => Promise<string | null>;
   /** Sign EIP-712 typed data with the connected wallet (eth_signTypedData_v4). */
   signTypedData: (typedData: unknown) => Promise<string | null>;
+  /**
+   * Switch the wallet to the given EVM chain. If the chain is not yet added,
+   * wallet_addEthereumChain is attempted using the supplied params.
+   * Returns { ok, rejected } — rejected is true when the user explicitly
+   * dismissed the request (code 4001), false for other failures.
+   */
+  switchChain: (
+    chainId: number,
+    addParams?: { chainName: string; rpcUrl: string; explorerUrl?: string },
+  ) => Promise<{ ok: boolean; rejected: boolean }>;
 }
 
 const WalletContext = createContext<WalletCtx>({
@@ -28,6 +38,7 @@ const WalletContext = createContext<WalletCtx>({
   disconnect: () => {},
   signMessage: async () => null,
   signTypedData: async () => null,
+  switchChain: async () => ({ ok: false, rejected: false }),
 });
 
 type EvProvider = {
@@ -153,6 +164,44 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }
   }, [address]);
 
+  const switchChain = useCallback(async (
+    chainId: number,
+    addParams?: { chainName: string; rpcUrl: string; explorerUrl?: string },
+  ): Promise<{ ok: boolean; rejected: boolean }> => {
+    const provider = getActiveProvider() as
+      | { request: (a: { method: string; params: unknown[] }) => Promise<unknown> }
+      | null;
+    if (!provider) return { ok: false, rejected: false };
+    const chainIdHex = `0x${chainId.toString(16)}`;
+    try {
+      await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainIdHex }] });
+      return { ok: true, rejected: false };
+    } catch (err) {
+      const e = err as { code?: number };
+      if (e?.code === 4001) return { ok: false, rejected: true };
+      if (e?.code === 4902 && addParams) {
+        try {
+          await provider.request({
+            method: "wallet_addEthereumChain",
+            params: [{
+              chainId: chainIdHex,
+              chainName: addParams.chainName,
+              rpcUrls: [addParams.rpcUrl],
+              nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 },
+              ...(addParams.explorerUrl ? { blockExplorerUrls: [addParams.explorerUrl] } : {}),
+            }],
+          });
+          return { ok: true, rejected: false };
+        } catch (addErr) {
+          const ae = addErr as { code?: number };
+          if (ae?.code === 4001) return { ok: false, rejected: true };
+          return { ok: false, rejected: false };
+        }
+      }
+      return { ok: false, rejected: false };
+    }
+  }, []);
+
   // Restore on mount
   useEffect(() => {
     const init = async () => {
@@ -215,6 +264,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       disconnect,
       signMessage,
       signTypedData,
+      switchChain,
     }}>
       {children}
     </WalletContext.Provider>

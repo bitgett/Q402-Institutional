@@ -23,6 +23,7 @@ export interface EscrowInfo {
   vault: string;
   vaultDomainName: string;
   explorerTx: string;
+  supportsX402: boolean;
 }
 
 // EIP-712 type sets - identical to Q402EscrowVault RELEASE_TYPEHASH /
@@ -53,6 +54,7 @@ export async function getEscrowInfo(chain: string): Promise<EscrowInfo> {
     vault: data.vault,
     vaultDomainName: data.vaultDomainName ?? "Q402 Escrow",
     explorerTx: data.explorerTx ?? "",
+    supportsX402: !!data.supportsX402,
   };
   infoCache.set(chain, info);
   return info;

@@ -32,5 +32,6 @@ export async function GET(req: NextRequest) {
     vaultDomainName: cfg.vaultDomainName,
     lockDomainName: cfg.lockDomainName,
     explorerTx: cfg.explorerTx,
+    supportsX402: !!cfg.supportsX402,
   });
 }

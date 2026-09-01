@@ -44,6 +44,13 @@ export interface EscrowChainCfg {
   tokenEip712: Record<string, { name: string; version: string }>;
   decimals: number;          // token decimals on this chain (USDC/USDT share 6)
   explorerTx: string;        // prefix for tx links
+  /**
+   * True iff this chain's vault is an EIP-3009 superset vault that supports
+   * lockFromAuthorization — i.e. a browser wallet can fund an owner-EOA escrow
+   * via the x402 EIP-3009 path without needing an EIP-7702 agent wallet.
+   * False (or absent) means only the EIP-7702 / agent-wallet path is available.
+   */
+  supportsX402?: boolean;
 }
 
 export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
@@ -122,6 +129,7 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     },
     decimals: 6,
     explorerTx: "https://sepolia.basescan.org/tx/",
+    supportsX402: true,
   },
   // Base mainnet (chainId 8453) — GATED PLACEHOLDER.
   // vault + lockImpl must NOT be populated until the hands-run mainnet deploy
