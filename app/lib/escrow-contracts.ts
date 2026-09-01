@@ -104,13 +104,13 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     chainId: 84532,
     caip2: "eip155:84532",
     rpc: process.env.BASE_SEPOLIA_RPC_URL || "https://sepolia.base.org",
-    vault: "0xab05f1356B8D79688cD89Ca915faCb1826C8A451",
-    lockImpl: "0x2Eb3633Fd2B38dff00eB57850aF60eeBf48aF22E",
+    vault: process.env.BASE_SEPOLIA_ESCROW_VAULT || "0xab05f1356B8D79688cD89Ca915faCb1826C8A451",
+    lockImpl: process.env.BASE_SEPOLIA_ESCROW_LOCK_IMPL || "0x2Eb3633Fd2B38dff00eB57850aF60eeBf48aF22E",
     vaultDomainName: "Q402 Escrow",
     lockDomainName: "Q402 Escrow Lock",
     tokens: {
-      USDC: "0x3552601A1088Cd201e0ad0715B50173A56fA34b9",
-      USDT: "0x6737076eF348399f33971732e02a3D3DE99bf623",
+      USDC: process.env.BASE_SEPOLIA_ESCROW_USDC || "0x3552601A1088Cd201e0ad0715B50173A56fA34b9",
+      USDT: process.env.BASE_SEPOLIA_ESCROW_USDT || "0x6737076eF348399f33971732e02a3D3DE99bf623",
     },
     // MockERC20EIP3009 DOMAIN_SEPARATOR: name from constructor arg, version = "1"
     // (hardcoded in contracts/MockERC20EIP3009.sol constructor as keccak256("1")).
