@@ -16,6 +16,8 @@ import { ESCROW_ENABLED, ESCROW_CHAINS, isEscrowChainAvailable } from "@/app/lib
  *   supportsX402 true iff browser wallets can fund owner-EOA escrows via
  *                the EIP-3009 / x402 path (no agent wallet required)
  *   rpc          public RPC URL, for wallet_addEthereumChain on unknown chains
+ *   isTestnet    true for testnet chains; used by the UI to suppress mainnet-only
+ *                paid features (e.g. $0.49 deep report CTA)
  */
 export const runtime = "nodejs";
 
@@ -44,6 +46,7 @@ export async function GET() {
       explorerTx: cfg.explorerTx,
       supportsX402: !!cfg.supportsX402,
       rpc: cfg.rpc,
+      isTestnet: !!cfg.isTestnet,
     }));
 
   return NextResponse.json({ chains });

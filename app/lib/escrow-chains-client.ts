@@ -13,6 +13,7 @@ export interface ChainMeta {
   explorerTx: string;
   supportsX402: boolean;
   rpc: string;
+  isTestnet: boolean;
 }
 
 let cached: ChainMeta[] | null = null;

@@ -121,6 +121,7 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
   const [actionErr, setActionErr] = useState<{ id: string; msg: string } | null>(null);
   const [riskUpsell, setRiskUpsell] = useState<{
     escrowId: string;
+    chain: string;
     riskFlags: { flag: string; severity: string }[];
     deepReportUrl: string;
     priceUsdc: number;
@@ -328,6 +329,7 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
           if (data2.trustPrecheck?.hasRisks && data2.trustPrecheck.deepReportUpsell) {
             setRiskUpsell({
               escrowId: esc.id,
+              chain: esc.chain,
               riskFlags: data2.trustPrecheck.riskFlags,
               deepReportUrl: data2.trustPrecheck.deepReportUpsell.url,
               priceUsdc: data2.trustPrecheck.deepReportUpsell.priceUsdc,
@@ -409,6 +411,7 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
         if (action === "lock" && data.trustPrecheck?.hasRisks && data.trustPrecheck.deepReportUpsell) {
           setRiskUpsell({
             escrowId: esc.id,
+            chain: esc.chain,
             riskFlags: data.trustPrecheck.riskFlags,
             deepReportUrl: data.trustPrecheck.deepReportUpsell.url,
             priceUsdc: data.trustPrecheck.deepReportUpsell.priceUsdc,
@@ -465,6 +468,7 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
           riskFlags={riskUpsell.riskFlags}
           deepReportUrl={riskUpsell.deepReportUrl}
           priceUsdc={riskUpsell.priceUsdc}
+          isTestnet={!!chainMeta[riskUpsell.chain]?.isTestnet}
           onDismiss={() => setRiskUpsell(null)}
         />
       )}
@@ -697,11 +701,12 @@ function VaultGlyph({ size = 24, color }: { size?: number; color?: string }) {
 }
 
 function RiskUpsellBanner({
-  riskFlags, deepReportUrl, priceUsdc, onDismiss,
+  riskFlags, deepReportUrl, priceUsdc, isTestnet, onDismiss,
 }: {
   riskFlags: { flag: string; severity: string }[];
   deepReportUrl: string;
   priceUsdc: number;
+  isTestnet: boolean;
   onDismiss: () => void;
 }) {
   const flagCount = riskFlags.length;
@@ -716,15 +721,19 @@ function RiskUpsellBanner({
           <div style={{ color: v2.muted, fontSize: fs.label, lineHeight: 1.5 }}>
             The trust pre-check flagged{" "}
             {riskFlags.map((f) => f.flag.replace(/_/g, " ")).join(", ")}.
-            {" "}Get the full deep report for{" "}
-            <span style={{ color: v2.yellow, fontWeight: 700 }}>${priceUsdc.toFixed(2)}</span>
-            {" "}to review on-chain evidence before releasing.
+            {isTestnet ? (
+              <>{" "}Deep reports are a mainnet paid service (${priceUsdc.toFixed(2)}) — not available on testnets.</>
+            ) : (
+              <>{" "}Get the full deep report for{" "}
+              <span style={{ color: v2.yellow, fontWeight: 700 }}>${priceUsdc.toFixed(2)}</span>
+              {" "}to review on-chain evidence before releasing.</>
+            )}
           </div>
         </div>
         <button onClick={onDismiss} style={upsellDismiss} aria-label="Dismiss">×</button>
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: 10, marginLeft: 28 }}>
-        {DEEP_REPORT_PAGE_LIVE ? (
+        {!isTestnet && (DEEP_REPORT_PAGE_LIVE ? (
           <a href={deepReportUrl} target="_blank" rel="noopener noreferrer" style={upsellCta}>
             Get deep report · ${priceUsdc.toFixed(2)}
           </a>
@@ -732,8 +741,8 @@ function RiskUpsellBanner({
           <span style={{ ...upsellCta, opacity: 0.4, cursor: "default" }} title="Deep report coming soon">
             Get deep report · ${priceUsdc.toFixed(2)}
           </span>
-        )}
-        <button onClick={onDismiss} style={upsellSkip}>Proceed anyway</button>
+        ))}
+        <button onClick={onDismiss} style={isTestnet ? upsellCta : upsellSkip}>Proceed anyway</button>
       </div>
     </div>
   );

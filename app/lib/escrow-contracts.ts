@@ -51,6 +51,9 @@ export interface EscrowChainCfg {
    * False (or absent) means only the EIP-7702 / agent-wallet path is available.
    */
   supportsX402?: boolean;
+  /** True for testnet chains (e.g. Sepolia, Base Sepolia). Used by the UI to
+   *  suppress mainnet-only paid features (e.g. $0.49 deep report CTA). */
+  isTestnet?: boolean;
 }
 
 export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
@@ -76,6 +79,7 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     },
     decimals: 6,
     explorerTx: "https://sepolia.etherscan.io/tx/",
+    isTestnet: true,
   },
   // BNB Chain mainnet (chainId 56) — v6-final audited source deployed 2026-07-02.
   // Real Binance-Peg USDC + BSC-USD (both 18 decimals) in the immutable allowlist.
@@ -130,6 +134,7 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     decimals: 6,
     explorerTx: "https://sepolia.basescan.org/tx/",
     supportsX402: true,
+    isTestnet: true,
   },
   // Base mainnet (chainId 8453) — GATED PLACEHOLDER.
   // vault + lockImpl must NOT be populated until the hands-run mainnet deploy
