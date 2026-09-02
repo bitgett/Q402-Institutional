@@ -668,28 +668,32 @@ function makeValidX402Payload(opts: {
   value?: string;
   scheme?: string;
   network?: string;
+  shape?: "v1" | "v2";
 } = {}): string {
   const {
     payTo = "0xpayto",
     value = "20000",
     scheme = "exact",
     network = "eip155:8453",
+    shape = "v2",
   } = opts;
-  const payload = {
-    x402Version: 2,
-    accepted: { scheme, network },
-    payload: {
-      signature: "0xsig",
-      authorization: {
-        from: TEST_ADDRESS,
-        to: payTo,
-        value,
-        validAfter: "0",
-        validBefore: "9999999999",
-        nonce: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-      },
+  const inner = {
+    signature: "0xsig",
+    authorization: {
+      from: TEST_ADDRESS,
+      to: payTo,
+      value,
+      validAfter: "0",
+      validBefore: "9999999999",
+      nonce: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
     },
   };
+  // v2 (@x402/core PaymentPayload): scheme/network under `accepted`.
+  // v1 legacy (X-PAYMENT): scheme/network at the top level, no `accepted`.
+  const payload =
+    shape === "v1"
+      ? { x402Version: 1, scheme, network, payload: inner }
+      : { x402Version: 2, accepted: { scheme, network }, payload: inner };
   return Buffer.from(JSON.stringify(payload)).toString("base64");
 }
 
@@ -1095,6 +1099,33 @@ describe("SCA-593 Bug-1: fallback relayer rejects tampered payment fields (relay
     });
     expect(result.ok).toBe(true);
     expect(relayerCallCount).toBe(1);
+  });
+
+  // AC-7 regression guard: v1 legacy (X-PAYMENT) payloads carry scheme/network at the
+  // top level, not under `accepted`. Validation must accept that shape too — reading
+  // `accepted` only would 402 every v1 payment on the fallback path.
+  it("valid v1-shaped payload (top-level scheme/network) → relayer IS called", async () => {
+    const { result, relayerCallCount } = await runFallbackValidation({
+      payTo: "0xcorrect_payto",
+      value: "20000",
+      scheme: "exact",
+      network: "eip155:8453",
+      shape: "v1",
+    });
+    expect(result.ok).toBe(true);
+    expect(relayerCallCount).toBe(1);
+  });
+
+  it("v1-shaped payload with network mismatch → returns 402 and relayer is NOT called", async () => {
+    const { result, relayerCallCount } = await runFallbackValidation({
+      payTo: "0xcorrect_payto",
+      value: "20000",
+      network: "eip155:1",
+      shape: "v1",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+    expect(relayerCallCount).toBe(0);
   });
 });
 

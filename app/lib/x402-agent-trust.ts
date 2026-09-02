@@ -872,9 +872,12 @@ async function _settleViaBuiltInRelayer(
     }
 
     // Validate scheme and network match what we advertised.
+    // v2 (PAYMENT-SIGNATURE) carries them under `accepted` (@x402/core PaymentPayload);
+    // v1 legacy (X-PAYMENT) carries them at the top level. AC-7 accepts both headers,
+    // so the validation must read both shapes — `accepted`-only would 402 every v1 payment.
     const accepted = outer.accepted as Record<string, unknown> | undefined;
-    const scheme = accepted?.scheme as string | undefined;
-    const network = accepted?.network as string | undefined;
+    const scheme = (accepted?.scheme ?? outer.scheme) as string | undefined;
+    const network = (accepted?.network ?? outer.network) as string | undefined;
     if (scheme !== "exact") {
       return { ok: false, status: 402, error: `fallback: unsupported payment scheme '${scheme}'` };
     }
