@@ -297,6 +297,13 @@ vi.mock("@vercel/kv", () => ({
       return "OK";
     }),
     del: vi.fn(async (k: string) => { store.delete(k); return 1; }),
+    incrby: vi.fn(async (k: string, n: number) => {
+      const cur = typeof store.get(k) === "number" ? store.get(k) as number : 0;
+      const next = cur + n;
+      store.set(k, next);
+      return next;
+    }),
+    expire: vi.fn(async () => 1),
   },
 }));
 
@@ -445,6 +452,151 @@ describe("POST /api/escrow/[id]/lock — x402 path (integration)", () => {
     // The relayer must NOT have been called again.
     const { settleEscrowLockFromAuthorization } = await import("@/app/lib/escrow-relayer");
     expect(vi.mocked(settleEscrowLockFromAuthorization)).not.toHaveBeenCalled();
+  });
+
+  // AC-1: x402 amount exceeds per-tx limit → 403, settle never called
+  it("AC-1: rejects x402 lock exceeding per-tx limit with PER_TX_LIMIT_EXCEEDED, settle not called", async () => {
+    const { settleEscrowLockFromAuthorization } = await import("@/app/lib/escrow-relayer");
+    const { POST } = await import("@/app/api/escrow/[id]/[action]/route");
+
+    // Create escrow with amount above the default per-tx limit (500 USD).
+    const bigEscrow = await createEscrow({
+      creatorOwner: "0xcccccccccccccccccccccccccccccccccccccccc",
+      buyer: BUYER,
+      seller: SELLER,
+      chain: "base-sepolia",
+      token: "USDC",
+      amount: "501",
+      sandbox: false,
+    });
+
+    // Build valid x402 payment for 501 USDC (decodeEscrowX402Payment checks amount).
+    const payload = encodePayload({
+      scheme: "exact",
+      network: cfg.caip2,
+      payload: {
+        signature: realSig(),
+        authorization: {
+          from: BUYER,
+          to: VAULT,
+          value: ethers.parseUnits("501", cfg.decimals).toString(),
+          validAfter: "0",
+          validBefore: String(Math.floor(Date.now() / 1000) + 300),
+          nonce: `0x${"a1".repeat(32)}`,
+        },
+      },
+    });
+
+    const req = new NextRequest(
+      `https://q402.quackai.ai/api/escrow/${bigEscrow.id}/lock`,
+      { method: "POST", body: "{}", headers: { "payment-signature": payload } },
+    );
+    const resp = await POST(req, { params: Promise.resolve({ id: bigEscrow.id, action: "lock" }) });
+
+    expect(resp.status).toBe(403);
+    const body = await resp.json() as { error: string; limit: number; requested: number };
+    expect(body.error).toBe("PER_TX_LIMIT_EXCEEDED");
+    expect(body.limit).toBe(500); // default X402_ESCROW_PER_TX_LIMIT_USD
+    expect(body.requested).toBe(501);
+    // AC-1 key assertion: settle must NOT have been called.
+    expect(vi.mocked(settleEscrowLockFromAuthorization)).not.toHaveBeenCalled();
+  });
+
+  // AC-2: cumulative daily limit exhausted → 403, settle never called
+  it("AC-2: rejects x402 lock when daily limit is exhausted, error contains spent/limit/requested", async () => {
+    // Use a tight daily limit to avoid seeding a huge value in KV.
+    process.env.X402_ESCROW_DAILY_LIMIT_USD = "100";
+
+    try {
+      const { settleEscrowLockFromAuthorization } = await import("@/app/lib/escrow-relayer");
+      const { POST } = await import("@/app/api/escrow/[id]/[action]/route");
+
+      // Seed the daily spend counter to $95 (9500 cents), leaving only $5 of headroom.
+      // A $50 lock would push the total to $145 > $100 limit → rejected.
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const spendKey = `escrow:x402-daily-c:base-sepolia:0xcccccccccccccccccccccccccccccccccccccccc:${todayUtc}`;
+      store.set(spendKey, 9500); // 9500 cents = $95.00
+
+      const escrow = await createEscrow({
+        creatorOwner: "0xcccccccccccccccccccccccccccccccccccccccc",
+        buyer: BUYER,
+        seller: SELLER,
+        chain: "base-sepolia",
+        token: "USDC",
+        amount: "50",
+        sandbox: false,
+      });
+
+      const payload = encodePayload({
+        scheme: "exact",
+        network: cfg.caip2,
+        payload: {
+          signature: realSig(),
+          authorization: {
+            from: BUYER,
+            to: VAULT,
+            value: ethers.parseUnits("50", cfg.decimals).toString(),
+            validAfter: "0",
+            validBefore: String(Math.floor(Date.now() / 1000) + 300),
+            nonce: `0x${"b2".repeat(32)}`,
+          },
+        },
+      });
+
+      const req = new NextRequest(
+        `https://q402.quackai.ai/api/escrow/${escrow.id}/lock`,
+        { method: "POST", body: "{}", headers: { "payment-signature": payload } },
+      );
+      const resp = await POST(req, { params: Promise.resolve({ id: escrow.id, action: "lock" }) });
+
+      expect(resp.status).toBe(403);
+      const body = await resp.json() as { error: string; spent: number; limit: number; requested: number };
+      expect(body.error).toBe("DAILY_LIMIT_EXCEEDED");
+      expect(body.limit).toBe(100);
+      expect(body.requested).toBe(50);
+      expect(body.spent).toBeGreaterThanOrEqual(0); // $95 in the mock
+      // AC-2 key assertion: settle must NOT have been called.
+      expect(vi.mocked(settleEscrowLockFromAuthorization)).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.X402_ESCROW_DAILY_LIMIT_USD;
+    }
+  });
+
+  // AC-3: normal lock within limits succeeds (regression)
+  it("AC-3: x402 lock within per-tx and daily limits succeeds normally", async () => {
+    const { settleEscrowLockFromAuthorization } = await import("@/app/lib/escrow-relayer");
+    const { POST } = await import("@/app/api/escrow/[id]/[action]/route");
+
+    const escrow = await seedEscrow(); // amount = "50", well under defaults (500 / 5000)
+
+    const payload = encodePayload({
+      scheme: "exact",
+      network: cfg.caip2,
+      payload: {
+        signature: realSig(),
+        authorization: {
+          from: BUYER,
+          to: VAULT,
+          value: ethers.parseUnits("50", cfg.decimals).toString(),
+          validAfter: "0",
+          validBefore: String(Math.floor(Date.now() / 1000) + 300),
+          nonce: `0x${"c3".repeat(32)}`,
+        },
+      },
+    });
+
+    const req = new NextRequest(
+      `https://q402.quackai.ai/api/escrow/${escrow.id}/lock`,
+      { method: "POST", body: "{}", headers: { "payment-signature": payload } },
+    );
+    const resp = await POST(req, { params: Promise.resolve({ id: escrow.id, action: "lock" }) });
+
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { status: string; txHash: string };
+    expect(body.status).toBe("open");
+    expect(body.txHash).toBe("0xlocktx");
+    // Settle was called once for the normal happy path.
+    expect(vi.mocked(settleEscrowLockFromAuthorization)).toHaveBeenCalledOnce();
   });
 
   // AC-5: replay same authorization nonce → second attempt returns 402 with settleError

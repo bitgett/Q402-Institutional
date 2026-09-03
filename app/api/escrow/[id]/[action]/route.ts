@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
+import { kv } from "@vercel/kv";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import {
   getEscrow, markEscrowLocked, markEscrowDisputed, markEscrowSettled,
@@ -275,6 +276,81 @@ function randEscrowNonce(): string {
   return BigInt(ethers.hexlify(ethers.randomBytes(8))).toString();
 }
 
+// ── x402 escrow spend limits ──────────────────────────────────────────────────
+// Metering subject: (chain, creatorOwner). Each escrow creator is limited to
+// X402_ESCROW_PER_TX_LIMIT_USD per lock and X402_ESCROW_DAILY_LIMIT_USD per day
+// (across all their escrows on a given chain). Read at call time so tests and
+// runtime config changes take effect without a redeploy.
+
+function x402PerTxLimitUsd(): number {
+  const v = Number(process.env.X402_ESCROW_PER_TX_LIMIT_USD);
+  return Number.isFinite(v) && v > 0 ? v : 500;
+}
+
+function x402DailyLimitUsd(): number {
+  const v = Number(process.env.X402_ESCROW_DAILY_LIMIT_USD);
+  return Number.isFinite(v) && v > 0 ? v : 5000;
+}
+
+const X402_DAILY_SPEND_TTL_SEC = 48 * 60 * 60;
+
+function x402DailySpendKey(chain: string, creatorOwner: string): string {
+  const d = new Date().toISOString().slice(0, 10); // UTC date YYYY-MM-DD
+  return `escrow:x402-daily-c:${chain}:${creatorOwner.toLowerCase()}:${d}`;
+}
+
+/**
+ * Atomically reserve `amountUsd` of today's x402 daily budget for
+ * (chain, creatorOwner). Rolls back on limit breach. Mirrors
+ * chargeAgainstDailyLimit from agentic-wallet.ts; separate key namespace.
+ */
+async function chargeX402DailyLimit(
+  chain: string,
+  creatorOwner: string,
+  amountUsd: number,
+  limitUsd: number,
+): Promise<
+  | { allowed: true; total: number }
+  | { allowed: false; spent: number; limit: number; requested: number }
+> {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return { allowed: true, total: 0 };
+  const key = x402DailySpendKey(chain, creatorOwner);
+  // Floor sub-cent amounts at 1 cent so dust accumulates toward the cap.
+  const amountCents = Math.max(1, Math.round(amountUsd * 100));
+  const limitCents = Math.round(limitUsd * 100);
+
+  let nextTotalCents: number;
+  try {
+    const v = await kv.incrby(key, amountCents);
+    nextTotalCents = typeof v === "number" ? v : Number(v);
+  } catch {
+    // KV unavailable — fail closed (deny) to protect the limit.
+    return { allowed: false, spent: 0, limit: limitUsd, requested: amountUsd };
+  }
+  try { await kv.expire(key, X402_DAILY_SPEND_TTL_SEC); } catch { /* best-effort */ }
+
+  if (nextTotalCents > limitCents) {
+    // Roll back — the charge is rejected.
+    try { await kv.incrby(key, -amountCents); } catch { /* best-effort */ }
+    return {
+      allowed: false,
+      spent: Math.max(0, (nextTotalCents - amountCents) / 100),
+      limit: limitUsd,
+      requested: amountUsd,
+    };
+  }
+  return { allowed: true, total: nextTotalCents / 100 };
+}
+
+/** Release a previously-charged x402 daily spend reservation. */
+async function refundX402DailySpend(chain: string, creatorOwner: string, amountUsd: number): Promise<void> {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return;
+  const key = x402DailySpendKey(chain, creatorOwner);
+  try {
+    await kv.incrby(key, -Math.max(1, Math.round(amountUsd * 100)));
+  } catch { /* best-effort — next day's TTL flushes the key anyway */ }
+}
+
 /**
  * Server-signed escrow action for an Agent-Wallet buyer (lock / release /
  * dispute). The owner is authenticated from the caller's credential, ownership
@@ -532,6 +608,17 @@ async function handleX402Lock(
     return buildEscrowX402Challenge(req, rec, cfg, rec.token, payment);
   }
 
+  // ── Per-tx limit (fast-fail, no state change) ─────────────────────────────
+  // USDC/USDT are 1:1 USD, so the amount field is already the USD value.
+  const amountUsd = Number(rec.amount);
+  const perTxLimit = x402PerTxLimitUsd();
+  if (amountUsd > perTxLimit) {
+    return NextResponse.json(
+      { error: "PER_TX_LIMIT_EXCEEDED", limit: perTxLimit, requested: amountUsd },
+      { status: 403 },
+    );
+  }
+
   if (!(await acquireEscrowActionLock(rec.id))) {
     return NextResponse.json({ error: "An action for this escrow is already in progress" }, { status: 409 });
   }
@@ -555,6 +642,24 @@ async function handleX402Lock(
       return NextResponse.json({ error: `Escrow already exists on-chain (state ${onchain}); cannot re-lock`, onchainState: onchain }, { status: 409 });
     }
 
+    // ── Cumulative daily limit (metered by chain + creatorOwner) ─────────────
+    // Charged after idempotency checks so reconcile paths don't consume budget.
+    const dailyLimit = x402DailyLimitUsd();
+    const dailyReservation = await chargeX402DailyLimit(
+      rec.chain, rec.creatorOwner, amountUsd, dailyLimit,
+    );
+    if (!dailyReservation.allowed) {
+      return NextResponse.json(
+        {
+          error: "DAILY_LIMIT_EXCEEDED",
+          spent: dailyReservation.spent,
+          limit: dailyReservation.limit,
+          requested: dailyReservation.requested,
+        },
+        { status: 403 },
+      );
+    }
+
     const r = await settleEscrowLockFromAuthorization(rec.chain, {
       salt: rec.salt,
       buyer: rec.buyer,
@@ -571,11 +676,13 @@ async function handleX402Lock(
       s: payment.s,
     });
     if (!r.ok) {
-      // Settlement failed — re-issue the 402 challenge with the error so the
-      // client knows to re-sign (e.g. nonce already used, amount mismatch).
+      // Settlement failed — refund the daily budget and re-issue the 402
+      // challenge so the client can re-sign (e.g. nonce already used).
+      await refundX402DailySpend(rec.chain, rec.creatorOwner, amountUsd);
       return buildEscrowX402Challenge(req, rec, cfg, rec.token, r.error);
     }
 
+    // Funds are now in the vault — daily spend is real, no refund.
     const lockedOk = await writeEscrowLockedMarker(rec.id, { txHash: r.txHash, lockedAt: new Date().toISOString() }, rec.expiresAt);
     let flippedOk = false;
     try { flippedOk = !!(await markEscrowLocked(rec.id, r.txHash)); } catch { flippedOk = false; }
