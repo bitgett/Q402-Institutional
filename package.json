@@ -34,7 +34,8 @@
     "ox": "^1.7.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
-    "viem": "^2.47.1"
+    "viem": "^2.47.1",
+    "@anthropic-ai/sdk": "^0.122.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",
