@@ -145,8 +145,8 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
     chainId: 8453,
     caip2: "eip155:8453",
     rpc: process.env.BASE_RPC_URL || "https://mainnet.base.org",
-    vault: "",     // TODO: fill after hands-run mainnet deploy (AC-7 runbook)
-    lockImpl: "",  // TODO: fill after hands-run mainnet deploy (AC-7 runbook)
+    vault: process.env.BASE_ESCROW_VAULT || "0xf15ab43C9953aD07FDCeaA31f69b44066205e8b5",
+    lockImpl: process.env.BASE_ESCROW_LOCK_IMPL || "0x8a3dFCB3FA5f05F7Cc90174422F87E51189Dbf73",
     vaultDomainName: "Q402 Escrow",
     lockDomainName: "Q402 Escrow Lock",
     tokens: {
