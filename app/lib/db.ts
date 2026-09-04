@@ -71,6 +71,8 @@ export interface Subscription {
    *  Written once at registration; never back-filled onto historical records.
    *  Missing on pre-SCA-302 accounts — funnel-metrics buckets those as "unknown". */
   signupSource?: string;
+  /** Optional label for admin-provisioned internal keys. Set by /api/keys/provision-internal. */
+  internalLabel?: string;
 }
 
 interface ApiKeyRecord {
@@ -1333,7 +1335,10 @@ const PLAN_QUOTA: Record<string, number> = Object.fromEntries(
 );
 
 export function getPlanQuota(plan: string): number {
-  return PLAN_QUOTA[plan?.toLowerCase()] ?? TIER_CREDITS[1];
+  const lp = plan?.toLowerCase();
+  // Internal plan has zero base quota — all credits come from quota:paid:{addr}.
+  if (lp === "internal") return 0;
+  return PLAN_QUOTA[lp] ?? TIER_CREDITS[1];
 }
 
 export async function isSubscriptionActive(address: string): Promise<boolean> {

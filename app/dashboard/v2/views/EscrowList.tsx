@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * EscrowList - the track + act half of the Escrow view. A settlement-grade
- * table (Escrow · Seller · Network · Status · Amount · Action) over the owner's
- * escrows (GET /api/escrow, owner-sig).
+ * EscrowList - the track + act half of the Escrow view.
  *
- * Actions are gasless and signature-authorized:
- *   - release  buyer signs EscrowRelease (vault domain) -> pays the seller
- *   - dispute  a party signs EscrowDispute -> freezes for the arbiter
- *   - refund   permissionless after the timeout (open) / resolve window
- *              (disputed) -> returns to the buyer; no signature
- * Funding (lock) is NOT here: it needs an EIP-7702 authorization injected
- * wallets can't sign, so a `pending` escrow shows a "fund via agent" hint
- * instead (q402_escrow_lock), matching the gasless-pay agent path.
+ * B1: CHAIN_META is now loaded dynamically from /api/escrow/chains — no
+ *     hardcoded chain name or explorer-URL whitelist remains in this file.
+ * B2: owner-EOA escrows on chains with supportsX402=true now show a Fund
+ *     button that drives the complete x402 EIP-3009 flow (402 challenge →
+ *     TransferWithAuthorization sign → retry with PAYMENT-SIGNATURE).
+ * B3: Before signing any typed-data action (release/dispute/x402 lock),
+ *     wallet_switchEthereumChain is issued. Rejection is distinguished from
+ *     other errors so the message is accurate.
+ * M3: Structured limit-exceeded errors from the backend (spent/limit/requested)
+ *     are formatted into human-readable text instead of showing the raw enum.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -21,9 +21,8 @@ import { v2, fs } from "../theme";
 import { displayFont, shortAddr } from "../primitives";
 import { getAuthCreds, clearAuthCache, getActionAuth } from "@/app/lib/auth-client";
 import { getEscrowInfo, buildEscrowActionTypedData, randomEscrowNonce } from "@/app/lib/escrow-sign";
+import { getEscrowChains, type ChainMeta } from "@/app/lib/escrow-chains-client";
 
-/** Escrow actions a row can trigger. `lock` is only offered on agent-funded
- *  escrows (server-signed); owner-EOA escrows fund via an agent. */
 type EscrowAction = "lock" | "release" | "dispute" | "refund";
 
 interface PublicEscrow {
@@ -47,19 +46,13 @@ interface PublicEscrow {
   sandbox: boolean;
 }
 
-const CHAIN_META: Record<string, { name: string; color: string; explorer: string }> = {
-  bnb: { name: "BNB Chain", color: "#F0B90B", explorer: "https://bscscan.com/tx/" },
+// Chain colors are UI-only metadata — not part of the API response.
+const CHAIN_COLORS: Record<string, string> = {
+  bnb: "#F0B90B",
+  sepolia: "#627EEA",
+  "base-sepolia": "#0052FF",
+  base: "#0052FF",
 };
-function chainName(c: string) {
-  return CHAIN_META[c]?.name ?? c.toUpperCase();
-}
-function chainColor(c: string) {
-  return CHAIN_META[c]?.color ?? v2.muted;
-}
-function explorerTx(c: string, h: string) {
-  const base = CHAIN_META[c]?.explorer;
-  return base && h ? base + h : "";
-}
 
 const STATUS: Record<PublicEscrow["status"], { color: string; label: string }> = {
   pending: { color: v2.yellow, label: "Pending funding" },
@@ -71,13 +64,11 @@ const STATUS: Record<PublicEscrow["status"], { color: string; label: string }> =
   expired: { color: v2.muted, label: "Expired" },
 };
 
-// /trust/{address} deep-report page (PR #22) is merged and live — CTA enabled.
 const DEEP_REPORT_PAGE_LIVE = true;
 
 const PAGE_SIZE = 100;
-const RESOLVE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000; // matches on-chain RESOLVE_WINDOW
+const RESOLVE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
-/** Actionable vs settled buckets, for the left-rail filter + counts. */
 const ACTIVE_STATUSES = new Set<PublicEscrow["status"]>(["pending", "open", "disputed"]);
 function bucketOf(s: PublicEscrow["status"]): "active" | "history" {
   return ACTIVE_STATUSES.has(s) ? "active" : "history";
@@ -97,38 +88,54 @@ function shortHash(h: string) {
   return h ? `${h.slice(0, 8)}…${h.slice(-6)}` : "-";
 }
 
+/** Format structured limit errors from the backend into human-readable text. */
+function formatActionError(data: Record<string, unknown>, fallback: string): string {
+  if (data.error === "DAILY_LIMIT_EXCEEDED" && data.spent != null && data.limit != null && data.requested != null) {
+    return `Daily limit exceeded: $${data.requested} requested, $${data.spent} of $${data.limit} already spent today.`;
+  }
+  if (data.error === "PER_TX_LIMIT_EXCEEDED" && data.limit != null && data.requested != null) {
+    return `Per-transaction limit exceeded: $${data.requested} requested, max $${data.limit}.`;
+  }
+  return (data.error as string | undefined) ?? fallback;
+}
+
 export interface EscrowListProps {
   ownerAddress: string | null;
   signMessage: (message: string) => Promise<string | null>;
-  /** Bumped by the parent after a create so the list refetches. */
   refreshKey?: number;
-  /** Opens the "New escrow" composer (empty-state CTA). */
   onCreate?: () => void;
-  /** Show only actionable ("active") or settled ("history") escrows; default all. */
   filter?: EscrowFilter;
-  /** Reports {active, history, total} after each fetch (for the rail badges). */
   onCounts?: (c: EscrowCounts) => void;
 }
 
 export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, filter = "all", onCounts }: EscrowListProps) {
-  const { signTypedData } = useWallet();
+  const { signTypedData, switchChain } = useWallet();
   const [escrows, setEscrows] = useState<PublicEscrow[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  // Fund-moving actions take a two-tap confirm keyed by (id, action).
   const [confirming, setConfirming] = useState<{ id: string; action: EscrowAction } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<{ id: string; msg: string } | null>(null);
-  // AC-E2: upsell hint shown after a lock returns riskFlags.
   const [riskUpsell, setRiskUpsell] = useState<{
     escrowId: string;
+    chain: string;
     riskFlags: { flag: string; severity: string }[];
     deepReportUrl: string;
     priceUsdc: number;
   } | null>(null);
+  // B1: dynamic chain metadata loaded from /api/escrow/chains
+  const [chainMeta, setChainMeta] = useState<Record<string, ChainMeta>>({});
+
+  useEffect(() => {
+    getEscrowChains().then((list) => {
+      const m: Record<string, ChainMeta> = {};
+      for (const c of list) m[c.key] = c;
+      setChainMeta(m);
+    });
+  }, []);
 
   const fetchPage = useCallback(
     async (pageOffset: number, append: boolean) => {
@@ -137,27 +144,17 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
       setLoadError(null);
       try {
         let auth = await getAuthCreds(ownerAddress, signMessage);
-        if (!auth) {
-          setLoading(false);
-          return;
-        }
+        if (!auth) { setLoading(false); return; }
         const url = (a: { nonce: string; signature: string }) =>
           `/api/escrow?address=${ownerAddress}&nonce=${encodeURIComponent(a.nonce)}&sig=${encodeURIComponent(a.signature)}&limit=${PAGE_SIZE}&offset=${pageOffset}`;
         let res = await fetch(url(auth));
         if (res.status === 401) {
           clearAuthCache(ownerAddress);
           auth = await getAuthCreds(ownerAddress, signMessage);
-          if (!auth) {
-            setLoading(false);
-            return;
-          }
+          if (!auth) { setLoading(false); return; }
           res = await fetch(url(auth));
         }
-        if (!res.ok) {
-          setLoadError("Could not load escrows.");
-          setLoading(false);
-          return;
-        }
+        if (!res.ok) { setLoadError("Could not load escrows."); setLoading(false); return; }
         const data = (await res.json()) as { escrows: PublicEscrow[]; hasMore?: boolean };
         const incoming = data.escrows ?? [];
         setEscrows((prev) => (append ? [...prev, ...incoming] : incoming));
@@ -172,12 +169,8 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
     [ownerAddress, signMessage],
   );
 
-  useEffect(() => {
-    void fetchPage(0, false);
-  }, [fetchPage, refreshKey]);
+  useEffect(() => { void fetchPage(0, false); }, [fetchPage, refreshKey]);
 
-  // Report status counts to the parent (left-rail badges). Counts cover the
-  // whole loaded set regardless of the display filter.
   useEffect(() => {
     if (!onCounts) return;
     let active = 0;
@@ -190,16 +183,166 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
       setActionErr(null);
       setConfirming(null);
       setBusy(esc.id);
+
       try {
+        // ── B2: x402 EIP-3009 lock for owner-EOA escrows on capable chains ───
+        if (action === "lock" && esc.fundedBy !== "agent") {
+          const meta = chainMeta[esc.chain];
+          if (!meta?.supportsX402) {
+            setActionErr({ id: esc.id, msg: "Fund this escrow via a Q402 agent (q402_escrow_lock)." });
+            setBusy(null);
+            return;
+          }
+
+          // Step 1: POST without payment to obtain the 402 challenge
+          const res1 = await fetch(`/api/escrow/${esc.id}/lock`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          });
+          if (res1.status !== 402) {
+            const d = (await res1.json().catch(() => ({}))) as Record<string, unknown>;
+            setActionErr({ id: esc.id, msg: formatActionError(d, "Could not initiate lock.") });
+            setBusy(null);
+            return;
+          }
+          const challenge = (await res1.json().catch(() => null)) as {
+            accepts?: { network?: string; asset?: string; amount?: string; payTo?: string; maxTimeoutSeconds?: number; extra?: { name?: string; version?: string } }[];
+          } | null;
+          const accept = challenge?.accepts?.[0];
+          if (!accept?.network || !accept.asset || !accept.amount || !accept.payTo) {
+            setActionErr({ id: esc.id, msg: "Unexpected challenge format from server." });
+            setBusy(null);
+            return;
+          }
+
+          // Step 2: B3 - Switch to the target chain before signing
+          const chainId = parseInt(accept.network.split(":")[1] ?? "0", 10);
+          if (!chainId) {
+            setActionErr({ id: esc.id, msg: "Could not determine chain from payment challenge." });
+            setBusy(null);
+            return;
+          }
+          const sw = await switchChain(chainId, {
+            chainName: meta.name,
+            rpcUrl: meta.rpc,
+            explorerUrl: meta.explorerTx.replace(/\/tx\/$/, ""),
+          });
+          if (!sw.ok) {
+            setActionErr({
+              id: esc.id,
+              msg: sw.rejected
+                ? "Chain switch rejected. Please switch to the correct network and try again."
+                : "Could not switch to the required chain.",
+            });
+            setBusy(null);
+            return;
+          }
+
+          // Step 3: Build and sign TransferWithAuthorization typed data
+          const tokenAddress = accept.asset;
+          const vault = accept.payTo;
+          const amount = accept.amount;
+          const tokenDomain = accept.extra;
+          const validAfter = "0";
+          const validBefore = String(Math.floor(Date.now() / 1000) + (accept.maxTimeoutSeconds ?? 300));
+          const nonceBytes = new Uint8Array(32);
+          crypto.getRandomValues(nonceBytes);
+          const nonce32 = "0x" + Array.from(nonceBytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+          const typedData = {
+            types: {
+              EIP712Domain: [
+                { name: "name", type: "string" },
+                { name: "version", type: "string" },
+                { name: "chainId", type: "uint256" },
+                { name: "verifyingContract", type: "address" },
+              ],
+              TransferWithAuthorization: [
+                { name: "from", type: "address" },
+                { name: "to", type: "address" },
+                { name: "value", type: "uint256" },
+                { name: "validAfter", type: "uint256" },
+                { name: "validBefore", type: "uint256" },
+                { name: "nonce", type: "bytes32" },
+              ],
+            },
+            primaryType: "TransferWithAuthorization",
+            domain: {
+              name: tokenDomain?.name ?? "USD Coin",
+              version: tokenDomain?.version ?? "2",
+              chainId,
+              verifyingContract: tokenAddress,
+            },
+            message: {
+              from: esc.buyer,
+              to: vault,
+              value: amount,
+              validAfter,
+              validBefore,
+              nonce: nonce32,
+            },
+          };
+
+          const sig = await signTypedData(typedData);
+          if (!sig) {
+            setActionErr({ id: esc.id, msg: "Signature rejected." });
+            setBusy(null);
+            return;
+          }
+
+          // Step 4: Retry with PAYMENT-SIGNATURE header
+          const paymentPayload = {
+            scheme: "exact",
+            network: accept.network,
+            payload: {
+              signature: sig,
+              authorization: {
+                from: esc.buyer,
+                to: vault,
+                value: amount,
+                validAfter,
+                validBefore,
+                nonce: nonce32,
+              },
+            },
+          };
+          const paymentHeader = btoa(JSON.stringify(paymentPayload));
+
+          const res2 = await fetch(`/api/escrow/${esc.id}/lock`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": paymentHeader },
+            body: "{}",
+          });
+          const data2 = (await res2.json().catch(() => ({}))) as Record<string, unknown> & {
+            trustPrecheck?: {
+              riskFlags: { flag: string; severity: string }[];
+              hasRisks: boolean;
+              deepReportUpsell?: { url: string; priceUsdc: number };
+            };
+          };
+          if (!res2.ok) {
+            setActionErr({ id: esc.id, msg: formatActionError(data2, "Lock failed.") });
+            setBusy(null);
+            return;
+          }
+          if (data2.trustPrecheck?.hasRisks && data2.trustPrecheck.deepReportUpsell) {
+            setRiskUpsell({
+              escrowId: esc.id,
+              chain: esc.chain,
+              riskFlags: data2.trustPrecheck.riskFlags,
+              deepReportUrl: data2.trustPrecheck.deepReportUpsell.url,
+              priceUsdc: data2.trustPrecheck.deepReportUpsell.priceUsdc,
+            });
+          }
+          await fetchPage(0, false);
+          return;
+        }
+
         let body: string;
         if (action === "refund") {
-          // Permissionless after the timeout / resolve window - no signature.
           body = "{}";
         } else if (esc.fundedBy === "agent") {
-          // Agent-Wallet-funded: the SERVER signs (lock/release/dispute) for the
-          // wallet. The owner authorizes with a fresh intent signature (a plain
-          // personal_sign, so no chain switch + no browser 7702 needed). walletId
-          // == the buyer address for an agent-funded escrow.
           if (!ownerAddress) {
             setActionErr({ id: esc.id, msg: "Connect your wallet." });
             setBusy(null);
@@ -217,27 +360,43 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
           }
           body = JSON.stringify({ address: ownerAddress, challenge: auth.challenge, signature: auth.signature });
         } else {
-          // Owner-EOA escrow: the buyer signs an EIP-712 vault message directly.
-          // (lock is never offered here - the browser can't sign the 7702 auth.)
+          // Owner-EOA signed vault action (release / dispute)
           const info = await getEscrowInfo(esc.chain);
+
+          // B3: Switch to the correct chain before requesting the signature
+          const sw = await switchChain(info.chainId, {
+            chainName: chainMeta[esc.chain]?.name ?? esc.chain,
+            rpcUrl: chainMeta[esc.chain]?.rpc ?? "",
+          });
+          if (!sw.ok) {
+            setActionErr({
+              id: esc.id,
+              msg: sw.rejected
+                ? "Chain switch rejected. Please switch to the correct network and try again."
+                : "Could not switch to the required chain.",
+            });
+            setBusy(null);
+            return;
+          }
+
           const nonce = randomEscrowNonce();
           const deadline = String(Math.floor(Date.now() / 1000) + 900);
           const typedData = buildEscrowActionTypedData(action as "release" | "dispute", info, esc.onchainEscrowId, nonce, deadline);
           const sig = await signTypedData(typedData);
           if (!sig) {
-            setActionErr({ id: esc.id, msg: "Wallet signature needed (or was rejected)." });
+            setActionErr({ id: esc.id, msg: "Signature rejected." });
             setBusy(null);
             return;
           }
           body = JSON.stringify({ sig, nonce, deadline });
         }
+
         const res = await fetch(`/api/escrow/${esc.id}/${action}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body,
         });
-        const data = (await res.json().catch(() => ({}))) as {
-          error?: string;
+        const data = (await res.json().catch(() => ({}))) as Record<string, unknown> & {
           trustPrecheck?: {
             riskFlags: { flag: string; severity: string }[];
             hasRisks: boolean;
@@ -245,20 +404,19 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
           };
         };
         if (!res.ok) {
-          setActionErr({ id: esc.id, msg: data.error ?? `Could not ${action}.` });
+          setActionErr({ id: esc.id, msg: formatActionError(data, `Could not ${action}.`) });
           setBusy(null);
           return;
         }
-        // AC-E2: show upsell hint when lock precheck found risk flags.
         if (action === "lock" && data.trustPrecheck?.hasRisks && data.trustPrecheck.deepReportUpsell) {
           setRiskUpsell({
             escrowId: esc.id,
+            chain: esc.chain,
             riskFlags: data.trustPrecheck.riskFlags,
             deepReportUrl: data.trustPrecheck.deepReportUpsell.url,
             priceUsdc: data.trustPrecheck.deepReportUpsell.priceUsdc,
           });
         }
-        // Refetch so the row reflects the new on-chain state + settle tx.
         await fetchPage(0, false);
       } catch (e) {
         setActionErr({ id: esc.id, msg: e instanceof Error ? e.message : `Could not ${action}.` });
@@ -266,7 +424,7 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
         setBusy(null);
       }
     },
-    [signTypedData, ownerAddress, signMessage, fetchPage],
+    [signTypedData, switchChain, ownerAddress, signMessage, fetchPage, chainMeta],
   );
 
   function copyId(id: string) {
@@ -285,13 +443,7 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
     const isHistory = filter === "history";
     return (
       <div style={{ padding: "44px 20px", textAlign: "center" }}>
-        <div
-          style={{
-            width: 56, height: 56, borderRadius: 16, margin: "0 auto",
-            background: "rgba(245,197,24,.08)", border: `1px solid ${v2.yellow}2e`,
-            display: "grid", placeItems: "center", color: v2.yellow,
-          }}
-        >
+        <div style={{ width: 56, height: 56, borderRadius: 16, margin: "0 auto", background: "rgba(245,197,24,.08)", border: `1px solid ${v2.yellow}2e`, display: "grid", placeItems: "center", color: v2.yellow }}>
           <VaultGlyph size={26} />
         </div>
         <div style={{ color: v2.text, fontFamily: displayFont, fontSize: fs.title, fontWeight: 600, marginTop: 16 }}>
@@ -311,12 +463,12 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
 
   return (
     <div style={{ overflowX: "auto" }}>
-      {/* AC-E2: risk upsell banner — shown after lock returns riskFlags */}
       {riskUpsell && (
         <RiskUpsellBanner
           riskFlags={riskUpsell.riskFlags}
           deepReportUrl={riskUpsell.deepReportUrl}
           priceUsdc={riskUpsell.priceUsdc}
+          isTestnet={!!chainMeta[riskUpsell.chain]?.isTestnet}
           onDismiss={() => setRiskUpsell(null)}
         />
       )}
@@ -333,13 +485,17 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
         </thead>
         <tbody>
           {displayed.map((e, i) => {
-            const settleUrl = e.settleTxHash ? explorerTx(e.chain, e.settleTxHash) : "";
-            const lockUrl = e.lockTxHash ? explorerTx(e.chain, e.lockTxHash) : "";
+            const meta = chainMeta[e.chain];
+            const explorerBase = meta?.explorerTx ?? "";
+            const settleUrl = e.settleTxHash && explorerBase ? explorerBase + e.settleTxHash : "";
+            const lockUrl = e.lockTxHash && explorerBase ? explorerBase + e.lockTxHash : "";
             const now = Date.now();
             const deadlineMs = new Date(e.releaseDeadline).getTime();
             const refundReady =
               (e.status === "open" && now >= deadlineMs) ||
               (e.status === "disputed" && now >= deadlineMs + RESOLVE_WINDOW_MS);
+            const chainName = meta?.name ?? e.chain.toUpperCase();
+            const chainColor = CHAIN_COLORS[e.chain] ?? v2.muted;
             return (
               <tr key={e.id} style={{ borderBottom: i === displayed.length - 1 ? "none" : `1px solid rgba(255,255,255,.05)` }}>
                 <Td>
@@ -397,8 +553,8 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
                 </Td>
                 <Td>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: fs.base, color: v2.muted }}>
-                    <span style={{ width: 7, height: 7, borderRadius: 999, background: chainColor(e.chain), flexShrink: 0 }} />
-                    {chainName(e.chain)}
+                    <span style={{ width: 7, height: 7, borderRadius: 999, background: chainColor, flexShrink: 0 }} />
+                    {chainName}
                   </span>
                 </Td>
                 <Td>
@@ -415,10 +571,8 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
                     refundReady={refundReady}
                     busy={busy === e.id}
                     confirming={confirming?.id === e.id ? confirming.action : null}
-                    onArm={(action) => {
-                      setActionErr(null);
-                      setConfirming({ id: e.id, action });
-                    }}
+                    x402Capable={!!chainMeta[e.chain]?.supportsX402}
+                    onArm={(action) => { setActionErr(null); setConfirming({ id: e.id, action }); }}
                     onCancel={() => setConfirming(null)}
                     onConfirm={(action) => runAction(e, action)}
                   />
@@ -441,18 +595,13 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
 }
 
 function ActionCell({
-  esc,
-  refundReady,
-  busy,
-  confirming,
-  onArm,
-  onCancel,
-  onConfirm,
+  esc, refundReady, busy, confirming, x402Capable, onArm, onCancel, onConfirm,
 }: {
   esc: PublicEscrow;
   refundReady: boolean;
   busy: boolean;
   confirming: EscrowAction | null;
+  x402Capable: boolean;
   onArm: (a: EscrowAction) => void;
   onCancel: () => void;
   onConfirm: (a: EscrowAction) => void;
@@ -469,23 +618,20 @@ function ActionCell({
     return (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
         <span style={{ color: v2.muted2, fontSize: fs.body }}>{label}</span>
-        <button onClick={() => onConfirm(confirming)} style={{ ...linkBtn, color: tone }}>
-          yes
-        </button>
-        <button onClick={onCancel} style={{ ...linkBtn, color: v2.muted }}>
-          no
-        </button>
+        <button onClick={() => onConfirm(confirming)} style={{ ...linkBtn, color: tone }}>yes</button>
+        <button onClick={onCancel} style={{ ...linkBtn, color: v2.muted }}>no</button>
       </span>
     );
   }
 
-  // pending - an agent-funded escrow funds right here (server signs the lock);
-  // an owner-EOA escrow needs an agent (the browser can't sign the 7702 lock).
   if (esc.status === "pending") {
-    return esc.fundedBy === "agent" ? (
-      <button onClick={() => onArm("lock")} style={primaryPill}>
-        Fund
-      </button>
+    // Agent-wallet escrows: server signs the lock
+    if (esc.fundedBy === "agent") {
+      return <button onClick={() => onArm("lock")} style={primaryPill}>Fund</button>;
+    }
+    // Owner-EOA escrows: Fund button when chain supports x402; hint otherwise
+    return x402Capable ? (
+      <button onClick={() => onArm("lock")} style={primaryPill}>Fund</button>
     ) : (
       <span title="Fund with a Q402 agent (q402_escrow_lock)" style={{ fontSize: fs.body, color: v2.muted2 }}>Fund via agent</span>
     );
@@ -494,28 +640,16 @@ function ActionCell({
   if (esc.status === "open") {
     return (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-        <button onClick={() => onArm("release")} style={primaryPill}>
-          Release
-        </button>
-        {esc.arbiter && (
-          <button onClick={() => onArm("dispute")} style={ghostPill}>
-            Dispute
-          </button>
-        )}
-        {refundReady && (
-          <button onClick={() => onArm("refund")} style={ghostPill}>
-            Refund
-          </button>
-        )}
+        <button onClick={() => onArm("release")} style={primaryPill}>Release</button>
+        {esc.arbiter && <button onClick={() => onArm("dispute")} style={ghostPill}>Dispute</button>}
+        {refundReady && <button onClick={() => onArm("refund")} style={ghostPill}>Refund</button>}
       </span>
     );
   }
 
   if (esc.status === "disputed") {
     return refundReady ? (
-      <button onClick={() => onArm("refund")} style={primaryPill}>
-        Refund
-      </button>
+      <button onClick={() => onArm("refund")} style={primaryPill}>Refund</button>
     ) : (
       <span style={{ fontSize: fs.body, color: v2.muted2 }}>Arbiter resolving</span>
     );
@@ -524,9 +658,7 @@ function ActionCell({
   return <span style={{ color: v2.muted2 }}>-</span>;
 }
 
-function Dot() {
-  return <span style={{ color: v2.muted2 }}>·</span>;
-}
+function Dot() { return <span style={{ color: v2.muted2 }}>·</span>; }
 
 function Th({ children, align = "left" }: { children: React.ReactNode; align?: "left" | "right" }) {
   return (
@@ -557,7 +689,6 @@ function Empty({ text, tone }: { text: string; tone?: "red" }) {
   );
 }
 
-/** Vault / lock-in-shield glyph for the empty state (24-viewBox, round caps). */
 function VaultGlyph({ size = 24, color }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color ?? "currentColor"} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
@@ -569,30 +700,20 @@ function VaultGlyph({ size = 24, color }: { size?: number; color?: string }) {
   );
 }
 
-/**
- * AC-E2: Risk upsell banner — shown after a lock when the trust precheck
- * found risk flags on the seller.  Offers an optional deep-report upgrade
- * at $0.49 (AC-PRICE) via the x402-gated /trust/{address} endpoint.
- * Non-mandatory: user can dismiss or proceed without acting.
- */
 function RiskUpsellBanner({
-  riskFlags,
-  deepReportUrl,
-  priceUsdc,
-  onDismiss,
+  riskFlags, deepReportUrl, priceUsdc, isTestnet, onDismiss,
 }: {
   riskFlags: { flag: string; severity: string }[];
   deepReportUrl: string;
   priceUsdc: number;
+  isTestnet: boolean;
   onDismiss: () => void;
 }) {
   const flagCount = riskFlags.length;
   return (
     <div style={upsellBanner}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-        <span style={upsellIcon}>
-          <ShieldWarnGlyph size={18} />
-        </span>
+        <span style={upsellIcon}><ShieldWarnGlyph size={18} /></span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ color: v2.text, fontWeight: 600, fontSize: fs.base, marginBottom: 3 }}>
             {flagCount} risk signal{flagCount !== 1 ? "s" : ""} found for this seller
@@ -600,33 +721,28 @@ function RiskUpsellBanner({
           <div style={{ color: v2.muted, fontSize: fs.label, lineHeight: 1.5 }}>
             The trust pre-check flagged{" "}
             {riskFlags.map((f) => f.flag.replace(/_/g, " ")).join(", ")}.
-            {" "}Get the full deep report for{" "}
-            <span style={{ color: v2.yellow, fontWeight: 700 }}>${priceUsdc.toFixed(2)}</span>
-            {" "}to review on-chain evidence before releasing.
+            {isTestnet ? (
+              <>{" "}Deep reports are a mainnet paid service (${priceUsdc.toFixed(2)}) — not available on testnets.</>
+            ) : (
+              <>{" "}Get the full deep report for{" "}
+              <span style={{ color: v2.yellow, fontWeight: 700 }}>${priceUsdc.toFixed(2)}</span>
+              {" "}to review on-chain evidence before releasing.</>
+            )}
           </div>
         </div>
-        <button onClick={onDismiss} style={upsellDismiss} aria-label="Dismiss">
-          ×
-        </button>
+        <button onClick={onDismiss} style={upsellDismiss} aria-label="Dismiss">×</button>
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: 10, marginLeft: 28 }}>
-        {DEEP_REPORT_PAGE_LIVE ? (
-          <a
-            href={deepReportUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={upsellCta}
-          >
+        {!isTestnet && (DEEP_REPORT_PAGE_LIVE ? (
+          <a href={deepReportUrl} target="_blank" rel="noopener noreferrer" style={upsellCta}>
             Get deep report · ${priceUsdc.toFixed(2)}
           </a>
         ) : (
           <span style={{ ...upsellCta, opacity: 0.4, cursor: "default" }} title="Deep report coming soon">
             Get deep report · ${priceUsdc.toFixed(2)}
           </span>
-        )}
-        <button onClick={onDismiss} style={upsellSkip}>
-          Proceed anyway
-        </button>
+        ))}
+        <button onClick={onDismiss} style={isTestnet ? upsellCta : upsellSkip}>Proceed anyway</button>
       </div>
     </div>
   );
@@ -642,108 +758,13 @@ function ShieldWarnGlyph({ size = 18 }: { size?: number }) {
   );
 }
 
-const upsellBanner: React.CSSProperties = {
-  background: "rgba(255,110,50,.07)",
-  border: "1px solid rgba(255,110,50,.28)",
-  borderRadius: 12,
-  padding: "13px 14px",
-  marginBottom: 14,
-  color: "#ff9d5c",
-};
-
-const upsellIcon: React.CSSProperties = {
-  flexShrink: 0,
-  marginTop: 1,
-  color: "#ff9d5c",
-};
-
-const upsellDismiss: React.CSSProperties = {
-  background: "transparent",
-  border: "none",
-  color: v2.muted2,
-  fontSize: 18,
-  lineHeight: 1,
-  cursor: "pointer",
-  padding: "0 2px",
-  flexShrink: 0,
-};
-
-const upsellCta: React.CSSProperties = {
-  display: "inline-block",
-  background: v2.yellow,
-  color: v2.actionText,
-  border: "none",
-  borderRadius: 8,
-  padding: "7px 13px",
-  fontSize: fs.body,
-  fontWeight: 700,
-  cursor: "pointer",
-  textDecoration: "none",
-};
-
-const upsellSkip: React.CSSProperties = {
-  background: "rgba(255,255,255,.04)",
-  border: `1px solid ${v2.line}`,
-  borderRadius: 8,
-  padding: "7px 13px",
-  fontSize: fs.body,
-  fontWeight: 600,
-  color: v2.text,
-  cursor: "pointer",
-};
-
-const emptyCta: React.CSSProperties = {
-  marginTop: 18,
-  background: v2.yellow,
-  color: v2.actionText,
-  border: "none",
-  borderRadius: 10,
-  padding: "10px 18px",
-  fontSize: fs.base,
-  fontWeight: 700,
-  cursor: "pointer",
-  boxShadow: `0 8px 24px ${v2.yellow}2e`,
-};
-
-const linkBtn: React.CSSProperties = {
-  background: "transparent",
-  border: "none",
-  color: v2.yellow,
-  fontSize: fs.body,
-  cursor: "pointer",
-  padding: 0,
-  fontFamily: displayFont,
-};
-
-const primaryPill: React.CSSProperties = {
-  background: v2.yellow,
-  color: v2.actionText,
-  border: "none",
-  borderRadius: 8,
-  padding: "6px 12px",
-  fontSize: fs.body,
-  fontWeight: 700,
-  cursor: "pointer",
-};
-
-const ghostPill: React.CSSProperties = {
-  background: "rgba(255,255,255,.04)",
-  border: `1px solid ${v2.line}`,
-  borderRadius: 8,
-  padding: "6px 12px",
-  fontSize: fs.body,
-  fontWeight: 600,
-  color: v2.text,
-  cursor: "pointer",
-};
-
-const loadMoreBtn: React.CSSProperties = {
-  background: "rgba(255,255,255,.03)",
-  border: `1px solid ${v2.line}`,
-  borderRadius: 9,
-  color: v2.text,
-  fontSize: fs.body,
-  fontWeight: 600,
-  padding: "8px 14px",
-  cursor: "pointer",
-};
+const upsellBanner: React.CSSProperties = { background: "rgba(255,110,50,.07)", border: "1px solid rgba(255,110,50,.28)", borderRadius: 12, padding: "13px 14px", marginBottom: 14, color: "#ff9d5c" };
+const upsellIcon: React.CSSProperties = { flexShrink: 0, marginTop: 1, color: "#ff9d5c" };
+const upsellDismiss: React.CSSProperties = { background: "transparent", border: "none", color: v2.muted2, fontSize: 18, lineHeight: 1, cursor: "pointer", padding: "0 2px", flexShrink: 0 };
+const upsellCta: React.CSSProperties = { display: "inline-block", background: v2.yellow, color: v2.actionText, border: "none", borderRadius: 8, padding: "7px 13px", fontSize: fs.body, fontWeight: 700, cursor: "pointer", textDecoration: "none" };
+const upsellSkip: React.CSSProperties = { background: "rgba(255,255,255,.04)", border: `1px solid ${v2.line}`, borderRadius: 8, padding: "7px 13px", fontSize: fs.body, fontWeight: 600, color: v2.text, cursor: "pointer" };
+const emptyCta: React.CSSProperties = { marginTop: 18, background: v2.yellow, color: v2.actionText, border: "none", borderRadius: 10, padding: "10px 18px", fontSize: fs.base, fontWeight: 700, cursor: "pointer", boxShadow: `0 8px 24px ${v2.yellow}2e` };
+const linkBtn: React.CSSProperties = { background: "transparent", border: "none", color: v2.yellow, fontSize: fs.body, cursor: "pointer", padding: 0, fontFamily: displayFont };
+const primaryPill: React.CSSProperties = { background: v2.yellow, color: v2.actionText, border: "none", borderRadius: 8, padding: "6px 12px", fontSize: fs.body, fontWeight: 700, cursor: "pointer" };
+const ghostPill: React.CSSProperties = { background: "rgba(255,255,255,.04)", border: `1px solid ${v2.line}`, borderRadius: 8, padding: "6px 12px", fontSize: fs.body, fontWeight: 600, color: v2.text, cursor: "pointer" };
+const loadMoreBtn: React.CSSProperties = { background: "rgba(255,255,255,.03)", border: `1px solid ${v2.line}`, borderRadius: 9, color: v2.text, fontSize: fs.body, fontWeight: 600, padding: "8px 14px", cursor: "pointer" };

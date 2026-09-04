@@ -13,7 +13,7 @@
  *   Col 2  .view-main: title "Developer access", desc, then
  *          .developer-grid - but the KEY trial/multichain IA FIX is that BOTH
  *          API keys render SIDE BY SIDE (Multichain · 12 chains · paid Gas
- *          Tank scope  AND  Trial · 500 sponsored TX · 30-day · BNB + Avax)
+ *          Tank scope  AND  Trial · 500 sponsored TX · 30-day · BNB + Base [+ Mantle during promo])
  *          so the user never has to switch "mode" to find a key. The card
  *          matching the active `scope` prop is highlighted (yellow ring).
  *          The 3rd grid cell is the Webhook status card. Below: MCP setup
@@ -39,7 +39,7 @@
  *
  * ── SCOPE semantics ─────────────────────────────────────────────────────
  *   `scope` highlights the active key card and selects the playground's
- *   chain set (trial → trial key + BNB + Avax; multichain → live key + 11
+ *   chain set (trial → trial key + BNB + Base [+ Mantle during promo]; multichain → live key + 11
  *   chains). BOTH key cards always render - scope only changes emphasis.
  */
 
@@ -58,6 +58,7 @@ import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { MCP_VERSION as MCP_PKG_VERSION } from "@/app/lib/version";
 import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
+import { getTrialChainLabel, getTrialChainSentence } from "@/app/lib/trial-chain-label";
 
 /** Published @quackai/q402-mcp version surfaced on the MCP setup card.
  *  Derived from the single source of truth in app/lib/version.ts so a
@@ -183,7 +184,7 @@ const DEMO = {
   /** Trial live key - masked sample, never a real secret. */
   trialKey: "q402_live_4479df8••••",
   multichainSub: "12 EVM chains · paid Gas Tank scope",
-  trialSub: `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · 347 left · 14d left`,
+  trialSub: `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · ${getTrialChainLabel()} · 347 left · 14d left`,
   webhookSub: "Signed POST after each settlement",
   /** Sandbox key shown inside the MCP config JSON (safe-to-paste tier). */
   sandboxKey: "q402_test_demo0000••••",
@@ -581,7 +582,7 @@ function TrialGauge({
           {" / "}
           {total.toLocaleString()} credits left
         </span>
-        {daysLeft != null && (
+        {daysLeft != null && daysLeft > 0 && (
           <span
             style={{
               display: "inline-flex",
@@ -1614,7 +1615,7 @@ function Playground({
             >
               Sandbox
             </span>
-            {trialView ? "Trial · BNB + Avax" : "Multichain"}
+            {trialView ? `Trial · ${getTrialChainLabel()}` : "Multichain"}
           </span>
         }
       />
@@ -2311,11 +2312,11 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
               <KeyCard
                 eyebrow="Trial API Key"
                 apiKey={trialCardKey}
-                tag={custodialActive ? "BNB + AVAX" : "BNB"}
+                tag={getTrialChainLabel()}
                 tagColor={v2.yellow}
                 sub={
                   custodialActive
-                    ? `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · BNB + Avalanche`
+                    ? `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · ${getTrialChainLabel()}`
                     : demoMode
                     ? DEMO.trialSub
                     : `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial${

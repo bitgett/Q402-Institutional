@@ -108,7 +108,7 @@ export function EscrowView({ ownerAddress, signMessage }: EscrowViewProps) {
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 12, color: v2.muted, fontSize: fs.label }}>
         <TrustLine label="Non-custodial" />
         <TrustLine label="Gasless (Q402 sponsors)" />
-        <TrustLine label="BNB Chain" />
+        <TrustLine label="BNB Chain · Base Sepolia" />
       </div>
     </>
   );
@@ -118,7 +118,12 @@ export function EscrowView({ ownerAddress, signMessage }: EscrowViewProps) {
       ownerAddress={ownerAddress}
       signMessage={signMessage}
       onClose={() => setComposerOpen(false)}
-      onCreated={() => setRefreshKey((k) => k + 1)}
+      onCreated={() => {
+        setRefreshKey((k) => k + 1);
+        // B4: switch to the active list so the user sees their new escrow
+        setSection("active");
+        userNav.current = true;
+      }}
     />
   );
 
@@ -290,7 +295,7 @@ const FAQS: { q: string; a: string }[] = [
   { q: "Can Q402 touch my funds?", a: "No. The vault is non-custodial. Only your signature moves the funds; Q402 only sponsors the gas and never holds them." },
   { q: "What does it cost to fund or settle?", a: "Gas is on us. Q402 sponsors every escrow action, so you never need to hold a native gas token." },
   { q: "Who can settle a dispute?", a: "Only an arbiter you name at creation, and only if you add one. Without an arbiter it is release-or-refund only." },
-  { q: "Which tokens and chains?", a: "USDC and USDT on BNB Chain today. More chains open up as their vaults deploy." },
+  { q: "Which tokens and chains?", a: "USDC and USDT on BNB Chain and Base Sepolia testnet today. More chains open up as their vaults deploy." },
 ];
 
 /* Good-to-know as a tidy accordion (was a wall of prose). Click a question to

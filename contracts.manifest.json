@@ -1,7 +1,7 @@
 {
   "$schema": "./contracts.manifest.schema.json",
-  "version": "1.12.0",
-  "updatedAt": "2026-07-02",
+  "version": "1.13.0",
+  "updatedAt": "2026-09-03",
   "notes": [
     "Single source of truth for Q402 deployed contracts and EIP-712 signing conventions.",
     "If values in this file differ from app/lib/relayer.ts, public/q402-sdk.js, or README.md — this file wins.",
@@ -391,7 +391,7 @@
       "name": "Base",
       "chainId": 8453,
       "relayMode": "eip7702",
-      "implContract": "0x2fb2B2D110b6c5664e701666B3741240242bf350",
+      "implContract": "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E",
       "witness": {
         "type": "TransferAuthorization",
         "fields": [
@@ -406,7 +406,7 @@
         "domainName": "Q402 Base",
         "domainVersion": "1",
         "verifyingContractRule": "userEOA",
-        "notes": "verifyingContract = user's own EOA under EIP-7702 delegation (contract _domainSeparator uses address(this)). Impl deployed 2026-06-19 by 0xfc77...f466 (CREATE at nonce 0 on Base, which is why this address matches the Stable-chain impl — coincidental, they are distinct chains). On-chain verified: NAME()='Q402 Base', VERSION()='1', owner-binding reverts OwnerMismatch(). EIP-7702 (type 0x04 set-code) live on Base mainnet via the OP Stack Isthmus upgrade (L1 Pectra-aligned); verified by the type-4 smoke tx 0xc2034668a260526ef88ae3ab0d8d01bd82c62ea3c5136cbf0755dd1e87d3b9ed (2026-06-19) — payer EOA delegated (code 0xef0100<impl>), 0.001 USDC moved gaslessly, recipient credited. Distinguished at signing time by chainId 8453 + domainName 'Q402 Base'."
+        "notes": "verifyingContract = user's own EOA under EIP-7702 delegation (contract _domainSeparator uses address(this)). ERC-1271-capable impl deployed 2026-09-03 by 0xfc77...f466 (Base mainnet). On-chain verified: NAME()='Q402 Base', VERSION()='1', owner-binding reverts OwnerMismatch(), ERC-1271 selector 1626ba7e confirmed in on-chain bytecode; bytecode 3546B matches CI compile artifact. Retired impl 0x2fb2B2D110b6c5664e701666B3741240242bf350 (no ERC-1271 — was root cause of 7702-delegated USDC settlement revert) is in RETIRED_IMPLS.base. EIP-7702 (type 0x04 set-code) live on Base mainnet via the OP Stack Isthmus upgrade. Distinguished at signing time by chainId 8453 + domainName 'Q402 Base'."
       },
       "tokens": {
         "USDC": {
@@ -425,7 +425,7 @@
         "USDT"
       ],
       "explorer": "https://basescan.org",
-      "verifyUrl": "https://basescan.org/address/0x2fb2B2D110b6c5664e701666B3741240242bf350#code"
+      "verifyUrl": "https://basescan.org/address/0xcb1C912D3849857754A0aE8CAA11b72f5a96142E#code"
     },
     "robinhood": {
       "name": "Robinhood Chain",

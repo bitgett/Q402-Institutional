@@ -230,7 +230,7 @@ describe("6c: relayer — ERC-8021 suffix on Base transactions", () => {
       witnessSig: ("0x" + "ab".repeat(65)) as `0x${string}`,
       authorization: {
         chainId: 8453,
-        address: "0x2fb2B2D110b6c5664e701666B3741240242bf350",
+        address: "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E",
         nonce: 0,
         yParity: 0,
         r: ("0x" + "cd".repeat(32)) as `0x${string}`,
@@ -365,7 +365,7 @@ describe("6c: relayer — ERC-8021 suffix on Base transactions", () => {
       witnessSig: ("0x" + "ab".repeat(65)) as `0x${string}`,
       authorization: {
         chainId: 8453,
-        address: "0x2fb2B2D110b6c5664e701666B3741240242bf350",
+        address: "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E",
         nonce: 0,
         yParity: 0,
         r: ("0x" + "cd".repeat(32)) as `0x${string}`,

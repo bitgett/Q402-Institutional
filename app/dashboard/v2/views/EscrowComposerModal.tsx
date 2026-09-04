@@ -2,11 +2,18 @@
 
 /**
  * EscrowComposerModal - the "New escrow" popup (the create half of the Escrow
- * view). Publishes a `pending` escrow record (buyer = the authed owner; MOVES NO
- * FUNDS) and returns an escrowId. Funding is a separate gasless step: the buyer
- * locks via an EIP-7702 authorization that injected browser wallets can't
- * produce, so the success panel points at the Q402 agent / MCP (q402_escrow_lock)
- * for funding, mirroring how gasless pay is agent-driven.
+ * view). Publishes a `pending` escrow record (buyer = the authed owner or an
+ * Agent Wallet the owner controls; MOVES NO FUNDS) and returns an escrowId.
+ *
+ * B1: Network dropdown is now populated from /api/escrow/chains — no hardcoded
+ *     chain whitelist remains in this file.
+ * B2: Help text for "owner" fund-from path is now chain-aware: on chains that
+ *     support the x402 EIP-3009 path (supportsX402 flag) the text correctly
+ *     says the browser wallet CAN fund directly; legacy text is kept for chains
+ *     that still require an EIP-7702 agent wallet.
+ * M4: seller/arbiter uniqueness check is now compared against the ACTUAL buyer
+ *     (the Agent Wallet address when fundFrom != "owner", ownerAddress when
+ *     fundFrom == "owner") rather than always ownerAddress.
  */
 
 import { useEffect, useState } from "react";
@@ -14,6 +21,8 @@ import { createPortal } from "react-dom";
 import { v2, fs } from "../theme";
 import { displayFont } from "../primitives";
 import { getAuthCreds } from "@/app/lib/auth-client";
+import { getEscrowChains, type ChainMeta } from "@/app/lib/escrow-chains-client";
+import { validateSellerVsBuyer, validateArbiterVsBuyer } from "@/app/lib/escrow-validation";
 
 interface PublicEscrow {
   id: string;
@@ -38,10 +47,6 @@ function shortAddr(a: string): string {
   return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "";
 }
 
-// Escrow is live on BNB mainnet; kept as a map so more chains drop in as their
-// vaults deploy (the composer stays a select, not a hard-code).
-const CHAIN_LABEL: Record<string, string> = { bnb: "BNB Chain" };
-const ESCROW_CHAINS = Object.keys(CHAIN_LABEL);
 const ETH_ADDR = /^0x[0-9a-fA-F]{40}$/;
 
 export interface EscrowComposerModalProps {
@@ -54,7 +59,7 @@ export interface EscrowComposerModalProps {
 export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCreated }: EscrowComposerModalProps) {
   const [amount, setAmount] = useState("");
   const [token, setToken] = useState<"USDC" | "USDT">("USDT");
-  const [chain, setChain] = useState("bnb");
+  const [chain, setChain] = useState("");
   const [seller, setSeller] = useState("");
   const [useArbiter, setUseArbiter] = useState(false);
   const [arbiter, setArbiter] = useState("");
@@ -65,16 +70,23 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
   const [created, setCreated] = useState<PublicEscrow | null>(null);
   const [copied, setCopied] = useState(false);
   const [mounted, setMounted] = useState(false);
-  // "Fund from": the owner EOA (client-funded, needs an agent to lock) or one of
-  // the owner's Agent Wallets (server-funded - dashboard can lock it directly).
   const [agentWallets, setAgentWallets] = useState<AgentWallet[]>([]);
   const [fundFrom, setFundFrom] = useState<string>("owner");
+  const [chains, setChains] = useState<ChainMeta[]>([]);
 
   useEffect(() => setMounted(true), []);
 
-  // Load the owner's Agent Wallets so they can fund an escrow from one (default).
-  // getAuthCreds is cached - the Escrow list already authed on view mount, so
-  // this usually adds no extra wallet prompt.
+  useEffect(() => {
+    getEscrowChains().then((list) => {
+      setChains(list);
+      // Set default chain to first in list, keeping current if still valid
+      setChain((curr) => {
+        if (list.some((c) => c.key === curr)) return curr;
+        return list[0]?.key ?? curr;
+      });
+    });
+  }, []);
+
   useEffect(() => {
     if (!ownerAddress) return;
     let cancelled = false;
@@ -88,13 +100,16 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
         const ws = (data.wallets ?? []).map((w) => ({ address: w.address, walletId: w.walletId ?? w.address.toLowerCase(), label: w.label }));
         if (cancelled) return;
         setAgentWallets(ws);
-        // Default to funding from the first Agent Wallet - it's the self-service
-        // path (the dashboard can lock it; an owner-EOA escrow needs an agent).
         if (ws.length > 0) setFundFrom(ws[0].address);
       } catch { /* leave as owner */ }
     })();
     return () => { cancelled = true; };
   }, [ownerAddress, signMessage]);
+
+  // The actual buyer: the Agent Wallet address when funding from one, or ownerAddress otherwise.
+  const effectiveBuyer = fundFrom !== "owner" ? fundFrom : ownerAddress;
+  const selectedChainMeta = chains.find((c) => c.key === chain);
+  const chainSupportsX402 = selectedChainMeta?.supportsX402 ?? false;
 
   async function create() {
     if (!ownerAddress) return;
@@ -111,8 +126,10 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
       setFormError("Enter a valid seller address (0x...).");
       return;
     }
-    if (seller.toLowerCase() === ownerAddress.toLowerCase()) {
-      setFormError("Seller must differ from you (the buyer).");
+    // M4 fix: compare against actual buyer, not always ownerAddress
+    const sellerErr = validateSellerVsBuyer(seller, effectiveBuyer);
+    if (sellerErr) {
+      setFormError(sellerErr);
       return;
     }
     if (useArbiter) {
@@ -120,9 +137,9 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
         setFormError("Enter a valid arbiter address, or turn off disputes.");
         return;
       }
-      const a = arbiter.toLowerCase();
-      if (a === ownerAddress.toLowerCase() || a === seller.toLowerCase()) {
-        setFormError("Arbiter must be a neutral third party (not buyer or seller).");
+      const arbiterErr = validateArbiterVsBuyer(arbiter, effectiveBuyer, seller);
+      if (arbiterErr) {
+        setFormError(arbiterErr);
         return;
       }
     }
@@ -175,6 +192,10 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
 
   if (!mounted) return null;
 
+  // For the success panel, determine if the created chain supports x402
+  const createdChainMeta = created ? chains.find((c) => c.key === created.chain) : null;
+  const createdChainX402 = createdChainMeta?.supportsX402 ?? false;
+
   return createPortal(
     <div onClick={onClose} style={overlay}>
       <div onClick={(e) => e.stopPropagation()} style={card}>
@@ -210,13 +231,24 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
                     <b style={{ color: v2.mint }}>release</b> to the seller or dispute it, all from here.
                   </div>
                 </>
+              ) : createdChainX402 ? (
+                <>
+                  <div style={{ color: v2.text, fontWeight: 600, fontSize: fs.body, marginBottom: 4 }}>
+                    Fund it right here
+                  </div>
+                  <div style={{ color: v2.muted, fontSize: fs.label, lineHeight: 1.5 }}>
+                    Hit <b style={{ color: v2.yellow }}>Fund</b> on it in the list below - your browser wallet signs a
+                    gasless transfer directly into the vault. Once locked it shows as{" "}
+                    <b style={{ color: v2.mint }}>open</b> here and you can release or dispute it.
+                  </div>
+                </>
               ) : (
                 <>
                   <div style={{ color: v2.text, fontWeight: 600, fontSize: fs.body, marginBottom: 4 }}>
                     Fund it gaslessly with a Q402 agent
                   </div>
                   <div style={{ color: v2.muted, fontSize: fs.label, lineHeight: 1.5 }}>
-                    Locking funds needs an EIP-7702 signature browser wallets can&apos;t produce. Have your Q402 agent run{" "}
+                    Locking funds on this chain needs a Q402 agent. Have your Q402 agent run{" "}
                     <span style={codeSpan}>q402_escrow_lock</span> with this id, or fund from the MCP. Once locked it shows as{" "}
                     <b style={{ color: v2.mint }}>open</b> here and you can release or dispute it.
                   </div>
@@ -270,9 +302,11 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
             <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginBottom: 12 }}>
               <Field label="Network">
                 <select value={chain} onChange={(e) => setChain(e.target.value)} style={inputStyle}>
-                  {ESCROW_CHAINS.map((c) => (
-                    <option key={c} value={c} style={optionStyle}>
-                      {CHAIN_LABEL[c]}
+                  {chains.length === 0 ? (
+                    <option value="" style={optionStyle}>Loading…</option>
+                  ) : chains.map((c) => (
+                    <option key={c.key} value={c.key} style={optionStyle}>
+                      {c.name}
                     </option>
                   ))}
                 </select>
@@ -284,11 +318,13 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
                       {(w.label?.trim() || "Agent Wallet")} · {shortAddr(w.address)}
                     </option>
                   ))}
-                  <option value="owner" style={optionStyle}>Owner wallet (advanced, fund later via agent)</option>
+                  <option value="owner" style={optionStyle}>Owner wallet (advanced)</option>
                 </select>
                 <div style={helpText}>
                   {fundFrom === "owner"
-                    ? "You are the buyer. You will fund it later from a Q402 agent (a browser wallet can't lock the funds)."
+                    ? chainSupportsX402
+                      ? "Your browser wallet can fund this escrow directly - no agent needed on this chain."
+                      : "You are the buyer. You will fund it later from a Q402 agent (browser wallets cannot lock funds on this chain)."
                     : "This Agent Wallet pays into the escrow. Q402 covers the gas, so you can fund it right here after creating."}
                 </div>
               </Field>
@@ -334,7 +370,7 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
               </Field>
             </div>
             {formError && <div style={{ color: v2.red, fontSize: fs.body, marginBottom: 10 }}>{formError}</div>}
-            <button onClick={create} disabled={creating || !ownerAddress} style={primaryBtn(creating || !ownerAddress)}>
+            <button onClick={create} disabled={creating || !ownerAddress || chains.length === 0} style={primaryBtn(creating || !ownerAddress || chains.length === 0)}>
               {creating ? "Creating..." : "Create escrow"}
             </button>
             {!ownerAddress && <div style={{ color: v2.muted2, fontSize: fs.label, marginTop: 8 }}>Connect your wallet first.</div>}

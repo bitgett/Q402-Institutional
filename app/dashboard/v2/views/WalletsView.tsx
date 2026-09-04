@@ -53,6 +53,7 @@ import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
+import { getTrialChainLabel, getTrialChainSentence, getTrialChainKeys } from "@/app/lib/trial-chain-label";
 import { explorerTxUrl, explorerLabel, CHAIN_KEYS } from "@/app/lib/eip7702";
 import type { ChainKey } from "@/app/lib/relayer";
 import type { AgenticWalletPublic } from "@/app/dashboard/components/AgenticWalletTab";
@@ -467,7 +468,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           reputation: data.reputation ?? null,
         };
         setWallets([mapped]);
-        setHasMultichainScope(false); // trial scope — BNB + Avalanche only
+        setHasMultichainScope(false); // trial scope — BNB + Base [+ Mantle during promo]
         setMeta({ cap: 1, max: 1, trialCap: 1 });
         setActiveId(mapped.walletId);
         if (data.balance) {
@@ -829,7 +830,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   // only place layout reads `scope`; everything else is structure-invariant.
   const multichainActive = hasMultichainScope && scope === "multichain";
   // Batch is available to the TRIAL tier too, on its sponsored chains only
-  // (BNB + Avalanche, ≤5 rows — enforced server-side in /api/wallet/agentic/
+  // (BNB + Base [+ Mantle during promo], ≤5 rows — enforced server-side in /api/wallet/agentic/
   // batch). Without this the tile stays "Paid"-chipped and contradicts the API.
   // Custodial is excluded: the batch modal authenticates with an EOA signature,
   // which a custodial user doesn't have (their batch path is the MCP / Mode C).
@@ -1184,7 +1185,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       Activate your free trial
                     </strong>
                     <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 2 }}>
-                      {`${TRIAL_CREDITS.toLocaleString()} sponsored TX on BNB + Avalanche. No card required.`}
+                      {`${TRIAL_CREDITS.toLocaleString()} sponsored TX on ${getTrialChainSentence()}. No card required.`}
                     </span>
                   </span>
                   <span style={styles.trialCtaArrow}>Activate →</span>
@@ -1278,7 +1279,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       <span style={styles.badge}>
                         {(demoMode ? scope === "multichain" : multichainActive)
                           ? "Multichain · 12 chains"
-                          : "Trial · BNB + Avax"}
+                          : `Trial · ${getTrialChainLabel()}`}
                       </span>
                       {agentNum && <span style={styles.badge}>ERC-8004 #{agentNum}</span>}
                       {/* ERC-8004 registration CTA — a clickable pill in the badge
@@ -1386,7 +1387,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         demoMode
                           ? "Connect your wallet"
                           : custodialActive
-                            ? "Send funds out to any address (BNB + Avalanche)"
+                            ? `Send funds out to any address (${getTrialChainSentence()})`
                             : "Sweep a chain/token bucket back to your wallet"
                       }
                       style={{ ...styles.actionTile, ...(demoMode || archived ? styles.tileDisabled : null) }}
@@ -1410,7 +1411,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                     </button>
 
                     {/* Batch is no longer paid-only: the trial tier can batch on
-                        its sponsored chains (BNB + Avalanche) up to 5 rows, so
+                        its sponsored chains (BNB + Base [+ Mantle during promo]) up to 5 rows, so
                         a trial/custodial user gets a working tile instead of a
                         "Paid" chip that contradicts the API. */}
                     <button
@@ -1424,7 +1425,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                           : multichainActive
                             ? undefined
                             : trialBatchAvailable
-                              ? "Trial batches: up to 5 recipients on BNB Chain + Avalanche."
+                              ? `Trial batches: up to 5 recipients on ${getTrialChainSentence()}.`
                               : hasMultichainScope
                                 ? "Switch the top-bar scope to Multichain to batch across chains."
                                 : "Batch sends require an active Multichain subscription."
@@ -1550,7 +1551,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         Activate your free trial
                       </strong>
                       <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginTop: 2 }}>
-                        {`${TRIAL_CREDITS.toLocaleString()} sponsored TX on BNB + Avalanche. No card required.`}
+                        {`${TRIAL_CREDITS.toLocaleString()} sponsored TX on ${getTrialChainSentence()}. No card required.`}
                       </span>
                     </span>
                     <span style={styles.trialCtaArrow}>Activate →</span>
@@ -2050,14 +2051,14 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           // Custodial: Mode C — authenticate with the apiKey alone. No
           // ownerAddress/signMessage (mutually exclusive); Q402 signs the
           // transfer server-side with the wallet's own key. Trial scope →
-          // BNB + Avalanche.
+          // BNB + Base [+ Mantle during promo].
           <AgenticWalletSendModal
             walletAddress={activeWallet.address}
             walletId={activeWallet.walletId}
             custodial={{ apiKey: custodialApiKey ?? "" }}
             perTxMaxUsd={activeWallet.perTxMaxUsd}
             dailyLimitUsd={activeWallet.dailyLimitUsd}
-            allowedChains={["bnb", "avax"]}
+            allowedChains={getTrialChainKeys()}
             onClose={() => setSendOpen(false)}
             onSent={() => {
               setSendOpen(false);
@@ -2072,7 +2073,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
             signMessage={signMessage}
             perTxMaxUsd={activeWallet.perTxMaxUsd}
             dailyLimitUsd={activeWallet.dailyLimitUsd}
-            allowedChains={multichainActive ? undefined : ["bnb", "avax"]}
+            allowedChains={multichainActive ? undefined : getTrialChainKeys()}
             onClose={() => setSendOpen(false)}
             onSent={() => {
               setSendOpen(false);
@@ -2088,12 +2089,14 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       {activeWallet && receiveOpen && (
         <AgenticWalletReceiveModal
           walletAddress={activeWallet.address}
-          // Trial / custodial wallets can only SEND on BNB + Avalanche (and
-          // Avalanche is gasless USDC only). They have no owner EOA to sweep
+          // Trial / custodial wallets can only SEND on trial chains (BNB + Base,
+          // plus Mantle during its promo window). They have no owner EOA to sweep
           // back to, so offering any other chain/token here would strand the
           // deposit permanently. Paid multichain keeps the full picker.
-          allowedChains={custodialActive || !multichainActive ? ["bnb", "avax"] : undefined}
-          tokenOverride={custodialActive || !multichainActive ? { avax: ["USDC"] } : undefined}
+          allowedChains={custodialActive || !multichainActive ? getTrialChainKeys() : undefined}
+          // No tokenOverride: every current trial chain settles both USDC and
+          // USDT gaslessly. The old { avax: ["USDC"] } entry existed only
+          // because Avalanche USDT had no gasless path.
           onClose={() => setReceiveOpen(false)}
         />
       )}

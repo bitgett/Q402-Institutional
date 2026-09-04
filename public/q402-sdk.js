@@ -218,10 +218,9 @@ const Q402_CHAIN_CONFIG = {
     chainId:      8453,
     mode:         "eip7702",
     domainName:   "Q402 Base",
-    implContract: "0x2fb2B2D110b6c5664e701666B3741240242bf350",
-    // Native Circle USDC + bridged Tether USD on Base, both 6 dec. EIP-7702 live
-    // on Base mainnet via the OP Stack Isthmus upgrade. CREATE at nonce 0, so the
-    // impl address coincides with Stable's — distinct chains, not shared.
+    implContract: "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E",
+    // ERC-1271-capable impl (selector 1626ba7e) deployed 2026-09-03. EIP-7702 live
+    // on Base mainnet via the OP Stack Isthmus upgrade.
     usdc: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6 },
     usdt: { address: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", decimals: 6 },
     supportedTokens: ["USDC", "USDT"],

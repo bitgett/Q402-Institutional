@@ -18,6 +18,7 @@
 
 import { useState } from "react";
 import { GearIcon } from "../v2/logos";
+import { getTrialChainSentence } from "@/app/lib/trial-chain-label";
 
 interface Props {
   onCreate: () => void;
@@ -94,7 +95,7 @@ function PreviewCard({ onCreate, creating }: { onCreate: () => void; creating: b
         </button>
         <div className="text-[11.5px] text-white/70 leading-relaxed">
           One signature from your MetaMask. Free to create.
-          BNB Chain + Avalanche are included on the trial; other chains need a multichain key.
+          {getTrialChainSentence()} are included on the trial; other chains need a multichain key.
         </div>
       </div>
 

@@ -9,12 +9,16 @@
  *   npm i -D solc@0.8.20
  *   DEPLOYER_PRIVATE_KEY=0x<key> node scripts/deploy-fixed-impl.mjs --chain arbitrum
  *
+ * Dry-run (no private key required — only compiles, never broadcasts):
+ *   node scripts/deploy-fixed-impl.mjs --chain base --dry-run
+ *
  * The deployer wallet needs native gas on the target chain. After a green run,
  * follow contracts/IMPL_REFRESH_RUNBOOK.md steps 3-5 (wire address, re-delegate,
  * re-enable). Re-run scripts/verify-contracts.mjs once the manifest points at the
  * new address.
  */
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,16 +37,50 @@ const RPCS = {
   base:      "https://mainnet.base.org",
 };
 
+// Per-chain source configuration.
+// Base has a dedicated contract with ERC-1271 that must be deployed directly —
+// NOT derived from the BNB template, which lacks isValidSignature.
+// All other chains continue to use the BNB template with a NAME constant swap.
+const CHAIN_SOURCE = {
+  base: {
+    relPath:      "contracts/deployed/base/Q402PaymentImplementationBASE.sol",
+    contractName: "Q402PaymentImplementationBASE",
+    // No NAME replacement: the Base contract has NAME="Q402 Base" hardcoded.
+    nameDecl:     null,
+    // ERC-1271 (selector 1626ba7e) must be present in bytecode before broadcast.
+    requireERC1271: true,
+  },
+};
+
+// BNB template default (mantle / injective / monad / scroll / arbitrum).
+const DEFAULT_SOURCE = {
+  relPath:      "contracts/deployed/bnb/Q402PaymentImplementationBNB.sol",
+  contractName: "Q402PaymentImplementationBNB",
+  nameDecl:     'constant NAME    = "Q402 BNB Chain"',
+  requireERC1271: false,
+};
+
+const ERC1271_SELECTOR = "1626ba7e";
+
+/** Returns true when the 4-byte selector appears in the runtime hex bytecode. */
+function bytecodeContainsSelector(runtimeHex, selector) {
+  // runtimeHex may start with "0x"; strip it for a plain string search.
+  return runtimeHex.replace(/^0x/i, "").toLowerCase().includes(selector.toLowerCase());
+}
+
 const chain = (() => {
   const i = process.argv.indexOf("--chain");
   return i >= 0 ? process.argv[i + 1] : null;
 })();
+const isDryRun = process.argv.includes("--dry-run");
+
 if (!chain || !RPCS[chain]) {
-  console.error(`Usage: DEPLOYER_PRIVATE_KEY=0x... node scripts/deploy-fixed-impl.mjs --chain <${Object.keys(RPCS).join("|")}>`);
+  console.error(`Usage: DEPLOYER_PRIVATE_KEY=0x... node scripts/deploy-fixed-impl.mjs --chain <${Object.keys(RPCS).join("|")}> [--dry-run]`);
   process.exit(2);
 }
+
 const pk = process.env.DEPLOYER_PRIVATE_KEY;
-if (!pk || !/^0x[0-9a-fA-F]{64}$/.test(pk)) {
+if (!isDryRun && (!pk || !/^0x[0-9a-fA-F]{64}$/.test(pk))) {
   console.error("Set DEPLOYER_PRIVATE_KEY=0x<64-hex> in your environment (it is never logged).");
   process.exit(2);
 }
@@ -53,15 +91,29 @@ const domainName = manifest.chains?.[chain]?.witness?.domainName;
 const chainId = manifest.chains?.[chain]?.chainId;
 if (!domainName || !chainId) { console.error(`manifest has no domainName/chainId for ${chain}`); process.exit(1); }
 
-// Guarded reference source → swap ONLY the NAME constant DECLARATION for this
-// chain. Anchor on `constant NAME    = "…"` so we hit line 47, not the first
-// quoted "Q402 BNB Chain" (a doc-comment higher up).
-const refPath = resolve(root, "contracts/deployed/bnb/Q402PaymentImplementationBNB.sol");
+// ── Resolve per-chain source
+const chainSrc = CHAIN_SOURCE[chain] || DEFAULT_SOURCE;
+const refPath = resolve(root, chainSrc.relPath);
 let source = readFileSync(refPath, "utf8");
-const NAME_DECL = 'constant NAME    = "Q402 BNB Chain"';
-if (!source.includes(NAME_DECL)) { console.error("reference NAME constant declaration not found — source changed?"); process.exit(1); }
-source = source.replace(NAME_DECL, `constant NAME    = "${domainName}"`);
-if (!source.includes(`constant NAME    = "${domainName}"`)) { console.error("NAME constant replacement failed"); process.exit(1); }
+
+if (chainSrc.nameDecl) {
+  // Template-based chains: swap the NAME constant.
+  if (!source.includes(chainSrc.nameDecl)) {
+    console.error("reference NAME constant declaration not found — source changed?");
+    process.exit(1);
+  }
+  source = source.replace(chainSrc.nameDecl, `constant NAME    = "${domainName}"`);
+  if (!source.includes(`constant NAME    = "${domainName}"`)) {
+    console.error("NAME constant replacement failed");
+    process.exit(1);
+  }
+} else {
+  // Chain has a dedicated contract; validate the hardcoded NAME matches the manifest.
+  if (!source.includes(`constant NAME    = "${domainName}"`)) {
+    console.error(`source NAME constant does not match manifest domainName "${domainName}" — mismatch?`);
+    process.exit(1);
+  }
+}
 
 // ── Compile (solc 0.8.20, optimizer 200, london — matches the verified metadata)
 const solc = require("solc");
@@ -75,18 +127,91 @@ const input = {
   settings: {
     optimizer: { enabled: true, runs: 200 },
     evmVersion: "london",
-    outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
+    outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "evm.deployedBytecode.object"] } },
   },
 };
 const out = JSON.parse(solc.compile(JSON.stringify(input)));
 const errs = (out.errors || []).filter((e) => e.severity === "error");
 if (errs.length) { console.error("compile errors:\n" + errs.map((e) => e.formattedMessage).join("\n")); process.exit(1); }
-const c = out.contracts["Q402.sol"]["Q402PaymentImplementationBNB"];
+const c = out.contracts["Q402.sol"][chainSrc.contractName];
 const abi = c.abi;
 const bytecode = "0x" + c.evm.bytecode.object;
+const runtimeBytecode = c.evm.deployedBytecode.object;
+
 // Sanity: the guarded ABI must declare the owner-binding error.
 if (!abi.some((x) => x.type === "error" && x.name === "OwnerMismatch")) {
   console.error("compiled ABI lacks OwnerMismatch() — refusing to deploy a non-guarded build."); process.exit(1);
+}
+
+// ── AC-2: ERC-1271 guard — abort before broadcast if the selector is absent.
+// This is a hard stop: a missing 1626ba7e means USDC EIP-3009 settlement will
+// revert for every EIP-7702-delegated EOA on Base, which is the exact bug we
+// are deploying to fix. Broadcasting without this selector would silently
+// re-create the broken state.
+if (chainSrc.requireERC1271 && !bytecodeContainsSelector(runtimeBytecode, ERC1271_SELECTOR)) {
+  console.error(
+    `\n! ABORT: compiled runtime bytecode for ${chain} does NOT contain ERC-1271 selector ${ERC1271_SELECTOR}.\n` +
+    `  This means isValidSignature is missing from the compiled contract.\n` +
+    `  Check that the source path resolves to the ERC-1271-capable contract: ${chainSrc.relPath}\n` +
+    `  Refusing to broadcast — deploying this build would silently reproduce the bug.`
+  );
+  process.exit(1);
+}
+
+const runtimeLen = runtimeBytecode.length / 2;
+const runtimeKeccak = "0x" + createHash("sha256").update(Buffer.from(runtimeBytecode, "hex")).digest("hex");
+const erc1271Present = bytecodeContainsSelector(runtimeBytecode, ERC1271_SELECTOR);
+
+// ── Dry-run: print compile artefact summary, no broadcast
+if (isDryRun) {
+  const provider = new ethers.JsonRpcProvider(rpc);
+  const factory = new ethers.ContractFactory(abi, bytecode);
+  const deployTx = factory.getDeployTransaction();
+
+  let estGas = "N/A";
+  let deployerInfo = "N/A (no DEPLOYER_PRIVATE_KEY provided)";
+  let balance = "N/A";
+
+  try {
+    estGas = String(await provider.estimateGas({ data: deployTx.data }));
+  } catch (e) {
+    estGas = `estimate failed: ${e.message}`;
+  }
+
+  if (pk && /^0x[0-9a-fA-F]{64}$/.test(pk)) {
+    const wallet = new ethers.Wallet(pk);
+    deployerInfo = wallet.address;
+    try {
+      const bal = await provider.getBalance(wallet.address);
+      balance = ethers.formatEther(bal) + " ETH";
+    } catch { /* ignore */ }
+  }
+
+  console.log(JSON.stringify({
+    dryRun:          true,
+    chain,
+    chainId,
+    domainName,
+    sourceFile:      chainSrc.relPath,
+    contractName:    chainSrc.contractName,
+    solcVersion:     solc.version(),
+    optimizer:       { enabled: true, runs: 200 },
+    evmVersion:      "london",
+    runtimeBytecodeLength: runtimeLen,
+    runtimeKeccak256: runtimeKeccak,
+    [`selector_${ERC1271_SELECTOR}_present`]: erc1271Present,
+    estimatedDeployGas: estGas,
+    deployer:        deployerInfo,
+    deployerBalance: balance,
+  }, null, 2));
+
+  if (!erc1271Present && chainSrc.requireERC1271) {
+    // Should never reach here due to the earlier hard-stop, but be explicit.
+    console.error(`\n! WARNING: ${ERC1271_SELECTOR} selector is absent — this build must not be deployed.`);
+    process.exit(1);
+  }
+  console.error(`\n✓ Dry-run complete. ${chain}: ${ERC1271_SELECTOR} present=${erc1271Present}. Re-run with DEPLOYER_PRIVATE_KEY to deploy.`);
+  process.exit(0);
 }
 
 // ── Deploy
@@ -146,6 +271,7 @@ const versionOk = onchainVersion === "1";
 console.log(JSON.stringify({
   chain, chainId, address, deployer: wallet.address,
   onchainName, onchainVersion, nameOk, versionOk, ownerGuardConfirmed: ownerGuardOk,
+  erc1271SelectorPresent: erc1271Present,
 }, null, 2));
 if (!nameOk || !versionOk || !ownerGuardOk) {
   console.error(`\n! deploy verification FAILED (nameOk=${nameOk} versionOk=${versionOk} ownerGuard=${ownerGuardOk}) — do NOT wire it in.`);

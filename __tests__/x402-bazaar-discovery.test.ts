@@ -135,7 +135,7 @@ function makeParams(address: string) {
   return { params: Promise.resolve({ address }) };
 }
 
-/** Minimal schema validator: checks required fields exist and have correct types. */
+/** Minimal schema validator: checks documented example fields are present in the example object. */
 function validateExampleAgainstSchema(
   example: Record<string, unknown>,
   schema: Record<string, unknown>,
@@ -146,10 +146,16 @@ function validateExampleAgainstSchema(
     errors.push("schema.properties.output is missing");
     return { valid: false, errors };
   }
-  const required = (outputSchema.required as string[]) ?? [];
-  for (const key of required) {
+  // The updated schema nests the actual API output fields under
+  // output.properties.example.properties (the bazaar discovery convention
+  // wraps the info.output as an object with type + example fields).
+  const exampleSchema = (outputSchema.properties as Record<string, unknown>)?.["example"] as Record<string, unknown> | undefined;
+  const keysToCheck: string[] = exampleSchema
+    ? Object.keys((exampleSchema.properties as Record<string, unknown>) ?? {})
+    : (outputSchema.required as string[]) ?? [];
+  for (const key of keysToCheck) {
     if (!(key in example)) {
-      errors.push(`required field "${key}" missing from example`);
+      errors.push(`documented field "${key}" missing from example`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -296,14 +302,22 @@ describe("AC-4: schema is valid JSON Schema; example passes schema validation", 
     expect(BAZAAR_INFO_MONITOR.schema.properties.output).toBeDefined();
   });
 
-  it("basic schema output.required contains address, erc8004, onChainActivity, receipt, priceUsdc", () => {
+  it("basic schema output describes bazaar info.output; example.properties documents address, erc8004, onChainActivity, receipt, priceUsdc", () => {
+    // The schema was updated to the bazaar discovery convention: output describes
+    // the info.output wrapper object (required: ["type"]), and the actual API
+    // response fields live in output.properties.example.properties.
     const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, unknown>>;
-    const required = schema.properties.output.required as string[];
-    expect(required).toContain("address");
-    expect(required).toContain("erc8004");
-    expect(required).toContain("onChainActivity");
-    expect(required).toContain("receipt");
-    expect(required).toContain("priceUsdc");
+    const outputRequired = schema.properties.output.required as string[];
+    expect(outputRequired).toContain("type");
+    const exampleProps = (
+      (schema.properties.output as Record<string, Record<string, unknown>>)
+        .properties?.["example"] as Record<string, Record<string, unknown>>
+    )?.properties as Record<string, unknown>;
+    expect(exampleProps?.address).toBeDefined();
+    expect(exampleProps?.erc8004).toBeDefined();
+    expect(exampleProps?.onChainActivity).toBeDefined();
+    expect(exampleProps?.receipt).toBeDefined();
+    expect(exampleProps?.priceUsdc).toBeDefined();
   });
 
   it("basic example passes schema validation (all required fields present)", () => {
@@ -333,10 +347,16 @@ describe("AC-4: schema is valid JSON Schema; example passes schema validation", 
     expect(result.errors).toHaveLength(0);
   });
 
-  it("basic schema input.properties.address has pattern for EVM address validation", () => {
+  it("basic schema input describes bazaar http descriptor with type=http, method, description properties", () => {
+    // The schema input section now describes the bazaar info.input object
+    // (http descriptor), not the raw API request parameters. The EVM address
+    // is documented via the :address path parameter in the description field.
     const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, unknown>>;
     const inputProps = schema.properties.input.properties as Record<string, Record<string, unknown>>;
-    expect(inputProps.address.pattern).toBe("^0x[0-9a-fA-F]{40}$");
+    expect(inputProps.type).toBeDefined();
+    expect((inputProps.type as Record<string, unknown>).const).toBe("http");
+    expect(inputProps.method).toBeDefined();
+    expect(inputProps.description).toBeDefined();
   });
 });
 
@@ -709,9 +729,9 @@ describe("AC-13: /openapi.json has correct OpenAPI 3.1 structure", () => {
     expect(doc.openapi).toBe("3.1.0");
   });
 
-  it("info.title is 'Q402 Agent Trust API'", () => {
+  it("info.title is 'Quack AI' (updated per 2026-08-19 branding: commit 1e315fa)", () => {
     const info = doc.info as Record<string, unknown>;
-    expect(info.title).toBe("Q402 Agent Trust API");
+    expect(info.title).toBe("Quack AI");
   });
 
   it("info.version exists", () => {

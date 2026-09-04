@@ -209,7 +209,7 @@ export const AGENTIC_CHAINS: Record<AgenticChainKey, ChainCfg> = {
     id: 8453,
     name: "Base",
     rpc: process.env.BASE_RPC_URL || "https://mainnet.base.org",
-    impl: "0x2fb2B2D110b6c5664e701666B3741240242bf350",
+    impl: "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E",
     domainName: "Q402 Base",
     domainVersion: "1",
     tokens: {

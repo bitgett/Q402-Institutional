@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
+import { kv } from "@vercel/kv";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import {
   getEscrow, markEscrowLocked, markEscrowDisputed, markEscrowSettled,
@@ -12,8 +13,10 @@ import { ESCROW_ENABLED, getEscrowChain, isEscrowChainAvailable, type EscrowChai
 import {
   escrowFacilitator, settleEscrowLock, settleEscrowRelease, settleEscrowRefund,
   settleEscrowDispute, settleEscrowResolve, readEscrowOnchainState,
+  settleEscrowLockFromAuthorization,
   type LockParams, type Authorization,
 } from "@/app/lib/escrow-relayer";
+import { buildEscrowX402Challenge, decodeEscrowX402Payment } from "@/app/lib/escrow-x402";
 import { requireIntentAuth } from "@/app/lib/auth";
 import { getApiKeyRecord } from "@/app/lib/db";
 import {
@@ -102,6 +105,26 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // arbiter-signed, so both fall through to the client-signed path below.
   if (rec.fundingWalletId && (action === "lock" || action === "release" || action === "dispute")) {
     return handleAgentFundedAction(rec, cfg, action, body);
+  }
+
+  // ── AC-8 Path 1a: x402 lock (EIP-3009 / standard x402 client as buyer) ──
+  // A standard x402 client (e.g. mcp.base.org) sends either no body (first
+  // request) or a PAYMENT-SIGNATURE header (retry after paying). The EIP-7702
+  // path uses body fields, so the two are distinguished by header presence.
+  if (action === "lock") {
+    const paymentHeader = req.headers.get("payment-signature") || req.headers.get("x-payment");
+    const hasEip7702Body = !!(body.witnessSig || body.authorization);
+
+    if (!paymentHeader && !hasEip7702Body) {
+      // First request — no payment yet: return x402 v2 challenge.
+      return buildEscrowX402Challenge(req, rec, cfg, rec.token);
+    }
+
+    if (paymentHeader) {
+      // Retry with payment — handle the x402 EIP-3009 lock path.
+      return handleX402Lock(req, rec, cfg, paymentHeader);
+    }
+    // If hasEip7702Body → fall through to the existing EIP-7702 path below.
   }
 
   // ── AC-E1: trust pre-check before lock (client-signed path) ─────────────
@@ -251,6 +274,81 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 /** Random 64-bit nonce as a decimal string — unique per (signer, escrowId). */
 function randEscrowNonce(): string {
   return BigInt(ethers.hexlify(ethers.randomBytes(8))).toString();
+}
+
+// ── x402 escrow spend limits ──────────────────────────────────────────────────
+// Metering subject: (chain, creatorOwner). Each escrow creator is limited to
+// X402_ESCROW_PER_TX_LIMIT_USD per lock and X402_ESCROW_DAILY_LIMIT_USD per day
+// (across all their escrows on a given chain). Read at call time so tests and
+// runtime config changes take effect without a redeploy.
+
+function x402PerTxLimitUsd(): number {
+  const v = Number(process.env.X402_ESCROW_PER_TX_LIMIT_USD);
+  return Number.isFinite(v) && v > 0 ? v : 500;
+}
+
+function x402DailyLimitUsd(): number {
+  const v = Number(process.env.X402_ESCROW_DAILY_LIMIT_USD);
+  return Number.isFinite(v) && v > 0 ? v : 5000;
+}
+
+const X402_DAILY_SPEND_TTL_SEC = 48 * 60 * 60;
+
+function x402DailySpendKey(chain: string, creatorOwner: string): string {
+  const d = new Date().toISOString().slice(0, 10); // UTC date YYYY-MM-DD
+  return `escrow:x402-daily-c:${chain}:${creatorOwner.toLowerCase()}:${d}`;
+}
+
+/**
+ * Atomically reserve `amountUsd` of today's x402 daily budget for
+ * (chain, creatorOwner). Rolls back on limit breach. Mirrors
+ * chargeAgainstDailyLimit from agentic-wallet.ts; separate key namespace.
+ */
+async function chargeX402DailyLimit(
+  chain: string,
+  creatorOwner: string,
+  amountUsd: number,
+  limitUsd: number,
+): Promise<
+  | { allowed: true; total: number }
+  | { allowed: false; spent: number; limit: number; requested: number }
+> {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return { allowed: true, total: 0 };
+  const key = x402DailySpendKey(chain, creatorOwner);
+  // Floor sub-cent amounts at 1 cent so dust accumulates toward the cap.
+  const amountCents = Math.max(1, Math.round(amountUsd * 100));
+  const limitCents = Math.round(limitUsd * 100);
+
+  let nextTotalCents: number;
+  try {
+    const v = await kv.incrby(key, amountCents);
+    nextTotalCents = typeof v === "number" ? v : Number(v);
+  } catch {
+    // KV unavailable — fail closed (deny) to protect the limit.
+    return { allowed: false, spent: 0, limit: limitUsd, requested: amountUsd };
+  }
+  try { await kv.expire(key, X402_DAILY_SPEND_TTL_SEC); } catch { /* best-effort */ }
+
+  if (nextTotalCents > limitCents) {
+    // Roll back — the charge is rejected.
+    try { await kv.incrby(key, -amountCents); } catch { /* best-effort */ }
+    return {
+      allowed: false,
+      spent: Math.max(0, (nextTotalCents - amountCents) / 100),
+      limit: limitUsd,
+      requested: amountUsd,
+    };
+  }
+  return { allowed: true, total: nextTotalCents / 100 };
+}
+
+/** Release a previously-charged x402 daily spend reservation. */
+async function refundX402DailySpend(chain: string, creatorOwner: string, amountUsd: number): Promise<void> {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return;
+  const key = x402DailySpendKey(chain, creatorOwner);
+  try {
+    await kv.incrby(key, -Math.max(1, Math.round(amountUsd * 100)));
+  } catch { /* best-effort — next day's TTL flushes the key anyway */ }
 }
 
 /**
@@ -476,4 +574,124 @@ async function agentEscrowVaultAction(
   await markEscrowSettled(rec.id, { outcome: "release", txHash: r.txHash });
   hold(); // settled — hold the action lock (mirror client path) so it can't re-settle immediately
   return NextResponse.json({ status: "release", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash });
+}
+
+/**
+ * AC-8 Path 1a — x402 EIP-3009 escrow lock.
+ *
+ * The PAYMENT-SIGNATURE header carries a base64-encoded JSON payload containing
+ * the buyer's EIP-3009 transferWithAuthorization (from=buyer, to=vault) signed
+ * by a standard x402 client (e.g. @coinbase/cdp-sdk, mcp.base.org). No
+ * Q402-proprietary signing is required from the buyer side.
+ *
+ * Server actions:
+ *   1. Decode + validate the payment off-chain (fast-fail before any RPC/KV).
+ *   2. Acquire the per-escrow action lock.
+ *   3. Idempotency: if a lock already landed on-chain, reconcile and return.
+ *   4. Submit vault.lockFromAuthorization — the vault verifies the EIP-3009 sig
+ *      on-chain and executes transferWithAuthorization buyer→vault in one tx.
+ *   5. Write durable markers + flip status; release action lock.
+ */
+async function handleX402Lock(
+  req: NextRequest,
+  rec: EscrowRecord,
+  cfg: EscrowChainCfg,
+  paymentHeader: string,
+): Promise<NextResponse> {
+  if (rec.status !== "pending") {
+    return NextResponse.json({ error: `Escrow is ${rec.status}` }, { status: 409 });
+  }
+
+  // Decode and validate the x402 payment off-chain before any KV/RPC work.
+  const payment = decodeEscrowX402Payment(paymentHeader, rec, cfg, rec.token);
+  if (typeof payment === "string") {
+    return buildEscrowX402Challenge(req, rec, cfg, rec.token, payment);
+  }
+
+  // ── Per-tx limit (fast-fail, no state change) ─────────────────────────────
+  // USDC/USDT are 1:1 USD, so the amount field is already the USD value.
+  const amountUsd = Number(rec.amount);
+  const perTxLimit = x402PerTxLimitUsd();
+  if (amountUsd > perTxLimit) {
+    return NextResponse.json(
+      { error: "PER_TX_LIMIT_EXCEEDED", limit: perTxLimit, requested: amountUsd },
+      { status: 403 },
+    );
+  }
+
+  if (!(await acquireEscrowActionLock(rec.id))) {
+    return NextResponse.json({ error: "An action for this escrow is already in progress" }, { status: 409 });
+  }
+  let releaseOnExit = true;
+  try {
+    // Idempotency: locked marker present → reconcile without re-broadcasting.
+    const priorLock = await getEscrowLockedMarker(rec.id);
+    if (priorLock) {
+      await markEscrowLocked(rec.id, priorLock.txHash);
+      return NextResponse.json({ status: "open", txHash: priorLock.txHash, reconciled: true, escrow: toPublicEscrow((await getEscrow(rec.id))!) });
+    }
+    // F4: if the escrow already exists on-chain (KV write was lost), reconcile.
+    const onchain = await readEscrowOnchainState(rec.chain, rec.onchainEscrowId);
+    if (onchain === 1) {
+      const recovered = rec.lockTxHash ?? "";
+      await writeEscrowLockedMarker(rec.id, { txHash: recovered, lockedAt: new Date().toISOString() }, rec.expiresAt);
+      await markEscrowLocked(rec.id, recovered);
+      return NextResponse.json({ status: "open", reconciled: "onchain", escrow: toPublicEscrow((await getEscrow(rec.id))!) });
+    }
+    if (onchain !== null && onchain !== 0) {
+      return NextResponse.json({ error: `Escrow already exists on-chain (state ${onchain}); cannot re-lock`, onchainState: onchain }, { status: 409 });
+    }
+
+    // ── Cumulative daily limit (metered by chain + creatorOwner) ─────────────
+    // Charged after idempotency checks so reconcile paths don't consume budget.
+    const dailyLimit = x402DailyLimitUsd();
+    const dailyReservation = await chargeX402DailyLimit(
+      rec.chain, rec.creatorOwner, amountUsd, dailyLimit,
+    );
+    if (!dailyReservation.allowed) {
+      return NextResponse.json(
+        {
+          error: "DAILY_LIMIT_EXCEEDED",
+          spent: dailyReservation.spent,
+          limit: dailyReservation.limit,
+          requested: dailyReservation.requested,
+        },
+        { status: 403 },
+      );
+    }
+
+    const r = await settleEscrowLockFromAuthorization(rec.chain, {
+      salt: rec.salt,
+      buyer: rec.buyer,
+      seller: rec.seller,
+      token: cfg.tokens[rec.token],
+      amount: ethers.parseUnits(rec.amount, cfg.decimals).toString(),
+      releaseDeadline: String(Math.floor(new Date(rec.releaseDeadline).getTime() / 1000)),
+      arbiter: rec.arbiter ?? ethers.ZeroAddress,
+      validAfter: payment.validAfter,
+      validBefore: payment.validBefore,
+      nonce: payment.nonce,
+      v: payment.v,
+      r: payment.r,
+      s: payment.s,
+    });
+    if (!r.ok) {
+      // Settlement failed — refund the daily budget and re-issue the 402
+      // challenge so the client can re-sign (e.g. nonce already used).
+      await refundX402DailySpend(rec.chain, rec.creatorOwner, amountUsd);
+      return buildEscrowX402Challenge(req, rec, cfg, rec.token, r.error);
+    }
+
+    // Funds are now in the vault — daily spend is real, no refund.
+    const lockedOk = await writeEscrowLockedMarker(rec.id, { txHash: r.txHash, lockedAt: new Date().toISOString() }, rec.expiresAt);
+    let flippedOk = false;
+    try { flippedOk = !!(await markEscrowLocked(rec.id, r.txHash)); } catch { flippedOk = false; }
+    if (!lockedOk && !flippedOk) {
+      releaseOnExit = false;
+      return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, warning: "locked on-chain but the record write failed; retry to reconcile (funds are safe)" });
+    }
+    return NextResponse.json({ status: "open", txHash: r.txHash, explorer: cfg.explorerTx + r.txHash, escrow: toPublicEscrow((await getEscrow(rec.id))!) });
+  } finally {
+    if (releaseOnExit) await releaseEscrowActionLock(rec.id);
+  }
 }

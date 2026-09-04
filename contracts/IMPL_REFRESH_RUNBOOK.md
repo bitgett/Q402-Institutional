@@ -1,3 +1,54 @@
+# Implementation refresh — Base (ERC-1271 upgrade, 2026-09-03)
+
+**Status: deployed + wired + PR open (not merged) 2026-09-03.**
+
+## Base: ERC-1271-capable impl upgrade
+
+**Problem:** the original Base impl `0x2fb2B2D110b6c5664e701666B3741240242bf350` lacked
+`isValidSignature` (ERC-1271). Under EIP-7702 delegation, Base USDC (FiatTokenV2_2) calls
+`isValidSignature` on the delegated EOA during `transferWithAuthorization`; without it, the
+call returns the wrong selector and USDC settlement reverts for any 7702-delegated wallet.
+
+**New impl:** `0xcb1C912D3849857754A0aE8CAA11b72f5a96142E` (Base mainnet, chainId 8453).
+Deployed 2026-09-03 by `0xfc77FF29178B7286A8bA703D7a70895CA74fF466`.
+- On-chain: `NAME()="Q402 Base"`, `VERSION()="1"`, `OwnerMismatch()` revert confirmed,
+  ERC-1271 selector `1626ba7e` confirmed in bytecode.
+- Bytecode: 3546 bytes, keccak256 = `0x026ed697fd55ca75f85e8850fc973cc6c5cf7eefd31da331cb3487395a1eea53`
+  (matches CI compile of `contracts/deployed/base/Q402PaymentImplementationBASE.sol`).
+- Source: `contracts/deployed/base/Q402PaymentImplementationBASE.sol` (ERC-1271 variant
+  with `isValidSignature` + `_tryRecoverSigner`; `OwnerMismatch` guard unchanged).
+
+**Runbook steps checklist:**
+
+- [x] **Step 1 — Deploy**: Lynn deployed `0xcb1C...142E` on Base mainnet; on-chain proofs
+  confirmed before wiring (NAME, VERSION, OwnerMismatch revert, selector 1626ba7e).
+- [x] **Step 2 — Wire**: This PR updates all active config points:
+  - `contracts.manifest.json` → `chains.base.implContract`
+  - `app/lib/relayer.ts` → `BASE_IMPLEMENTATION_CONTRACT` code-default
+  - `app/lib/eip7702.ts` → `Q402_IMPL_PER_CHAIN.base`
+  - `public/q402-sdk.js` → `base.implContract`
+  - `app/lib/agentic-wallet-sign.ts` → `base.impl`
+  - Old address added to `RETIRED_IMPLS.base` (relay continues accepting it during
+    transition per PR #50's Set-based check — no extra code change needed).
+  - New codehash added to `Q402_IMPL_CODEHASHES`.
+- [ ] **Step 3 — Re-delegate**: Existing delegations auto-migrate on next payment.
+  No forced migration needed (SCA-509/514 proof: every `q402_pay` re-signs the current
+  cfg.impl). Lynn may run `scripts/undelegate-7702.mjs --chain base` for any stuck EOA.
+- [ ] **Step 4 — Vercel env**: If `BASE_IMPLEMENTATION_CONTRACT` is overridden in Vercel,
+  update it to `0xcb1C912D3849857754A0aE8CAA11b72f5a96142E` (see AC-4 in the PR).
+- [ ] **Step 5 — Verify**: `node scripts/verify-contracts.mjs` (owner-binding gate) +
+  `CI=true npx vitest run` green on the merged branch.
+- [ ] **Step 6 — Smoke**: Lynn runs a real x402 payment with a Base USDC delegated wallet
+  (see smoke command in PR description).
+
+**Retired impls — Base chain:**
+
+| address | notes |
+|---------|-------|
+| `0x2fb2B2D110b6c5664e701666B3741240242bf350` | Original impl (no ERC-1271). Cleared EOAs re-delegate on next payment automatically. Kept in `RETIRED_IMPLS.base` + `Q402_IMPL_CODEHASHES` so the clear-delegation endpoint sponsors clearing straggler delegations. |
+
+---
+
 # Implementation refresh — Mantle / Injective / Monad / Scroll / Arbitrum
 
 **Status: redeployed + verified + re-enabled 2026-06-15.** All five chains were

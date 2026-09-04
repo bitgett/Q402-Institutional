@@ -24,6 +24,7 @@ import { ThemedSelect } from "./ThemedSelect";
 import { HexagonIcon } from "../v2/logos";
 import { SendGlyph } from "./action-icons";
 import { ModalShell, Field, Segmented, PrimaryCTA, GhostButton, AlertBox, inputStyle, MonoAddr, GOLD, GOLD_TEXT } from "./modal-kit";
+import { getTrialChainSentence } from "@/app/lib/trial-chain-label";
 
 interface Props {
   walletAddress: string;
@@ -113,8 +114,8 @@ function chainMetaFor(key: ChainKey): ChainMeta {
 }
 
 // Chain + token logos (public/ assets) for the picker marks. Chains without a
-// bundled logo fall back to no icon; the trial picker only surfaces BNB + Avax,
-// both of which have one.
+// bundled logo fall back to no icon; the trial picker only surfaces BNB + Base [+ Mantle during promo],
+// all of which have logos.
 const CHAIN_LOGO: Partial<Record<ChainKey, string>> = {
   bnb: "/bnb.png",
   avax: "/avax.png",
@@ -371,7 +372,7 @@ export function AgenticWalletSendModal({
         <div style={{ borderRadius: 10, border: "1px solid rgba(247,202,22,.26)", background: "rgba(247,202,22,.05)", padding: "10px 12px", fontSize: 12, lineHeight: 1.5, color: "rgba(226,232,240,0.78)" }}>
           Sending from your <span style={{ color: GOLD_TEXT }}>Agent Wallet</span>, not your MetaMask. Only the selected token moves from your Agent Wallet balance.
           <div style={{ marginTop: 7, paddingTop: 7, borderTop: "1px solid rgba(247,202,22,.15)", color: "rgba(255,255,255,.55)" }}>
-            Gas: <span style={{ color: GOLD_TEXT }}>Trial</span> = Q402 sponsors <span style={{ color: GOLD_TEXT }}>BNB Chain + Avalanche</span>.{" "}
+            Gas: <span style={{ color: GOLD_TEXT }}>Trial</span> = Q402 sponsors <span style={{ color: GOLD_TEXT }}>{getTrialChainSentence()}</span>.{" "}
             <span style={{ color: GOLD_TEXT }}>Multichain</span> = relay gas debits from your Gas Tank on the selected chain. Top up via the Treasury.
           </div>
         </div>
@@ -384,8 +385,8 @@ export function AgenticWalletSendModal({
               value: c.key,
               label: c.label,
               icon: coinMark(CHAIN_LOGO[c.key]),
-              // In a trial-scoped picker (allowedChains set to BNB + Avax) both
-              // chains are free — don't tag them "multichain". Only the full
+              // In a trial-scoped picker (allowedChains set to the current trial set)
+              // those chains are free — don't tag them "multichain". Only the full
               // (paid) picker labels the paid-only chains.
               meta: c.multichainOnly && !allowedChains ? "multichain" : undefined,
             }))}

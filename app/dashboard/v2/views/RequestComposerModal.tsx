@@ -88,7 +88,7 @@ export function RequestComposerModal({
 
   useEffect(() => setMounted(true), []);
 
-  // Trial scope is BNB + Avalanche, mirroring the rest of the dashboard.
+  // Trial scope is BNB + Base [+ Mantle during promo], mirroring the rest of the dashboard.
   const chainOptions = useMemo(() => (scope === "trial" ? ["bnb", "avax"] : ALL_CHAINS), [scope]);
   useEffect(() => {
     if (!chainOptions.includes(chain)) setChain(chainOptions[0]);

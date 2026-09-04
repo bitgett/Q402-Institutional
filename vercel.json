@@ -59,6 +59,10 @@
     {
       "path": "/api/cron/watchlist-daily",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/governance-state-watch",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

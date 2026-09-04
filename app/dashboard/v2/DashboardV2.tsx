@@ -135,7 +135,7 @@ export default function DashboardV2({
   const custodial = identity.custodial;
   const custodialActive = !!custodial?.active;
 
-  // Custodial is trial-scoped (BNB + Avalanche). Scope is forced to trial (a
+  // Custodial is trial-scoped (BNB + Base [+ Mantle during promo]). Scope is forced to trial (a
   // custodial user can't run multichain without an EOA), but the nav + every
   // view stay visible — the non-Wallets views just render dimmed below.
   const effectiveScope: Scope = custodialActive ? "trial" : scope;

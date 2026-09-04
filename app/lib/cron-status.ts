@@ -87,6 +87,7 @@ export const CRON_NAMES = {
   OFAC_REFRESH: "ofac-refresh",
   CRON_WATCHDOG: "cron-watchdog",
   TRIAL_ANTIFARMING: "trial-antifarming",
+  GOVERNANCE_STATE_WATCH: "governance-state-watch",
 } as const;
 export type CronName = typeof CRON_NAMES[keyof typeof CRON_NAMES];
 
@@ -185,5 +186,11 @@ export const CRON_META: Record<CronName, CronMeta> = {
   [CRON_NAMES.TRIAL_ANTIFARMING]: {
     expectedIntervalMs: 7 * 24 * 60 * 60 * 1000,
     staleAfterMs: 8 * 24 * 60 * 60 * 1000,
+  },
+  // Governance state watcher — Vercel cron every 5 min. Stale 15 min
+  // (~3× cadence) tolerates a single missed tick before alerting.
+  [CRON_NAMES.GOVERNANCE_STATE_WATCH]: {
+    expectedIntervalMs: 5 * 60 * 1000,
+    staleAfterMs: 15 * 60 * 1000,
   },
 };
