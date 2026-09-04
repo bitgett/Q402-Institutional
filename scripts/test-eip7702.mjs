@@ -130,7 +130,7 @@ const CHAINS = {
   base: {
     id: 8453, name: "Base", domainName: "Q402 Base",
     rpc: "https://mainnet.base.org",
-    impl: "0x2fb2B2D110b6c5664e701666B3741240242bf350",
+    impl: "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E",
     // Default to native Circle USDC on Base. USDT (bridged) also supported.
     token: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, symbol: "USDC",
     explorer: "https://basescan.org/tx/",

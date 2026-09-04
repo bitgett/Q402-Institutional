@@ -23,7 +23,7 @@ const HIGH_S_MARKER = "5d576e7357a4501ddfe92f46681b20a0";
 const IMPLS = [
   { chain: "arbitrum", addr: "0x8D854436ab0426F5BC6Cc70865C90576AD523E73", rpc: "https://arb1.arbitrum.io/rpc" },
   { chain: "scroll",   addr: "0x7635F32D893B64b5944CB8cbF2AC4cd3dA41B2f1", rpc: "https://rpc.scroll.io" },
-  { chain: "base",     addr: "0x2fb2B2D110b6c5664e701666B3741240242bf350", rpc: "https://mainnet.base.org" },
+  { chain: "base",     addr: "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E", rpc: "https://mainnet.base.org" },
 ];
 
 function getCode(rpc, addr) {
