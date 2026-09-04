@@ -298,13 +298,14 @@ export const CHAIN_CONFIG = {
     rpc: process.env.BASE_RPC_URL || "https://mainnet.base.org",
     chainId: 8453,
     token: "ETH",
-    // Q402PaymentImplementation (guarded, "Q402 Base") deployed on Base mainnet
-    // (chainId 8453) 2026-06-19 by 0xfc77...f466. On-chain verified: NAME() =
-    // "Q402 Base", VERSION() = "1", owner-binding reverts OwnerMismatch(). CREATE
-    // at nonce 0 on Base, so the address coincides with the Stable-chain impl —
-    // distinct chains, not a shared deployment. EIP-7702 live on Base via the OP
-    // Stack Isthmus upgrade.
-    implContract: process.env.BASE_IMPLEMENTATION_CONTRACT?.trim() || "0x2fb2B2D110b6c5664e701666B3741240242bf350",
+    // ERC-1271-capable Q402PaymentImplementationBASE deployed on Base mainnet
+    // (chainId 8453) 2026-09-03 by 0xfc77...f466. On-chain verified: NAME() =
+    // "Q402 Base", VERSION() = "1", owner-binding reverts OwnerMismatch(),
+    // ERC-1271 selector 1626ba7e present; bytecode 3546B matches CI artifact.
+    // Retired: 0x2fb2B2D110b6c5664e701666B3741240242bf350 (no ERC-1271; root cause
+    // of 7702-delegated USDC settlement revert — moved to RETIRED_IMPLS.base).
+    // EIP-7702 live on Base via the OP Stack Isthmus upgrade.
+    implContract: process.env.BASE_IMPLEMENTATION_CONTRACT?.trim() || "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E",
     // Native Circle USDC + bridged Tether USD on Base, both 6 decimals. Native
     // USDC only (not legacy bridged USDbC). USDT on Base is a bridged token.
     usdc: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, symbol: "USDC" },

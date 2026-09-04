@@ -47,13 +47,13 @@ describe("clear-delegation impl recogniser — codehash, not NAME()", () => {
   });
 
   it("the allowlist is non-empty with the expected cardinality and shape", () => {
-    // 12 current impls + 10 retired (collected per-(chain,address); the same
-    // address has distinct bytecode across chains, so address-dedupe would
-    // under-collect). Robinhood's codehash added 2026-07-02; the two slippage-
-    // bound ERC-4626 yield impls (BNB Lista + BASE Morpho) added 2026-07-10, then
-    // their v4 slippage-measured redeploys added 2026-07-10 (v3 kept for wallets
-    // delegated during the v3 window).
-    expect(Q402_IMPL_CODEHASHES.size).toBe(27);
+    // 12 current impls + 10 retired + 1 base retired (old no-ERC-1271) +
+    // 1 base current (ERC-1271 capable, 0xcb1c91…). Collected per-(chain,address);
+    // the same address has distinct bytecode across chains, so address-dedupe
+    // would under-collect. Robinhood's codehash added 2026-07-02; the two
+    // slippage-bound ERC-4626 yield impls (BNB Lista + BASE Morpho) added
+    // 2026-07-10; Base payment impl refresh (ERC-1271) added 2026-09-03.
+    expect(Q402_IMPL_CODEHASHES.size).toBe(28);
     for (const h of Q402_IMPL_CODEHASHES) expect(h).toMatch(/^0x[0-9a-f]{64}$/);
   });
 

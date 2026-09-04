@@ -88,7 +88,7 @@ export const Q402_IMPL_PER_CHAIN: Record<ChainKey, string> = {
   monad:     "0xc5d4dfa6d2e545409c1abf86f336dd43bb87621f",
   scroll:    "0x7635f32d893b64b5944cb8cbf2ac4cd3da41b2f1",
   arbitrum:  "0x8d854436ab0426f5bc6cc70865c90576ad523e73",
-  base:      "0x2fb2b2d110b6c5664e701666b3741240242bf350",
+  base:      "0xcb1c912d3849857754a0ae8caa11b72f5a96142e",
   robinhood: "0xa9a7dce76def2ac36057fef0d8103df10581d61e",
 };
 
@@ -123,8 +123,9 @@ const RETIRED_IMPLS: Record<ChainKey, readonly string[]> = {
   monad:     ["0x5a8fde1851491d9ed512a9eda1c63ca7627becb8", "0x39ba9520718ee069d7f72882ff4c28a5ea8a2acc"],
   scroll:    ["0x8d854436ab0426f5bc6cc70865c90576ad523e73", "0x2fb2b2d110b6c5664e701666b3741240242bf350"],
   arbitrum:  ["0xe5b90d564650bdce7c2bb4344f777f6582e05699", "0x2fb2b2d110b6c5664e701666b3741240242bf350"],
-  // base: 0x2fb2b2… is the CURRENT impl here (deployed at nonce 0), not retired.
-  base:      [],
+  // base: 0x2fb2b2… was the original impl (no ERC-1271, root of USDC settle revert).
+  // Now retired; new impl is 0xcb1c912d… (ERC-1271-capable, selector 1626ba7e).
+  base:      ["0x2fb2b2d110b6c5664e701666b3741240242bf350"],
   // robinhood: 0x2fb2b2… was the ORIGINAL impl — an UNGUARDED build (no
   // owner==address(this) binding), held + retired 2026-07-10. The guarded
   // 0xa9a7dce7… is now current; keep the old one clearable for any straggler.
@@ -169,7 +170,8 @@ export const Q402_IMPL_CODEHASHES: ReadonlySet<string> = new Set<string>([
   "0x6fed32dcc6a28c49874cb01d57c58dc915cbae8a6f77d9b8a3c06ee1382f16cb", // monad current
   "0x6b2c3faf60f570aab50abbb4aa12a3c0c555671fea6ed9301ac45e340ecda1d9", // scroll current
   "0x44feb33dce89b4b7a18e0b3cddd6b52154e8db2846d640cfbef43ae2a4d63a33", // arbitrum current
-  "0x5bfc8ae51406a93df0324beca30f1028978da0900778312de8725b9de60f0679", // base current
+  "0x5bfc8ae51406a93df0324beca30f1028978da0900778312de8725b9de60f0679", // base retired (0x2fb2b2, no ERC-1271)
+  "0x026ed697fd55ca75f85e8850fc973cc6c5cf7eefd31da331cb3487395a1eea53", // base current (0xcb1c91, ERC-1271 capable)
   "0x0306a515be22e02d116ae0beeab6b6a08b9e37f8a0cf0d90000a4df77ec5744d", // mantle retired (0xa9a7dc)
   "0x8fb2ac5535ab1cf247edfb29c5f12206eadfe7f4d4bb696265ff4827e3dc6e3c", // mantle retired (0x2fb2b2)
   "0x29f061d3db4f9b7bfb3d68286df9c1c1458612f71d605d239b0dffb6c96d8b6b", // injective retired (0x892e64)
