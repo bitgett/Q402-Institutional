@@ -158,6 +158,10 @@ export const ESCROW_CHAINS: Record<string, EscrowChainCfg> = {
       USDC: { name: "USD Coin", version: "2" },
       USDT: { name: "Tether USD", version: "1" },
     },
+    // Base mainnet USDC/USDT are EIP-3009 capable (tokenEip712 above), the
+    // deployed vault carries lockFromAuthorization, and the relayer is funded —
+    // so a standard x402 client can fund an owner-EOA escrow here.
+    supportsX402: true,
     decimals: 6,
     explorerTx: "https://basescan.org/tx/",
   },
