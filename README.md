@@ -168,6 +168,49 @@ the session expires. The scroll-harness uses this automatically when
 
 ---
 
+## Governance Proposal Analysis (x402)
+
+Paid API that reads a full DAO proposal and returns a structured voting recommendation with reasons.
+
+**Endpoint:** `POST /api/x402/governance/analyze`
+**Price:** $0.05 USDC per call (atomic `50000`, USDC on Base, x402 v2 exact scheme)
+
+Governance Proposal Analysis: Send any Snapshot proposal (or raw proposal text) and configurable priority weights; get back a voting recommendation (For / Against / Abstain), five dimension ratings, and the reasoning. Reads the full proposal body, not the title. Pay per call via x402, USDC on Base. Built by Quack AI, the team running AI delegates in production since 2025.
+
+Works with any Snapshot space; DAOs without text proposals (e.g. gauge-vote-only systems like Aerodrome) are not supported.
+
+Output is an analysis, not financial or voting advice; the vote is always yours (or your agent's).
+
+Before transferring ETH to a wallet that has been delegated via EIP-7702, clear the delegation first.
+
+**MCP tool description sync** is scheduled for a follow-up task.
+
+### Quick usage
+
+```bash
+# Step 1: POST with no payment header to receive a 402 challenge
+curl -X POST https://q402.quackai.ai/api/x402/governance/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"dao": "uniswap", "proposalId": "0xabc...", "Risk_Control": 50, "Decentralization": 50, "Sustainability": 50, "Community_Impact": 50}'
+
+# Step 2: Resend with a PAYMENT-SIGNATURE header via any x402-compatible client
+```
+
+### Request body
+
+| Field | Type | Description |
+|---|---|---|
+| `dao` | string | DAO name or Snapshot space (e.g. `moonwell`, `uniswap`). Required unless `Proposal_Content` is set. |
+| `proposalId` | string | Snapshot proposal hash. Required when `dao` is set. |
+| `Proposal_Content` | string | Raw proposal text. Alternative to `dao`+`proposalId`. |
+| `Risk_Control` | integer 0-100 | Weight for risk dimension. Required in weighted mode. |
+| `Decentralization` | integer 0-100 | Weight for decentralization dimension. Required in weighted mode. |
+| `Sustainability` | integer 0-100 | Weight for sustainability dimension. Required in weighted mode. |
+| `Community_Impact` | integer 0-100 | Weight for community impact dimension. Required in weighted mode. |
+| `customPrompt` | string | Custom persona prompt. Mutually exclusive with dimension weights. |
+
+---
+
 ## Links
 
 - SDK: [public/q402-sdk.js](public/q402-sdk.js)

@@ -34,7 +34,8 @@ const NAV = [
   { id: "chains",              label: "Chain Support",      n: "15" },
   { id: "eip712",              label: "EIP-712 Signing",    n: "16" },
   { id: "errors",              label: "Error Codes",        n: "17" },
-  { id: "faq",                 label: "FAQ",                n: "18" },
+  { id: "governance-analysis",  label: "Governance Analysis", n: "18" },
+  { id: "faq",                 label: "FAQ",                n: "19" },
 ];
 
 function CodeBlock({ code, lang = "typescript" }: { code: string; lang?: string }) {
@@ -1388,6 +1389,43 @@ const signature = await signer.signTypedData(domain, types, {
             </Section>
 
             {/* ── FAQ ── */}
+            <Section id="governance-analysis" title="Governance Analysis">
+              <p className="text-sm mb-6" style={{ color: MUT2 }}>
+                Paid API that reads a full DAO proposal and returns a structured voting recommendation with reasons.
+                Pay <strong style={{ color: INK }}>$0.05 USDC</strong> on Base per call via the x402 standard (exact scheme). No API key required.
+              </p>
+
+              <Callout type="info">
+                Governance Proposal Analysis: Send any Snapshot proposal (or raw proposal text) and configurable priority weights; get back a voting recommendation (For / Against / Abstain), five dimension ratings, and the reasoning. Reads the full proposal body, not the title. Pay per call via x402, USDC on Base. Built by Quack AI, the team running AI delegates in production since 2025.
+              </Callout>
+
+              <div className="mb-8">
+                <div className="flex items-center gap-3 mb-2">
+                  <VerbBadge method="POST" />
+                  <span className="font-mono text-sm" style={{ color: MUT }}>/api/x402/governance/analyze</span>
+                </div>
+                <p className="text-sm mb-1" style={{ color: MUT }}>
+                  <strong style={{ color: INK }}>Price:</strong> 0.05 USDC per call (atomic 50000, 6 decimals) on Base mainnet (eip155:8453), settled via the CDP x402 facilitator.
+                </p>
+                <p className="text-sm mb-1" style={{ color: MUT }}>
+                  <strong style={{ color: INK }}>Input:</strong> either dao + proposalId (any Snapshot proposal ID) or raw Proposal_Content text, plus four weight fields (0 to 100) or a customPrompt persona.
+                </p>
+                <p className="text-sm mb-4" style={{ color: MUT }}>
+                  <strong style={{ color: INK }}>Cache:</strong> repeated calls for the same proposal and weights are served from cache (cached: true); the fee still applies on every call.
+                </p>
+              </div>
+
+              <p className="text-sm mb-2" style={{ color: MUT }}>
+                Works with any Snapshot space; DAOs without text proposals (e.g. gauge-vote-only systems like Aerodrome) are not supported.
+              </p>
+              <p className="text-sm mb-2" style={{ color: MUT }}>
+                Output is an analysis, not financial or voting advice; the vote is always yours (or your agent's).
+              </p>
+              <p className="text-sm mb-6" style={{ color: MUT2 }}>
+                Note: before sending native tokens to a wallet that has an active EIP-7702 delegation, clear the delegation first (see EIP-7702 Delegation section).
+              </p>
+            </Section>
+
             <Section id="faq" title="FAQ">
               <div style={{ borderTop: `1px solid ${LINE}` }}>
                 {[

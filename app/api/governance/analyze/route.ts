@@ -14,6 +14,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { analyzeProposal } from "@/app/lib/governance-engine/engine";
 import type { AnalysisInput } from "@/app/lib/governance-engine/types";
+import { isIntegerInRange } from "@/app/lib/governance-validation";
 
 export const runtime = "nodejs";
 
@@ -34,10 +35,6 @@ function requireBearerAuth(req: NextRequest): NextResponse | null {
     return NextResponse.json({ error: "Unauthorized", code: "AUTH_ERROR" }, { status: 401 });
   }
   return null;
-}
-
-function isIntegerInRange(v: unknown): v is number {
-  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100;
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {

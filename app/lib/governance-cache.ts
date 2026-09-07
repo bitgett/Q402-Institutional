@@ -180,3 +180,42 @@ export async function governanceWatchRemove(
 ): Promise<void> {
   await kv.srem(governanceWatchSetKey(dao), proposalId);
 }
+
+// ── Open cache functions (x402 governance route, any DAO) ────────────────────
+//
+// The functions above restrict reads/writes to the DAO_CONFIG allowlist.
+// The x402 route is open to any Snapshot space, so it uses these variants
+// that bypass the allowlist check while keeping the same key structure.
+
+/**
+ * Retrieve a cached analysis result for any DAO (no allowlist check).
+ * Returns null on cache miss.
+ */
+export async function governanceCacheGetOpen<T = unknown>(
+  dao: string,
+  proposalId: string,
+): Promise<T | null> {
+  const key = governanceCacheKey(dao, proposalId);
+  const value = await kv.get<T>(key);
+  return value ?? null;
+}
+
+/**
+ * Write an analysis result for any DAO (no allowlist check).
+ *
+ * - "closed" state  → persists with a 24 h TTL; returns true (cached).
+ * - "active"/"pending" → no write; returns false.
+ */
+export async function governanceCacheSetOpen<T = unknown>(
+  dao: string,
+  proposalId: string,
+  value: T,
+  state: ProposalState,
+): Promise<boolean> {
+  if (isTerminalState(state)) {
+    const key = governanceCacheKey(dao, proposalId);
+    await kv.set(key, value, { ex: TERMINAL_TTL_SECONDS });
+    return true;
+  }
+  return false;
+}

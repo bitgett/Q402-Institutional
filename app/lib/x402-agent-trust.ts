@@ -72,6 +72,10 @@ export const X402_PRICE_ATOMIC = BigInt(
 export const X402_DEEP_PRICE_USDC = 0.49;
 export const X402_DEEP_PRICE_ATOMIC = "490000";
 
+// Governance analysis tier: $0.05 USDC = 50000 atomic (6 decimals). AC-1.
+export const X402_GOVERNANCE_PRICE_USDC = 0.05;
+export const X402_GOVERNANCE_PRICE_ATOMIC = "50000";
+
 // Monitoring list tier: $0.15
 export const X402_MONITOR_PRICE_USDC = 0.15;
 export const X402_MONITOR_PRICE_ATOMIC = "150000";
@@ -605,6 +609,98 @@ export const BAZAAR_INFO_MONITOR: BazaarInfo = {
 };
 
 /**
+ * Bazaar discovery block for the governance analysis route ($0.05 USDC).
+ * AC-10: info.input.description = positioning sentence verbatim.
+ * AC-10: long description in bazaar = Bazaar long description verbatim.
+ */
+export const BAZAAR_INFO_GOVERNANCE: BazaarInfo = {
+  info: {
+    input: {
+      type: "http",
+      method: "POST",
+      description:
+        "Paid API that reads a full DAO proposal and returns a structured voting recommendation with reasons.",
+    },
+    output: {
+      type: "json",
+      example: {
+        vote_choice: "For",
+        final_reasoning:
+          "The proposal demonstrates strong alignment with protocol sustainability and community growth objectives.",
+        dimensions: [
+          { name: "Impact", rating: "Good", justification: "Clear measurable outcome for protocol users." },
+          { name: "Feasibility & Alignment", rating: "Excellent", justification: "Aligns with existing roadmap." },
+          { name: "Value & Sustainability", rating: "Good", justification: "Long-term revenue model included." },
+          { name: "Innovation & Differentiation", rating: "Adequate", justification: "Incremental improvement." },
+          { name: "Risk & Mitigation", rating: "Good", justification: "Risks identified with mitigations." },
+        ],
+        cached: false,
+        receipt: "gov_a1b2c3d4e5f6a7b8c9d0e1f2",
+        paidAt: "2026-09-07T12:00:00.000Z",
+        priceUsdc: 0.05,
+      },
+    },
+    price: "50000",
+  },
+  schema: {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    title: "GovernanceAnalysis",
+    type: "object",
+    description:
+      "Governance Proposal Analysis: Send any Snapshot proposal (or raw proposal text) and configurable priority weights; get back a voting recommendation (For / Against / Abstain), five dimension ratings, and the reasoning. Reads the full proposal body, not the title. Pay per call via x402, USDC on Base. Built by Quack AI, the team running AI delegates in production since 2025.",
+    properties: {
+      input: {
+        type: "object",
+        properties: {
+          type: { type: "string", const: "http" },
+          method: { type: "string", enum: ["POST"] },
+          body: {
+            type: "object",
+            oneOf: [
+              {
+                description: "Fetch by DAO and Snapshot proposal ID",
+                required: ["dao", "proposalId"],
+                properties: {
+                  dao: { type: "string", description: "DAO name or Snapshot space (e.g. 'moonwell', 'uniswap')" },
+                  proposalId: { type: "string", description: "Snapshot proposal hash" },
+                  Risk_Control: { type: "integer", minimum: 0, maximum: 100 },
+                  Decentralization: { type: "integer", minimum: 0, maximum: 100 },
+                  Sustainability: { type: "integer", minimum: 0, maximum: 100 },
+                  Community_Impact: { type: "integer", minimum: 0, maximum: 100 },
+                  customPrompt: { type: "string" },
+                },
+              },
+              {
+                description: "Analyze raw proposal text",
+                required: ["Proposal_Content"],
+                properties: {
+                  Proposal_Content: { type: "string", description: "Full proposal text" },
+                  Risk_Control: { type: "integer", minimum: 0, maximum: 100 },
+                  Decentralization: { type: "integer", minimum: 0, maximum: 100 },
+                  Sustainability: { type: "integer", minimum: 0, maximum: 100 },
+                  Community_Impact: { type: "integer", minimum: 0, maximum: 100 },
+                  customPrompt: { type: "string" },
+                },
+              },
+            ],
+          },
+        },
+        required: ["type", "method"],
+      },
+      output: {
+        type: "object",
+        properties: {
+          type: { type: "string" },
+          example: { type: "object" },
+        },
+        required: ["type"],
+      },
+    },
+    required: ["input"],
+  },
+};
+
+/**
  * Build a spec-correct x402 v2 "402 Payment Required" challenge response.
  *
  * v2 wire shape:
@@ -691,6 +787,27 @@ export function buildAgentTrustChallenge(
     settleError,
     bazaar: BAZAAR_INFO_BASIC,
   });
+}
+
+/** Build the x402 v2 402 challenge for the governance analysis route ($0.05 USDC). AC-1, AC-10. */
+export function buildGovernanceChallenge(
+  req: NextRequest,
+  settleError?: string,
+): NextResponse {
+  return buildX402Challenge("", req, {
+    amount: X402_GOVERNANCE_PRICE_ATOMIC,
+    priceUsdc: X402_GOVERNANCE_PRICE_USDC,
+    description:
+      "Paid API that reads a full DAO proposal and returns a structured voting recommendation with reasons.",
+    discoverable: true,
+    settleError,
+    bazaar: BAZAAR_INFO_GOVERNANCE,
+  });
+}
+
+/** Generate a unique receipt ID for a governance analysis call. */
+export function newGovernanceReceiptId(): string {
+  return `gov_${randomBytes(12).toString("hex")}`;
 }
 
 // ─── CDP facilitator verify + settle ──────────────────────────────────────────
@@ -1179,6 +1296,26 @@ export async function logMonitorCall(
       kv.expire(statsKey, 400 * 24 * 60 * 60),
     ]);
   } catch { }
+}
+
+export async function logGovernanceAnalysisCall(payer: string, settleTxHash: string): Promise<void> {
+  try {
+    const month = new Date().toISOString().slice(0, 7);
+    const statsKey = `stats:x402:governance-analyze:${month}`;
+    await Promise.all([
+      kv.lpush(statsKey, {
+        timestamp: new Date().toISOString(),
+        endpoint: "/api/x402/governance/analyze",
+        payer: payer.toLowerCase(),
+        amountUsdc: X402_GOVERNANCE_PRICE_USDC,
+        settleTxHash,
+        network: AGENT_TRUST_NETWORK,
+      }),
+      kv.expire(statsKey, 400 * 24 * 60 * 60),
+    ]);
+  } catch {
+    // non-fatal
+  }
 }
 
 /**
