@@ -5,9 +5,11 @@
  * treated as black boxes (generic JSON); the field schema is owned by the
  * caller (x402 governance router / engine), not this module.
  *
- * Key structure: `x402:governance:{dao}:{proposalId}`
- * Watch set:     `x402:governance:watch:{dao}` — Redis set of proposalIds
- *                that the cron should monitor for state transitions.
+ * Key structure (allowlist route): `x402:governance:{dao}:{proposalId}`
+ * Key structure (x402 open route): `x402:governance:{dao}:{proposalId}:{fingerprint}`
+ *   where fingerprint = first 16 hex chars of SHA-256 over sorted weights or customPrompt.
+ * Watch set: `x402:governance:watch:{dao}` — Redis set of proposalIds
+ *            that the cron should monitor for state transitions.
  *
  * State source: Snapshot GraphQL (aligned with SCA-547 / dao-ingestion).
  * Moonwell uses moonwell-governance.eth space; proposal IDs are Snapshot
@@ -21,6 +23,7 @@
  * receiving a half-empty object.
  */
 
+import { createHash } from "node:crypto";
 import { kv } from "@vercel/kv";
 
 // ── DAO configuration ─────────────────────────────────────────────────────────
@@ -57,6 +60,36 @@ export function isTerminalState(state: ProposalState): boolean {
 
 /** TTL for terminal-state cache entries: 24 h. */
 const TERMINAL_TTL_SECONDS = 86_400;
+
+// ── Input fingerprint (x402 open route) ──────────────────────────────────────
+
+/**
+ * Source object for cache key fingerprinting.
+ * Either a customPrompt string or the four preset dimension weights.
+ */
+export type InputFingerprintSource =
+  | { customPrompt: string }
+  | { Risk_Control: number; Decentralization: number; Sustainability: number; Community_Impact: number };
+
+/**
+ * Compute a 16-hex-char fingerprint over the buyer's input configuration.
+ * Used to key x402 open-route cache entries so different weight configurations
+ * for the same proposal do not share a single cached result.
+ */
+export function computeInputFingerprint(source: InputFingerprintSource): string {
+  let normalized: string;
+  if ("customPrompt" in source) {
+    normalized = source.customPrompt;
+  } else {
+    normalized = JSON.stringify({
+      Community_Impact: source.Community_Impact,
+      Decentralization: source.Decentralization,
+      Risk_Control: source.Risk_Control,
+      Sustainability: source.Sustainability,
+    });
+  }
+  return createHash("sha256").update(normalized).digest("hex").slice(0, 16);
+}
 
 // ── Key builders ──────────────────────────────────────────────────────────────
 
@@ -133,16 +166,28 @@ export async function governanceCacheSet<T = unknown>(
 }
 
 /**
- * Delete a cache entry by key. Used by the governance-state-watch cron when
- * a proposal transitions to "closed" and any stale cached data should be
- * evicted before the next fetch writes the terminal-TTL entry.
+ * Delete all cache entries for a proposal (exact key + all fingerprinted variants).
+ * Used by the governance-state-watch cron when a proposal transitions to "closed".
+ * Prefix scan covers `x402:governance:{dao}:{proposalId}` (non-fingerprinted) and
+ * `x402:governance:{dao}:{proposalId}:{fingerprint}` (x402 open-route variants).
  */
 export async function governanceCacheInvalidate(
   dao: string,
   proposalId: string,
 ): Promise<void> {
-  const key = governanceCacheKey(dao, proposalId);
-  await kv.del(key);
+  const exactKey = governanceCacheKey(dao, proposalId);
+  // Scan for fingerprinted variants keyed as `{exactKey}:{fingerprint}`
+  const toDelete: string[] = [exactKey];
+  let cursor: string | number = 0;
+  do {
+    const res: [string | number, string[]] = await kv.scan(cursor, {
+      match: `${exactKey}:*`,
+      count: 100,
+    });
+    toDelete.push(...res[1]);
+    cursor = res[0];
+  } while (String(cursor) !== "0");
+  await Promise.all(toDelete.map((k) => kv.del(k)));
 }
 
 // ── Watch set (used by governance-state-watch cron) ───────────────────────────
@@ -186,6 +231,11 @@ export async function governanceWatchRemove(
 // The functions above restrict reads/writes to the DAO_CONFIG allowlist.
 // The x402 route is open to any Snapshot space, so it uses these variants
 // that bypass the allowlist check while keeping the same key structure.
+//
+// fingerprint is the first 16 hex chars of SHA-256 over the buyer's input
+// weights or customPrompt (see computeInputFingerprint). Including it in the
+// key prevents buyers with different weight configurations from sharing a
+// cached result for the same proposal.
 
 /**
  * Retrieve a cached analysis result for any DAO (no allowlist check).
@@ -194,8 +244,9 @@ export async function governanceWatchRemove(
 export async function governanceCacheGetOpen<T = unknown>(
   dao: string,
   proposalId: string,
+  fingerprint: string,
 ): Promise<T | null> {
-  const key = governanceCacheKey(dao, proposalId);
+  const key = `${governanceCacheKey(dao, proposalId)}:${fingerprint}`;
   const value = await kv.get<T>(key);
   return value ?? null;
 }
@@ -211,9 +262,10 @@ export async function governanceCacheSetOpen<T = unknown>(
   proposalId: string,
   value: T,
   state: ProposalState,
+  fingerprint: string,
 ): Promise<boolean> {
   if (isTerminalState(state)) {
-    const key = governanceCacheKey(dao, proposalId);
+    const key = `${governanceCacheKey(dao, proposalId)}:${fingerprint}`;
     await kv.set(key, value, { ex: TERMINAL_TTL_SECONDS });
     return true;
   }

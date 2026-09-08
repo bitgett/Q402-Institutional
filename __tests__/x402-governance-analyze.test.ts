@@ -10,7 +10,9 @@
  *   AC-7: pre-settle validation: missing proposal, bad weights, bad body, customPrompt+weights conflict
  *   AC-7: settle NOT called for any invalid input (facilitator mock verified)
  *   AC-8: cache hit returns cached:true; cache miss returns cached:false
+ *   AC-8-fp: different weight configs produce different fingerprints — no cross-buyer cache hit
  *   AC-9: logGovernanceAnalysisCall called on successful settle
+ *   AC-14: engine failure after settle → paid:true + receipt + engine_failed audit
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -120,6 +122,7 @@ vi.mock("@/app/lib/x402-agent-trust", () => ({
   }),
   settleViaFacilitator: vi.fn(async () => ({ ok: true, txHash: "0xabc", payer: "0xpayer" })),
   logGovernanceAnalysisCall: vi.fn(async () => undefined),
+  logGovernanceEngineFailure: vi.fn(async () => undefined),
   newGovernanceReceiptId: vi.fn(() => "gov_testreceipt"),
   X402_GOVERNANCE_PRICE_USDC: 0.05,
 }));
@@ -127,8 +130,10 @@ vi.mock("@/app/lib/x402-agent-trust", () => ({
 // ── Import route AFTER mocks ──────────────────────────────────────────────────
 
 import { POST } from "@/app/api/x402/governance/analyze/route";
-import { settleViaFacilitator, logGovernanceAnalysisCall } from "@/app/lib/x402-agent-trust";
+import { settleViaFacilitator, logGovernanceAnalysisCall, logGovernanceEngineFailure } from "@/app/lib/x402-agent-trust";
 import { getProposal } from "@/app/lib/dao-ingestion";
+import { analyzeProposal } from "@/app/lib/governance-engine/engine";
+import { computeInputFingerprint } from "@/app/lib/governance-cache";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -297,10 +302,11 @@ describe("POST /api/x402/governance/analyze", () => {
     expect(data["receipt"]).toMatch(/^gov_/);
   });
 
-  // AC-8: cache hit → returns cached:true
-  it("AC-8: cache hit → cached:true", async () => {
-    // Pre-populate cache with the governance cache key structure
-    kvStore.set("x402:governance:uniswap:QmTest123", mockEngineResult);
+  // AC-8: cache hit → returns cached:true + cacheFingerprint
+  it("AC-8: cache hit → cached:true with fingerprinted key", async () => {
+    // Pre-populate cache using the fingerprinted key structure
+    const fp = computeInputFingerprint({ Risk_Control: 50, Decentralization: 50, Sustainability: 50, Community_Impact: 50 });
+    kvStore.set(`x402:governance:uniswap:QmTest123:${fp}`, mockEngineResult);
 
     const req = makeReq(VALID_WEIGHTS_BODY, PAYMENT_HEADER);
     const res = await POST(req);
@@ -308,6 +314,47 @@ describe("POST /api/x402/governance/analyze", () => {
     const data = await res.json() as Record<string, unknown>;
     expect(data["cached"]).toBe(true);
     expect(data["vote_choice"]).toBe("For");
+    expect(data["cacheFingerprint"]).toBe(fp);
+  });
+
+  // AC-8-fp: different weight configs → different fingerprints → two separate engine calls
+  it("AC-8-fp: different weight configs use different cache keys, engine runs twice", async () => {
+    const bodyA = { dao: "uniswap", proposalId: "QmTest123", Risk_Control: 50, Decentralization: 50, Sustainability: 50, Community_Impact: 50 };
+    const bodyB = { dao: "uniswap", proposalId: "QmTest123", Risk_Control: 80, Decentralization: 20, Sustainability: 40, Community_Impact: 60 };
+
+    const fpA = computeInputFingerprint({ Risk_Control: 50, Decentralization: 50, Sustainability: 50, Community_Impact: 50 });
+    const fpB = computeInputFingerprint({ Risk_Control: 80, Decentralization: 20, Sustainability: 40, Community_Impact: 60 });
+    expect(fpA).not.toBe(fpB);
+
+    // First buyer with conservative weights
+    const resA = await POST(makeReq(bodyA, PAYMENT_HEADER));
+    expect(resA.status).toBe(200);
+    const dataA = await resA.json() as Record<string, unknown>;
+    expect(dataA["cached"]).toBe(false);
+
+    // Second buyer with different weights on same proposal — must not hit A's cache
+    const resB = await POST(makeReq(bodyB, PAYMENT_HEADER));
+    expect(resB.status).toBe(200);
+    const dataB = await resB.json() as Record<string, unknown>;
+    expect(dataB["cached"]).toBe(false);
+
+    // Engine should have been called twice (once per buyer)
+    expect(vi.mocked(analyzeProposal)).toHaveBeenCalledTimes(2);
+  });
+
+  // AC-8-fp: same weights → cache hit on second call
+  it("AC-8-fp: same weight config on second call returns cached:true", async () => {
+    // First call: cache miss, engine runs, result cached (proposal state is "closed")
+    const res1 = await POST(makeReq(VALID_WEIGHTS_BODY, PAYMENT_HEADER));
+    expect((await res1.json() as Record<string, unknown>)["cached"]).toBe(false);
+
+    // Second call: same weights → fingerprint matches → cache hit
+    const res2 = await POST(makeReq(VALID_WEIGHTS_BODY, PAYMENT_HEADER));
+    expect(res2.status).toBe(200);
+    const data2 = await res2.json() as Record<string, unknown>;
+    expect(data2["cached"]).toBe(true);
+    // Engine should have only been called once (first call only)
+    expect(vi.mocked(analyzeProposal)).toHaveBeenCalledTimes(1);
   });
 
   // AC-9: successful settle → logGovernanceAnalysisCall called
@@ -315,6 +362,34 @@ describe("POST /api/x402/governance/analyze", () => {
     const req = makeReq(VALID_WEIGHTS_BODY, PAYMENT_HEADER);
     await POST(req);
     expect(logGovernanceAnalysisCall).toHaveBeenCalledWith("0xpayer", "0xabc");
+  });
+
+  // AC-14: engine failure after settle → 503 with paid:true + receipt + engine_failed audit
+  it("AC-14: engine failure after settle → response contains paid/receipt/txHash/priceUsdc", async () => {
+    vi.mocked(analyzeProposal).mockResolvedValueOnce(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      { ok: false, status: 503, error: { error: "AI service unavailable", code: "ENGINE_ERROR" } } as any,
+    );
+    const req = makeReq(VALID_WEIGHTS_BODY, PAYMENT_HEADER);
+    const res = await POST(req);
+    expect(res.status).toBe(503);
+    const data = await res.json() as Record<string, unknown>;
+    expect(data["paid"]).toBe(true);
+    expect(data["receipt"]).toMatch(/^gov_/);
+    expect(data["txHash"]).toBe("0xabc");
+    expect(data["priceUsdc"]).toBe(0.05);
+    expect(typeof data["message"]).toBe("string");
+  });
+
+  it("AC-14: engine failure after settle → logGovernanceEngineFailure called with engine_failed", async () => {
+    vi.mocked(analyzeProposal).mockResolvedValueOnce(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      { ok: false, status: 503, error: { error: "AI service unavailable", code: "ENGINE_ERROR" } } as any,
+    );
+    const req = makeReq(VALID_WEIGHTS_BODY, PAYMENT_HEADER);
+    await POST(req);
+    // logGovernanceEngineFailure must be called with payer, txHash, receiptId
+    expect(logGovernanceEngineFailure).toHaveBeenCalledWith("0xpayer", "0xabc", "gov_testreceipt");
   });
 
   // AC-6: Proposal_Content direct mode (no dao/proposalId)

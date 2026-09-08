@@ -21,6 +21,7 @@
  *   5. Settle failure → re-issue 402; never return 200 on failure (AC-3).
  *   6. Settle success → check cache → (cache hit: return cached + cached:true) → run engine → cache → 200.
  *   7. Cache hit also charges (settle happens before cache check, AC-8).
+ *   8. Engine failure after settle → 503 with paid:true + receipt for support (AC-14).
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -31,10 +32,12 @@ import {
   buildGovernanceChallenge,
   settleViaFacilitator,
   logGovernanceAnalysisCall,
+  logGovernanceEngineFailure,
   newGovernanceReceiptId,
   X402_GOVERNANCE_PRICE_USDC,
 } from "@/app/lib/x402-agent-trust";
 import {
+  computeInputFingerprint,
   governanceCacheGetOpen,
   governanceCacheSetOpen,
 } from "@/app/lib/governance-cache";
@@ -129,6 +132,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     } as Omit<AnalysisInput, "Proposal_Content">;
   }
 
+  // Compute input fingerprint for cache keying (prevents different weight buyers sharing a result).
+  const cacheFingerprint = computeInputFingerprint(
+    baseInput as Parameters<typeof computeInputFingerprint>[0],
+  );
+
   // Step 4: fetch proposal from DAO ingestion before settling (AC-7).
   // This validates proposal existence and retrieves content + state.
   let finalContent: string;
@@ -179,12 +187,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const cached = await governanceCacheGetOpen<GovernanceAnalysisResult>(
       resolvedDao,
       resolvedProposalId,
+      cacheFingerprint,
     );
     if (cached !== null) {
       return NextResponse.json(
         {
           ...cached,
           cached: true,
+          cacheFingerprint,
           receipt: receiptId,
           paidAt: new Date().toISOString(),
           priceUsdc: X402_GOVERNANCE_PRICE_USDC,
@@ -197,14 +207,26 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // Step 8: run governance engine.
   const engineResult = await analyzeProposal(analysisInput);
   if (!engineResult.ok) {
-    return NextResponse.json(engineResult.error, { status: engineResult.status });
+    // Payment already settled — include receipt so payer can request remediation.
+    void logGovernanceEngineFailure(settle.payer, settle.txHash, receiptId);
+    return NextResponse.json(
+      {
+        ...engineResult.error,
+        paid: true,
+        receipt: receiptId,
+        txHash: settle.txHash,
+        priceUsdc: X402_GOVERNANCE_PRICE_USDC,
+        message: "Payment settled but analysis failed; contact support with this receipt for remediation",
+      },
+      { status: engineResult.status },
+    );
   }
 
   const analysisResult = engineResult.result;
 
   // Step 9: persist to cache for closed proposals (AC-8).
   if (resolvedDao && resolvedProposalId && proposalState) {
-    void governanceCacheSetOpen(resolvedDao, resolvedProposalId, analysisResult, proposalState);
+    void governanceCacheSetOpen(resolvedDao, resolvedProposalId, analysisResult, proposalState, cacheFingerprint);
   }
 
   return NextResponse.json(

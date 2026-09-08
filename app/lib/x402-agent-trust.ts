@@ -1319,6 +1319,37 @@ export async function logGovernanceAnalysisCall(payer: string, settleTxHash: str
 }
 
 /**
+ * Log a governance analysis call where payment settled but the engine failed.
+ * Writes an `engine_failed: true` record to the audit log so operators can
+ * identify payers who need manual remediation.
+ */
+export async function logGovernanceEngineFailure(
+  payer: string,
+  settleTxHash: string,
+  receiptId: string,
+): Promise<void> {
+  try {
+    const month = new Date().toISOString().slice(0, 7);
+    const statsKey = `stats:x402:governance-analyze:${month}`;
+    await Promise.all([
+      kv.lpush(statsKey, {
+        timestamp: new Date().toISOString(),
+        endpoint: "/api/x402/governance/analyze",
+        payer: payer.toLowerCase(),
+        amountUsdc: X402_GOVERNANCE_PRICE_USDC,
+        settleTxHash,
+        receiptId,
+        engine_failed: true,
+        network: AGENT_TRUST_NETWORK,
+      }),
+      kv.expire(statsKey, 400 * 24 * 60 * 60),
+    ]);
+  } catch {
+    // non-fatal
+  }
+}
+
+/**
  * Log an escrow embedded pre-check call as an INTERNAL-USE settlement record.
  *
  * AC-E3(a): settlement write location.  Written to a monthly KV list keyed

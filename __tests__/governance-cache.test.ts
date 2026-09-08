@@ -43,6 +43,12 @@ vi.mock("@vercel/kv", () => ({
       kvStore.delete(key);
       return existed ? 1 : 0;
     }),
+    scan: vi.fn(async (_cursor: number, opts?: { match?: string; count?: number }) => {
+      const pattern = opts?.match ?? "*";
+      const prefix = pattern.endsWith("*") ? pattern.slice(0, -1) : pattern;
+      const matched = [...kvStore.keys()].filter((k) => k.startsWith(prefix));
+      return [0, matched] as [number, string[]];
+    }),
     sadd: vi.fn(async (key: string, ...members: string[]) => {
       const set = (kvStore.get(key) as Set<string>) ?? new Set<string>();
       members.forEach((m) => set.add(m));
@@ -421,11 +427,30 @@ describe("AC-5 — structured errors, no silent empty objects", () => {
     expect(body.totalInvalidated).toBe(0);
   });
 
-  it("governanceCacheInvalidate calls kv.del with the correct key", async () => {
+  it("governanceCacheInvalidate deletes the exact key", async () => {
     const { kv } = await import("@vercel/kv");
 
     await governanceCacheInvalidate("moonwell", "0xabcdef");
     expect(vi.mocked(kv.del)).toHaveBeenCalledWith("x402:governance:moonwell:0xabcdef");
+  });
+
+  it("governanceCacheInvalidate also deletes fingerprinted variants via prefix scan", async () => {
+    const { kv } = await import("@vercel/kv");
+    const baseKey = "x402:governance:moonwell:0xabcdef";
+    const fp1 = `${baseKey}:a64c5f9eb1ccb5aa`;
+    const fp2 = `${baseKey}:9d7ab1074f2c89f1`;
+    // Pre-populate fingerprinted entries
+    kvStore.set(fp1, { __value: { vote_choice: "For" }, __ex: 86400 });
+    kvStore.set(fp2, { __value: { vote_choice: "Against" }, __ex: 86400 });
+
+    await governanceCacheInvalidate("moonwell", "0xabcdef");
+
+    expect(vi.mocked(kv.del)).toHaveBeenCalledWith(baseKey);
+    expect(vi.mocked(kv.del)).toHaveBeenCalledWith(fp1);
+    expect(vi.mocked(kv.del)).toHaveBeenCalledWith(fp2);
+    // All entries removed from store
+    expect(kvStore.has(fp1)).toBe(false);
+    expect(kvStore.has(fp2)).toBe(false);
   });
 });
 
