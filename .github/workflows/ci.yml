@@ -47,6 +47,11 @@ jobs:
           node-version: "20"
           cache: npm
 
+      # Runs before the slower install+build steps so copy violations surface fast.
+      # Script uses only built-in Node.js modules — no npm install required.
+      - name: Chain-copy guard
+        run: node scripts/check-chain-copy.mjs
+
       - name: Install dependencies (npm ci)
         run: npm ci
 

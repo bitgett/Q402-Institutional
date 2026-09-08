@@ -105,7 +105,7 @@ const CAPS = [
   },
   {
     title: "Stablecoin yield",
-    body: "Park idle USDC or USDT into curated lending vaults straight from a prompt, then withdraw on demand. Live on BNB Chain to start.",
+    body: "Park idle USDC or USDT into curated lending vaults straight from a prompt, then withdraw on demand. Live on BNB Chain and Base.",
     tools: ["q402_yield_*"],
   },
   {
