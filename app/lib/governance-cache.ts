@@ -8,7 +8,7 @@
  * Key structure (allowlist route): `x402:governance:{dao}:{proposalId}`
  * Key structure (x402 open route): `x402:governance:{dao}:{proposalId}:{fingerprint}`
  *   where fingerprint = first 16 hex chars of SHA-256 over sorted weights or customPrompt.
- * Watch set: `x402:governance:watch:{dao}` — Redis set of proposalIds
+ * Watch set: `x402:governance:watch:{dao}` - Redis set of proposalIds
  *            that the cron should monitor for state transitions.
  *
  * State source: Snapshot GraphQL (aligned with SCA-547 / dao-ingestion).

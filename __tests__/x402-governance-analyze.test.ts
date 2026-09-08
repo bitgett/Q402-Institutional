@@ -10,7 +10,7 @@
  *   AC-7: pre-settle validation: missing proposal, bad weights, bad body, customPrompt+weights conflict
  *   AC-7: settle NOT called for any invalid input (facilitator mock verified)
  *   AC-8: cache hit returns cached:true; cache miss returns cached:false
- *   AC-8-fp: different weight configs produce different fingerprints — no cross-buyer cache hit
+ *   AC-8-fp: different weight configs produce different fingerprints - no cross-buyer cache hit
  *   AC-9: logGovernanceAnalysisCall called on successful settle
  *   AC-14: engine failure after settle → paid:true + receipt + engine_failed audit
  */
@@ -332,7 +332,7 @@ describe("POST /api/x402/governance/analyze", () => {
     const dataA = await resA.json() as Record<string, unknown>;
     expect(dataA["cached"]).toBe(false);
 
-    // Second buyer with different weights on same proposal — must not hit A's cache
+    // Second buyer with different weights on same proposal - must not hit A's cache
     const resB = await POST(makeReq(bodyB, PAYMENT_HEADER));
     expect(resB.status).toBe(200);
     const dataB = await resB.json() as Record<string, unknown>;

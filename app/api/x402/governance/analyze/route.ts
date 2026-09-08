@@ -207,7 +207,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // Step 8: run governance engine.
   const engineResult = await analyzeProposal(analysisInput);
   if (!engineResult.ok) {
-    // Payment already settled — include receipt so payer can request remediation.
+    // Payment already settled: include receipt so payer can request remediation.
     void logGovernanceEngineFailure(settle.payer, settle.txHash, receiptId);
     return NextResponse.json(
       {
