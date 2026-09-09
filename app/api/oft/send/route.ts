@@ -74,7 +74,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!OFT_CONFIG[src].sender) {
     return NextResponse.json({
       error: "OFT_SENDER_NOT_DEPLOYED",
-      detail: `Q402OftSender not yet deployed on ${src}.`,
+      detail: `Q402OftSender not yet deployed on ${src}.`, // chain-copy-allow: runtime check — OFT_CONFIG[src].sender is read from config per chain, not a hardcoded chain availability claim
     }, { status: 503 });
   }
 

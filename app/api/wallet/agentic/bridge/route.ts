@@ -109,7 +109,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (CCIP_CONFIG[src].sender === "PENDING_DEPLOY") {
     return NextResponse.json({
       error: "CCIP_SENDER_NOT_DEPLOYED",
-      detail: `Q402CCIPSender not yet deployed on ${src}. Bridge route disabled until manifest is patched with the deployed address.`,
+      detail: `Q402CCIPSender not yet deployed on ${src}. Bridge route disabled until manifest is patched with the deployed address.`, // chain-copy-allow: runtime check — CCIP_CONFIG[src].sender is read from config per chain, not a hardcoded chain availability claim
     }, { status: 503 });
   }
 

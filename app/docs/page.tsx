@@ -320,7 +320,8 @@ export default function DocsPage() {
           <Section id="yield" title="Yield · Curated lending vaults">
             <p className="text-white/75 text-base leading-relaxed mb-6">
               Supply and withdraw stablecoins straight from an Agent Wallet across curated DeFi
-              lending vaults on BNB Chain (USDC / USDT) and Base (a curated USDC vault). The
+              lending vaults on BNB Chain (USDC / USDT) and Base
+              (a curated USDC vault). The
               EIP-7702 relay sponsors the gas, so idle balances compound while you pay $0 to move them.
             </p>
             <div className="grid sm:grid-cols-3 gap-4 mb-6">

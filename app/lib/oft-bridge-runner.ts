@@ -219,7 +219,7 @@ export async function runOftBridge(args: RunOftBridgeArgs): Promise<NextResponse
 
     const senderAddr = OFT_CONFIG[src].sender;
     if (!senderAddr) {
-      const body = { error: "OFT_NOT_DEPLOYED", chain: src, message: `Q402OftSender is not yet deployed on ${src}.` };
+      const body = { error: "OFT_NOT_DEPLOYED", chain: src, message: `Q402OftSender is not yet deployed on ${src}.` }; // chain-copy-allow: runtime check — OFT_CONFIG[src].sender is read from config per chain, not a hardcoded chain availability claim
       await finaliseClaim("failed", 503, body);
       return NextResponse.json(body, { status: 503 });
     }

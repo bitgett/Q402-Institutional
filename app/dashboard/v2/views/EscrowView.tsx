@@ -19,13 +19,12 @@
  * accents. No emoji, no em-dash, always "Q402".
  */
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
 import { v2, fs, glass } from "../theme";
 import { displayFont, Eyebrow, V2AccentScope } from "../primitives";
 import { useIsMobile } from "../../../lib/use-is-mobile";
 import { EscrowList, type EscrowCounts } from "./EscrowList";
 import { EscrowComposerModal } from "./EscrowComposerModal";
-import { getEscrowChains, type ChainMeta } from "../../../lib/escrow-chains-client";
 import type { Scope } from "../theme";
 
 export interface EscrowViewProps {
@@ -48,12 +47,7 @@ export function EscrowView({ ownerAddress, signMessage }: EscrowViewProps) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [section, setSection] = useState<Section>("active");
   const [counts, setCounts] = useState<EscrowCounts>({ active: 0, history: 0, total: 0 });
-  const [escrowChains, setEscrowChains] = useState<ChainMeta[]>([]);
   const isMobile = useIsMobile(860);
-
-  useEffect(() => {
-    getEscrowChains().then(setEscrowChains).catch(() => {});
-  }, []);
 
   const didAutoRoute = useRef(false);
   const userNav = useRef(false);
@@ -79,7 +73,7 @@ export function EscrowView({ ownerAddress, signMessage }: EscrowViewProps) {
 
   // Section body, shared between desktop and mobile.
   const body = section === "learn" ? (
-    <LearnPane isMobile={isMobile} chains={escrowChains} />
+    <LearnPane isMobile={isMobile} />
   ) : (
     <div>
       <div style={{ marginBottom: 12 }}>
@@ -114,9 +108,7 @@ export function EscrowView({ ownerAddress, signMessage }: EscrowViewProps) {
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 12, color: v2.muted, fontSize: fs.label }}>
         <TrustLine label="Non-custodial" />
         <TrustLine label="Gasless (Q402 sponsors)" />
-        {escrowChains.map((c) => (
-          <TrustLine key={c.key} label={c.isTestnet ? `${c.name} (testnet)` : c.name} />
-        ))}
+        <TrustLine label="BNB Chain · Base" />
       </div>
     </>
   );
@@ -284,38 +276,35 @@ function MobilePill({ item, active, onClick }: { item: NavItem; active: boolean;
 
 /* "How it works" - the escrow trust flow as a full-width visual (landing-grade),
  * with a supporting FAQ. Responsive: the flow stacks on narrow screens. */
-function LearnPane({ isMobile, chains }: { isMobile: boolean; chains: ChainMeta[] }) {
+function LearnPane({ isMobile }: { isMobile: boolean }) {
   return (
     <div>
       <EscrowFlow />
       <div style={{ marginTop: isMobile ? 28 : 36 }}>
         <SectionLabel>Good to know</SectionLabel>
         <div style={{ marginTop: 12 }}>
-          <FaqAccordion chains={chains} />
+          <FaqAccordion />
         </div>
       </div>
     </div>
   );
 }
 
-const FAQS_STATIC: { q: string; a: string }[] = [
+const FAQS: { q: string; a: string }[] = [
   { q: "What if the seller never delivers?", a: "You reclaim the full amount yourself after the timeout you chose. An escrow never auto-pays the seller." },
   { q: "Can Q402 touch my funds?", a: "No. The vault is non-custodial. Only your signature moves the funds; Q402 only sponsors the gas and never holds them." },
   { q: "What does it cost to fund or settle?", a: "Gas is on us. Q402 sponsors every escrow action, so you never need to hold a native gas token." },
   { q: "Who can settle a dispute?", a: "Only an arbiter you name at creation, and only if you add one. Without an arbiter it is release-or-refund only." },
+  { q: "Which tokens and chains?", a: "USDC and USDT on chains with a deployed vault — use the chain selector when creating an escrow to see what's currently live. More chains as their vaults deploy." },
 ];
 
 /* Good-to-know as a tidy accordion (was a wall of prose). Click a question to
  * expand its answer; the grid-rows transition animates height with no measuring. */
-function FaqAccordion({ chains }: { chains: ChainMeta[] }) {
+function FaqAccordion() {
   const [open, setOpen] = useState<number | null>(0);
-  const chainAnswer = chains.length > 0
-    ? `USDC and USDT on ${chains.map((c) => c.isTestnet ? `${c.name} (testnet)` : c.name).join(", ")}.`
-    : "USDC and USDT. Call /api/escrow/chains for the current chain list.";
-  const faqs = [...FAQS_STATIC, { q: "Which tokens and chains?", a: chainAnswer }];
   return (
     <div style={{ ...glass(14), overflow: "hidden" }}>
-      {faqs.map((it, i) => {
+      {FAQS.map((it, i) => {
         const isOpen = open === i;
         return (
           <div key={it.q} style={{ borderTop: i === 0 ? "none" : `1px solid ${v2.line}` }}>
