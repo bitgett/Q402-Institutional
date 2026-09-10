@@ -499,7 +499,7 @@ const inputStyle: React.CSSProperties = {
   outline: "none",
 };
 
-const optionStyle: React.CSSProperties = { background: "#0b1220", color: v2.text };
+const optionStyle: React.CSSProperties = { background: v2.inputFill, color: v2.text };
 
 const noteBox: React.CSSProperties = {
   background: "rgba(245,197,24,.05)",

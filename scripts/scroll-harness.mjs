@@ -1,6 +1,7 @@
 // AC-4 scroll harness — checks horizontal overflow at key breakpoints
 // Also asserts no literal [PLACEHOLDER] in the hydrated DOM for auth-flow pages
 // (post-hydration check that catches client-side injection SSR guards miss).
+// Also asserts hydrated body is non-empty (catches null/blank renders).
 // Run: node scripts/scroll-harness.mjs
 // Run against staging: BASE_URL=https://... node scripts/scroll-harness.mjs
 import { chromium } from 'playwright';
@@ -28,6 +29,8 @@ const PAGES = [
   '/payment?state=settled',
   '/payment?state=failed',
   '/payment?state=retry',
+  // Batch 4 dashboard pages — unauthenticated state (honest sign-in prompt / redirect)
+  '/dashboard',
 ];
 
 // Auth-flow pages must have zero literal [PLACEHOLDER] in their hydrated DOM.
@@ -48,6 +51,11 @@ const PLACEHOLDER_GUARD_PAGES = new Set([
   '/payment?state=failed',
   '/payment?state=retry',
 ]);
+
+// Minimum rendered body text length to consider a page non-blank.
+// Catches null renders, pure skeleton screens, and empty shell pages.
+// (/dashboard unauthenticated redirects to the homepage, which passes this.)
+const NONEMPTY_BODY_MIN = 10;
 
 const WIDTHS = [320, 390, 560, 900, 1440];
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -79,6 +87,13 @@ for (const page of PAGES) {
           failures.push({ page, width, error: 'hydrated DOM contains literal [PLACEHOLDER]' });
           console.error(`PLACEHOLDER  ${page}  @${width}px  hydrated DOM contains literal [PLACEHOLDER]`);
         }
+      }
+
+      // Non-empty body assertion — every page must render visible text.
+      const bodyLen = await tab.evaluate(() => (document.body.innerText || '').trim().length);
+      if (bodyLen < NONEMPTY_BODY_MIN) {
+        failures.push({ page, width, bodyLen, error: `body text too short (${bodyLen} chars < ${NONEMPTY_BODY_MIN})` });
+        console.error(`EMPTY     ${page}  @${width}px  body text length=${bodyLen}`);
       }
     } catch (err) {
       console.error(`ERROR     ${page}  @${width}px  ${err.message}`);

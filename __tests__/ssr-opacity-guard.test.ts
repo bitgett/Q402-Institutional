@@ -75,6 +75,23 @@ function findUnsafeOpacityZero(source: string): string[] {
   return hits;
 }
 
+const CONSOLE_PAGES = [
+  { path: "app/dashboard/watchlist/page.tsx", label: "/dashboard/watchlist" },
+  { path: "app/dashboard/results/page.tsx",   label: "/dashboard/results" },
+  { path: "app/dashboard/usage/page.tsx",     label: "/dashboard/usage" },
+  { path: "app/dashboard/address/[address]/page.tsx", label: "/dashboard/address/[address]" },
+];
+
+describe("SSR opacity:0 guard — console pages", () => {
+  for (const { path, label } of CONSOLE_PAGES) {
+    it(`${label} has no opacity:0 in animation initial props`, () => {
+      const src = readFileSync(resolve(ROOT, path), "utf8");
+      const hits = findUnsafeOpacityZero(src);
+      expect(hits, `${label} contains framer-motion initial={{ opacity: 0 }}\n${hits.join("\n")}`).toHaveLength(0);
+    });
+  }
+});
+
 describe("SSR opacity:0 guard — marketing pages", () => {
   for (const { path, label } of MARKETING_PAGES) {
     it(`${label} has no opacity:0 in animation initial props (outside AnimatePresence)`, () => {

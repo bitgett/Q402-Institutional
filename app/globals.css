@@ -154,6 +154,41 @@
   --q-exp-hover:    rgba(15, 29, 53, 0.02);
 
   --q-badge-neutral-bg: rgba(15, 29, 53, 0.06);
+
+  /* Section 12 console token aliases — consumed by dashboard/console.css */
+  --navy: var(--q-navy);
+  --yellow: var(--q-yellow);
+  --ink: var(--q-ink);
+  --ink-80: var(--q-ink-80);
+  --ink-70: var(--q-ink-70);
+  --ink-62: var(--q-ink-62);
+  --ink-55: var(--q-ink-55);
+  --ink-40: var(--q-ink-40);
+  --line: var(--q-line);
+  --line-soft: var(--q-line-soft);
+  --line-strong: var(--q-line-strong);
+  --surface: var(--q-surface);
+  --surface-alt: var(--q-surface-alt);
+  --on-navy: var(--q-on-navy);
+  --on-navy-70: var(--q-on-navy-70);
+  --on-navy-55: var(--q-on-navy-55);
+  --on-navy-line: var(--q-on-navy-line);
+  --ok: var(--q-ok);
+  --ok-bg: var(--q-ok-bg);
+  --warn: var(--q-warn);
+  --warn-bg: var(--q-warn-bg);
+  --err: var(--q-err);
+  --err-bg: var(--q-err-bg);
+  --sans: var(--q-font-sans);
+  --mono: var(--q-font-mono);
+  --r-pill: var(--q-radius-pill);
+  --r-lg: var(--q-radius-lg);
+  --r-md: var(--q-radius-md);
+  --r-sm: var(--q-radius-sm);
+  --shadow-sm: var(--q-shadow-sm);
+  --shadow-md: var(--q-shadow-md);
+  --shadow-lg: var(--q-shadow-lg);
+  --gutter: var(--q-gutter);
 }
 
 @media (max-width: 560px) {
