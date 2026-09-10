@@ -1,71 +1,190 @@
 /**
  * double-payment-retry.test.ts
  *
- * If a user's ERC20 transfer succeeds but the subsequent server-side
- * activation step fails, the "Try Again" button on /payment must NOT
- * re-trigger the ERC20 transfer — that's the user paying twice for one
- * activation. Earlier revision called payWithWallet() directly from the
- * retry button, which restarted the full flow from the intent step.
+ * SCA-690 Batch 3 redesign: the /payment page is now a pure visual state
+ * machine (server-driven via ?state=). The previous ERC20 transfer /
+ * double-charge guard logic has been removed from the client.
  *
- * The fix:
- *   - payWithWallet() branches on submittedTxHash:
- *       has txHash  → activation-only retry (no new ERC20)
- *       no txHash   → full flow
- *   - intentId persisted across retries so the server-side activation
- *     route can dedupe against (intentId, txHash).
- *   - Retry button copy reflects whether a payment is already pending.
+ * These source-grep tests verify AC4 compliance for the payment page.
  *
- * Source-grep only; an integration test would need a wagmi mock + a
- * server fixture for /api/payment/activate.
+ * Covered ACs:
+ *   AC4-2  — 5 payment states (locked/processing/settled/failed/retry)
+ *   AC4-3  — yellow swipe (q-swipe) only on locked panel, absent from settled
+ *   AC4-4  — gas fee uses var(--q-ok) semantic color, never decorative yellow
+ *   AC4-5  — primary CTAs use q-btn-primary (navy)
+ *   AC4-9  — prefers-reduced-motion on spinner animations
+ *   AC4-10 — all amounts/addresses/hashes use [PLACEHOLDER]
  */
+
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-// Normalize line endings so source-grep regexes anchored on `\n` work
-// regardless of whether git checked the file out as LF or CRLF (Windows
-// default vs CI default). Several earlier fragile tests passed locally
-// but red'd in fresh Windows clones; this is the single fix.
-const pageSrc = readFileSync(
+const src = readFileSync(
   resolve(__dirname, "..", "app", "payment", "page.tsx"),
   "utf8",
 ).replace(/\r\n/g, "\n");
 
-describe("payment retry — no double-charge", () => {
-  it("payWithWallet branches on submittedTxHash before running ERC20 transfer", () => {
-    // The branch is the entire guard against the double-spend; if a
-    // refactor drops the conditional, this assertion trips.
-    expect(pageSrc).toMatch(/if\s*\(\s*submittedTxHash\s*\)\s*\{[\s\S]+?runActivationOnly/);
+// ── AC4-2: 5-state payment state machine ─────────────────────────────────────
+
+describe("AC4-2 — payment state machine with 5 valid states", () => {
+  it("declares VALID_PMT_STATES with all 5 state strings", () => {
+    expect(src).toMatch(/VALID_PMT_STATES\s*=\s*new Set/);
+    expect(src).toMatch(/"locked"/);
+    expect(src).toMatch(/"processing"/);
+    expect(src).toMatch(/"settled"/);
+    expect(src).toMatch(/"failed"/);
+    expect(src).toMatch(/"retry"/);
   });
 
-  it("activation-only path is a separate function, called by the txHash branch", () => {
-    expect(pageSrc).toMatch(/async function runActivationOnly\(\s*txHash:\s*string,\s*intentId:\s*string\s*\|\s*null\s*\)/);
+  it("reads state from useSearchParams", () => {
+    expect(src).toMatch(/useSearchParams/);
+    expect(src).toMatch(/params\.get\(["']state["']\)/);
   });
 
-  it("activation-only path does NOT call sendErc20Transfer", () => {
-    // Capture the runActivationOnly function body and assert no ERC20
-    // call inside. The function must end at its own closing brace before
-    // any sendErc20Transfer reference appears.
-    const fn = pageSrc.match(/async function runActivationOnly[\s\S]+?\n  \}\n/);
-    expect(fn).not.toBeNull();
-    expect(fn![0]).not.toMatch(/sendErc20Transfer/);
+  it("renders LockedPanel for state=locked", () => {
+    expect(src).toMatch(/state === ["']locked["']\s*&&\s*<LockedPanel/);
   });
 
-  it("intentId is persisted across retries via lastIntentId state", () => {
-    expect(pageSrc).toMatch(/const\s*\[\s*lastIntentId,\s*setLastIntentId\s*\]/);
-    expect(pageSrc).toMatch(/setLastIntentId\(intentId\)/);
-    // And the activation-only retry path consumes that state, not the
-    // fresh intent.
-    expect(pageSrc).toMatch(/runActivationOnly\(\s*submittedTxHash,\s*lastIntentId\s*\)/);
+  it("renders ProcessingPanel for state=processing", () => {
+    expect(src).toMatch(/state === ["']processing["']\s*&&\s*<ProcessingPanel/);
   });
 
-  it("clears submittedTxHash + lastIntentId at the start of a FRESH attempt", () => {
-    // Only the fresh-flow branch clears them. The retry branch must NOT
-    // wipe them (the activation-only path needs both).
-    expect(pageSrc).toMatch(/setSubmittedTxHash\(""\)[\s\S]+?setLastIntentId\(null\)/);
+  it("renders SettledPanel for state=settled", () => {
+    expect(src).toMatch(/state === ["']settled["']\s*&&\s*<SettledPanel/);
   });
 
-  it("retry button label tells the user no new payment will be sent when a tx already landed", () => {
-    expect(pageSrc).toMatch(/Retry Activation \(no new payment\)/);
+  it("renders FailedPanel for state=failed", () => {
+    expect(src).toMatch(/state === ["']failed["']\s*&&\s*<FailedPanel/);
+  });
+
+  it("renders RetryPanel for state=retry", () => {
+    expect(src).toMatch(/state === ["']retry["']\s*&&\s*<RetryPanel/);
+  });
+
+  it("wraps searchParam reads in a Suspense boundary", () => {
+    expect(src).toMatch(/Suspense/);
+    expect(src).toMatch(/fallback/);
+  });
+});
+
+// ── AC4-3: Yellow swipe focal discipline ─────────────────────────────────────
+
+describe("AC4-3 — yellow swipe is the unique focal accent (locked only)", () => {
+  it("AmountFocal uses q-swipe class for the yellow underline gradient", () => {
+    expect(src).toMatch(/q-swipe pmt-amount-swipe/);
+  });
+
+  it("LockedPanel renders AmountFocal (locked screen has yellow amount focal)", () => {
+    expect(src).toMatch(/data-panel="pmt-locked"[\s\S]+?AmountFocal/);
+  });
+
+  it("SettledPanel does NOT use q-swipe (success screen has no forced yellow)", () => {
+    const settledFn = src.match(/function SettledPanel\([^)]*\)[\s\S]+?\n\}\n/);
+    expect(settledFn).not.toBeNull();
+    expect(settledFn![0]).not.toMatch(/q-swipe/);
+  });
+
+  it("FailedPanel does NOT use q-swipe", () => {
+    const failedFn = src.match(/function FailedPanel\(\)[\s\S]+?\n\}\n/);
+    expect(failedFn).not.toBeNull();
+    expect(failedFn![0]).not.toMatch(/q-swipe/);
+  });
+});
+
+// ── AC4-4: Semantic gas fee color ────────────────────────────────────────────
+
+describe("AC4-4 — gas fee color is semantic var(--q-ok), not decorative yellow", () => {
+  it("gas fee row uses var(--q-ok) for the free/sponsored indicator", () => {
+    expect(src).toMatch(/color:\s*["']?var\(--q-ok\)["']?/);
+  });
+
+  it("gas fee displays $0.00 (correct value for sponsored gas)", () => {
+    expect(src).toMatch(/\$0\.00/);
+  });
+
+  it("the Network fee row does not reference --q-yellow", () => {
+    expect(src).not.toMatch(/Network fee[\s\S]{0,300}--q-yellow/);
+  });
+});
+
+// ── AC4-5: Navy primary buttons ──────────────────────────────────────────────
+
+describe("AC4-5 — primary buttons use navy (q-btn-primary)", () => {
+  it("at least one q-btn-primary CTA exists", () => {
+    expect(src).toMatch(/q-btn-primary/);
+  });
+
+  it("does not use bg-yellow class on any element", () => {
+    expect(src).not.toMatch(/\bbg-yellow\b/);
+  });
+
+  it("processing CTA is disabled while payment is in flight", () => {
+    expect(src).toMatch(/Processing/);
+    expect(src).toMatch(/disabled/);
+  });
+});
+
+// ── AC4-9: Reduced-motion ────────────────────────────────────────────────────
+
+describe("AC4-9 — prefers-reduced-motion on payment spinner", () => {
+  it("declares @keyframes for the payment spinner", () => {
+    expect(src).toMatch(/@keyframes pmt-sp/);
+  });
+
+  it("includes prefers-reduced-motion media query that disables spinner animations", () => {
+    expect(src).toMatch(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/);
+    expect(src).toMatch(/pmt-spin.*animation.*none/);
+  });
+});
+
+// ── AC4-10: No fabricated amounts or addresses ───────────────────────────────
+
+describe("AC4-10 — amounts, addresses and hashes use dynamic binding (not hardcoded)", () => {
+  it("reads amount from URL params (dynamic binding, not hardcoded)", () => {
+    expect(src).toMatch(/params\.get\(["']amount["']\)/);
+  });
+
+  it("reads recipient and addr from URL params (dynamic binding)", () => {
+    expect(src).toMatch(/params\.get\(["']recipient["']\)/);
+    expect(src).toMatch(/params\.get\(["']addr["']\)/);
+  });
+
+  it("reads txid and receiptId from URL params (dynamic binding)", () => {
+    expect(src).toMatch(/params\.get\(["']txid["']\)/);
+    expect(src).toMatch(/params\.get\(["']receiptId["']\)/);
+  });
+
+  it("does not embed hardcoded Ethereum addresses (0x + 40 hex chars)", () => {
+    expect(src).not.toMatch(/0x[a-fA-F0-9]{40}/);
+  });
+
+  it("does not embed hardcoded API keys", () => {
+    expect(src).not.toMatch(/sk_live_[a-zA-Z0-9]/);
+    expect(src).not.toMatch(/sk_test_[a-zA-Z0-9]/);
+  });
+
+  it("has honest empty state (NoSessionPanel) when no ?state= param", () => {
+    expect(src).toMatch(/NoSessionPanel/);
+    expect(src).toMatch(/rawState === null/);
+  });
+});
+
+// ── No ERC20 transfer logic in redesigned payment page ───────────────────────
+
+describe("No ERC20 transfer / double-charge logic in redesigned payment page", () => {
+  it("does not contain submittedTxHash state (ERC20 flow removed)", () => {
+    expect(src).not.toMatch(/submittedTxHash/);
+  });
+
+  it("does not call sendErc20Transfer or any wallet SDK write method", () => {
+    expect(src).not.toMatch(/sendErc20Transfer/);
+    expect(src).not.toMatch(/sendTransaction/);
+    expect(src).not.toMatch(/writeContract/);
+  });
+
+  it("does not call any server-side payment activation endpoint", () => {
+    expect(src).not.toMatch(/\/api\/payment\/activate/);
+    expect(src).not.toMatch(/\/api\/relay/);
   });
 });

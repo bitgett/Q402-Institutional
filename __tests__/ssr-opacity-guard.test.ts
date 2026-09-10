@@ -27,12 +27,15 @@ import { resolve } from "node:path";
 const ROOT = resolve(__dirname, "..");
 
 const MARKETING_PAGES = [
-  { path: "app/page.tsx",        label: "/" },
-  { path: "app/agents/page.tsx", label: "/agents" },
-  { path: "app/docs/page.tsx",   label: "/docs" },
-  { path: "app/event/page.tsx",  label: "/event" },
-  { path: "app/claude/page.tsx", label: "/claude" },
-  { path: "app/grant/page.tsx",  label: "/grant" },
+  { path: "app/page.tsx",            label: "/" },
+  { path: "app/agents/page.tsx",     label: "/agents" },
+  { path: "app/docs/page.tsx",       label: "/docs" },
+  { path: "app/event/page.tsx",      label: "/event" },
+  { path: "app/claude/page.tsx",     label: "/claude" },
+  { path: "app/grant/page.tsx",      label: "/grant" },
+  // Batch 3 auth-flow pages — AC4-7
+  { path: "app/onboarding/page.tsx", label: "/onboarding" },
+  { path: "app/payment/page.tsx",    label: "/payment" },
 ];
 
 // Patterns that produce `opacity:0` in SSR HTML when present on an
