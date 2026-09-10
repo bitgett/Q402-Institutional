@@ -2,8 +2,7 @@ import { ImageResponse } from "next/og";
 import { getReceipt, publicView } from "@/app/lib/receipt";
 
 // Match the rest of the app: opengraph-image runs on Node so we can reuse
-// the KV import. Also avoids the 1MB Edge bundle limit (same reasoning as
-// app/opengraph-image.tsx).
+// the KV import. Also avoids the 1MB Edge bundle limit.
 export const runtime = "nodejs";
 
 export const alt          = "Q402 Trust Receipt — verified settlement";
@@ -34,103 +33,141 @@ export default async function OgImage({
 
   if (!view) {
     return new ImageResponse(
-      <div style={{ ...baseStyle, color: "#fff" }}>
-        <div style={{ fontSize: 64, fontWeight: 700, letterSpacing: -1 }}>
-          Q402 · Receipt not found
+      (
+        <div style={{
+          width: "100%", height: "100%",
+          display: "flex", flexDirection: "column",
+          justifyContent: "center", alignItems: "center",
+          background: "#0F1D35",
+          fontFamily: "system-ui, sans-serif",
+        }}>
+          <span style={{ color: "#FFFFFF", fontSize: "36px", fontWeight: 700 }}>
+            Q402 · Receipt not found
+          </span>
         </div>
-      </div>,
+      ),
       size,
     );
   }
 
   const chainLabel = CHAIN_LABELS[view.chain] ?? view.chain;
-  const issued = new Date(view.createdAt).toUTCString();
 
   return new ImageResponse(
-    <div style={baseStyle}>
-      {/* Header strip */}
-      <div style={{
-        display: "flex", alignItems: "center", justifyContent: "space-between",
-        padding: "44px 60px 0", color: "#F5C518",
-        fontSize: 22, fontWeight: 700, letterSpacing: 4, textTransform: "uppercase",
-      }}>
-        <div>Q402 · Trust Receipt</div>
-        <div style={{ color: "#7A8299", fontWeight: 500, letterSpacing: 2, fontSize: 16 }}>
-          {view.receiptId}
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          padding: "64px 72px",
+          background: "#0F1D35",
+          position: "relative",
+          fontFamily: "system-ui, sans-serif",
+          overflow: "hidden",
+        }}
+      >
+        {/* Ledger-grid texture */}
+        <div style={{ position: "absolute", inset: 0, display: "flex", opacity: 0.04 }}>
+          {[...Array(16)].map((_, i) => (
+            <div key={i} style={{
+              position: "absolute", top: 0, bottom: 0,
+              left: `${(i + 1) * (1200 / 17)}px`,
+              width: 1, background: "#FFFFFF", display: "flex",
+            }} />
+          ))}
+          {[...Array(9)].map((_, i) => (
+            <div key={i} style={{
+              position: "absolute", left: 0, right: 0,
+              top: `${(i + 1) * (630 / 10)}px`,
+              height: 1, background: "#FFFFFF", display: "flex",
+            }} />
+          ))}
         </div>
-      </div>
 
-      {/* Body */}
-      <div style={{
-        flex: 1, display: "flex", flexDirection: "column",
-        justifyContent: "center", padding: "0 60px",
-      }}>
-        {/* Verified badge */}
-        <div style={{
-          display: "flex", alignItems: "center", gap: 18,
-          color: view.sandbox ? "#FFB066" : "#F5C518",
-          fontSize: 28, fontWeight: 700, marginBottom: 22,
-        }}>
+        {/* Top: Q402 brand + Trust Receipt tag */}
+        <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
           <div style={{
-            width: 44, height: 44, borderRadius: 22,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            background: view.sandbox ? "rgba(255,176,102,0.16)" : "rgba(245,197,24,0.16)",
-            border: `2px solid ${view.sandbox ? "rgba(255,176,102,0.55)" : "rgba(245,197,24,0.55)"}`,
-            fontSize: 26,
+            display: "flex", width: "52px", height: "52px",
+            borderRadius: "13px", background: "#FFFFFF",
+            alignItems: "center", justifyContent: "center",
           }}>
-            {view.sandbox ? "△" : "✓"}
+            <span style={{ color: "#0F1D35", fontSize: "28px", fontWeight: 900, lineHeight: 1 }}>Q</span>
           </div>
-          <span>{view.sandbox ? "Sandbox — not a real settlement" : "Verified settlement"}</span>
+          <span style={{ color: "#FFFFFF", fontSize: "42px", fontWeight: 700, letterSpacing: "-1.5px" }}>
+            Q402
+          </span>
+          <div style={{ display: "flex", width: "2px", height: "28px", borderRadius: "1px", background: "rgba(255,255,255,0.20)" }} />
+          <span style={{
+            color: "rgba(255,255,255,0.65)", fontSize: "16px", fontWeight: 600,
+            letterSpacing: "2px", textTransform: "uppercase",
+          }}>
+            Trust Receipt
+          </span>
         </div>
 
-        {/* Big amount */}
-        <div style={{ display: "flex", alignItems: "baseline", gap: 18, marginBottom: 36 }}>
-          <span style={{ color: "#fff", fontSize: 132, fontWeight: 800, letterSpacing: -4, lineHeight: 1 }}>
-            {view.tokenAmount}
-          </span>
-          <span style={{ color: "#9AA3BD", fontSize: 44, fontWeight: 600 }}>
-            {view.token}
-          </span>
+        {/* Middle: seal circle (yellow = SINGLE focal for settled) + SETTLED overline + amount + meta */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
+            {/* Seal — yellow circle with checkmark = SINGLE focal (settled non-sandbox) */}
+            <div style={{
+              width: "64px",
+              height: "64px",
+              borderRadius: "50%",
+              background: view.sandbox ? "rgba(138,82,0,0.25)" : "#FFDA00",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}>
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+                {view.sandbox ? (
+                  <path d="M12 9v4M12 16.5h.01" stroke={view.sandbox ? "#8A5200" : "#0F1D35"} strokeWidth="2.2" strokeLinecap="round"/>
+                ) : (
+                  <path d="M4 12l5 5L20 7" stroke="#0F1D35" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+                )}
+              </svg>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+              <span style={{
+                fontSize: "12px", fontWeight: 700,
+                letterSpacing: "3px", textTransform: "uppercase",
+                color: view.sandbox ? "rgba(138,82,0,0.8)" : "rgba(255,255,255,0.55)",
+              }}>
+                {view.sandbox ? "SIMULATED" : "SETTLED"}
+              </span>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "12px" }}>
+                <span style={{ color: "#fff", fontSize: "72px", fontWeight: 800, letterSpacing: "-3px", lineHeight: 1 }}>
+                  {view.tokenAmount}
+                </span>
+                <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "32px", fontWeight: 600 }}>
+                  {view.token}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Meta */}
+          <div style={{ display: "flex", gap: "32px", color: "rgba(255,255,255,0.60)", fontSize: "18px" }}>
+            <span>Chain: <span style={{ color: "#fff", fontWeight: 600 }}>{chainLabel}</span></span>
+            <span>Method: <span style={{ color: "#fff", fontFamily: "monospace" }}>{view.method}</span></span>
+            <span>Tx: <span style={{ color: "#fff", fontFamily: "monospace" }}>{view.txHash.slice(0, 10)}…</span></span>
+          </div>
         </div>
 
-        {/* Meta row */}
-        <div style={{
-          display: "flex", flexDirection: "column", gap: 14,
-          color: "#B6BFD6", fontSize: 26,
-        }}>
-          <div style={{ display: "flex", gap: 28 }}>
-            <span style={{ color: "#7A8299", width: 130 }}>Chain</span>
-            <span style={{ color: "#fff", fontWeight: 600 }}>{chainLabel}</span>
-          </div>
-          <div style={{ display: "flex", gap: 28 }}>
-            <span style={{ color: "#7A8299", width: 130 }}>Method</span>
-            <span style={{ color: "#fff", fontFamily: "monospace" }}>{view.method}</span>
-          </div>
-          <div style={{ display: "flex", gap: 28 }}>
-            <span style={{ color: "#7A8299", width: 130 }}>Tx</span>
-            <span style={{ color: "#fff", fontFamily: "monospace" }}>
-              {view.txHash.slice(0, 14)}…{view.txHash.slice(-8)}
-            </span>
-          </div>
+        {/* Bottom: assurance + URL */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{ fontSize: "14px", color: "rgba(255,255,255,0.35)" }}>
+            Cryptographically signed · independently verifiable
+          </span>
+          <span style={{ color: "rgba(255,255,255,0.40)", fontSize: "18px", fontWeight: 500 }}>
+            q402.quack.ai
+          </span>
         </div>
       </div>
-
-      {/* Footer */}
-      <div style={{
-        padding: "24px 60px 36px", color: "#5A627A", fontSize: 18,
-        display: "flex", justifyContent: "space-between", alignItems: "center",
-      }}>
-        <span>Issued {issued}</span>
-        <span style={{ color: "#7A8299" }}>q402.quackai.ai</span>
-      </div>
-    </div>,
+    ),
     size,
   );
 }
-
-const baseStyle: React.CSSProperties = {
-  width: "100%", height: "100%",
-  display: "flex", flexDirection: "column",
-  background: "linear-gradient(135deg, #0B0F1A 0%, #131A2B 60%, #0F1424 100%)",
-  fontFamily: "Inter, system-ui, sans-serif",
-};

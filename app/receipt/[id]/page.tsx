@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getReceipt, publicView, type Receipt } from "@/app/lib/receipt";
 import ReceiptCard from "./ReceiptCard";
+import Navbar from "@/app/components/Navbar";
+import Footer from "@/app/components/Footer";
 
 // Receipt pages are dynamic — they read KV per request and the webhook
 // delivery state can change between renders.
@@ -21,18 +23,11 @@ export async function generateMetadata({
   return {
     title,
     description: desc,
-    // Receipt URLs are unguessable but, once shared in messengers / X /
-    // GitHub issues, search engine crawlers can pick them up. The whole
-    // model is "shareable to a specific audience, not indexed publicly" —
-    // ask robots to skip both the page and the OG image. Belt-and-suspenders
-    // with the X-Robots-Tag header on /api/receipt/[id].
     robots: { index: false, follow: false, nocache: true },
     openGraph: {
       title,
       description: desc,
       type: "website",
-      // opengraph-image.tsx in this directory provides the auto-generated
-      // 1200x630 card; Next.js wires it up automatically.
     },
     twitter: {
       card: "summary_large_image",
@@ -51,7 +46,13 @@ export default async function ReceiptPage({
   const receipt = await getReceipt(id);
   if (!receipt) notFound();
 
-  return <ReceiptCard initialReceipt={publicView(receipt) as Receipt} />;
+  return (
+    <div style={{ minHeight: "100vh", background: "var(--q-white)" }}>
+      <Navbar />
+      <ReceiptCard initialReceipt={publicView(receipt) as Receipt} />
+      <Footer />
+    </div>
+  );
 }
 
 // Lightweight chain labels mirrored from wallet.ts so this page can render
