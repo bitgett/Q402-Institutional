@@ -137,6 +137,35 @@ npm run dev                  # http://localhost:3000
 `npm test` runs the vitest suite + drift guards. Architecture, the auth model, the
 tech stack, and the repository layout are documented in `/docs`.
 
+### Preview/local test session (QA & scroll-harness authed pages)
+
+A real login (magic-link + wallet signing) is not automatable. For QA and the
+scroll-harness, set a secret in your local `.env.local` and mint a synthetic
+session with a single HTTP call:
+
+**Local dev server** (the mode the pipeline uses — no Vercel config needed):
+
+```bash
+# .env.local
+E2E_TEST_SESSION_SECRET=any-random-string
+
+# mint a session (sets q402_sid cookie; browser/curl preserves it automatically)
+curl -c cookies.txt "http://localhost:3000/api/test-session?secret=any-random-string"
+# then visit /dashboard with that cookie → logged-in console
+```
+
+**Vercel Preview** (optional/deferred — set `E2E_TEST_SESSION_SECRET` in the Vercel
+Preview env config; the endpoint is dead on `VERCEL_ENV=production` regardless):
+
+```bash
+curl -c cookies.txt "https://<preview-url>/api/test-session?secret=<preview-secret>"
+```
+
+The synthetic identity (`e2e-test@q402.internal`, Trial tier, zero credits, sandbox
+key only) cannot perform any money-path actions and leaves no durable state after
+the session expires. The scroll-harness uses this automatically when
+`E2E_TEST_SESSION_SECRET` is present in the environment.
+
 ---
 
 ## Links

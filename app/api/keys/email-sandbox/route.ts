@@ -17,7 +17,12 @@ import {
   getScopedCredits,
 } from "@/app/lib/db";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
-import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
+import { TRIAL_CREDITS, TRIAL_PLAN_NAME } from "@/app/lib/feature-flags";
+import {
+  isSyntheticEmail,
+  SYNTHETIC_EMAIL,
+  SYNTHETIC_SANDBOX_KEY,
+} from "@/app/lib/preview-guard";
 
 const emailToAddrKey = (email: string) => `email_to_addr:${email.toLowerCase()}`;
 
@@ -30,6 +35,24 @@ export async function GET(req: NextRequest) {
   const session = await getSession(req);
   if (!session) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  }
+
+  // Synthetic identity fast path (AC-7): return a static trial/sandbox-only
+  // response without any KV subscription lookup. No live key, zero credits,
+  // sandbox key only — all resolved in-process, no durable state written.
+  if (isSyntheticEmail(session.email)) {
+    return NextResponse.json({
+      email: SYNTHETIC_EMAIL,
+      plan: TRIAL_PLAN_NAME,
+      apiKey: null,
+      sandboxApiKey: SYNTHETIC_SANDBOX_KEY,
+      trialApiKey: null,
+      trialSandboxApiKey: SYNTHETIC_SANDBOX_KEY,
+      credits: 0,
+      totalCredits: TRIAL_CREDITS,
+      trialExpiresAt: null,
+      hasWallet: !!session.address,
+    });
   }
 
   const pseudoAddr = await kv.get<string>(emailToAddrKey(session.email));

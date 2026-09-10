@@ -33,6 +33,14 @@ const PAGES = [
   '/dashboard',
 ];
 
+// Authenticated pages — require a test session minted via /api/test-session.
+// Only exercised when E2E_TEST_SESSION_SECRET is set in the local env (AC-13).
+// The harness mints the session first (sets q402_sid cookie) then navigates
+// to the page; Playwright preserves cookies within the browser context.
+const AUTHED_PAGES = [
+  '/dashboard', // logged-in dashboard console (AC-13)
+];
+
 // Auth-flow pages must have zero literal [PLACEHOLDER] in their hydrated DOM.
 // Legal pages (/privacy, /terms) use intentional placeholder copy awaiting
 // legal review and are excluded from this assertion.
@@ -101,6 +109,62 @@ for (const page of PAGES) {
       await ctx.close();
     }
   }
+}
+
+// ── Authed pages (AC-13) ─────────────────────────────────────────────────────
+// Requires E2E_TEST_SESSION_SECRET in the local env. The harness mints a
+// preview session via /api/test-session, then visits the authed page within
+// the same browser context so the q402_sid cookie is passed automatically.
+if (process.env.E2E_TEST_SESSION_SECRET) {
+  console.log('\n-- Authed pages (test session) --');
+  const encodedSecret = encodeURIComponent(process.env.E2E_TEST_SESSION_SECRET);
+
+  for (const page of AUTHED_PAGES) {
+    for (const width of WIDTHS) {
+      const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+      const tab = await ctx.newPage();
+      const label = `${page} (authed)`;
+      try {
+        // Step 1: mint the preview session (sets q402_sid cookie for this context)
+        await tab.goto(`${BASE_URL}/api/test-session?secret=${encodedSecret}`, {
+          waitUntil: 'load',
+          timeout: 10_000,
+        });
+
+        // Step 2: navigate to the authed page with the session cookie active
+        await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
+
+        // Verify no redirect away from the intended page (AC-1: must render console, not home)
+        const finalUrl = tab.url();
+        if (!finalUrl.includes(page.split('?')[0])) {
+          failures.push({ page: label, width, error: `redirected away: ${finalUrl}` });
+          console.error(`REDIRECT  ${label}  @${width}px  landed at ${finalUrl}`);
+        }
+
+        // Overflow check
+        const scrollWidth = await tab.evaluate(() => document.documentElement.scrollWidth);
+        if (scrollWidth > width) {
+          failures.push({ page: label, width, error: `overflow: scrollWidth=${scrollWidth} (+${scrollWidth - width}px)` });
+          console.error(`OVERFLOW  ${label}  @${width}px  scrollWidth=${scrollWidth}  (+${scrollWidth - width}px)`);
+        } else {
+          console.log(`OK        ${label}  @${width}px`);
+        }
+
+        // Non-empty body assertion
+        const bodyLen = await tab.evaluate(() => (document.body.innerText || '').trim().length);
+        if (bodyLen < NONEMPTY_BODY_MIN) {
+          failures.push({ page: label, width, bodyLen, error: `body text too short (${bodyLen} chars < ${NONEMPTY_BODY_MIN})` });
+          console.error(`EMPTY     ${label}  @${width}px  body text length=${bodyLen}`);
+        }
+      } catch (err) {
+        console.error(`ERROR     ${label}  @${width}px  ${err.message}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+} else {
+  console.log('\n-- Authed pages skipped (E2E_TEST_SESSION_SECRET not set) --');
 }
 
 await browser.close();
