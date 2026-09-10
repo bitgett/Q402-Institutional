@@ -53,14 +53,20 @@ export default function Hero() {
   }, []);
 
   const dash = "—";
-  const settlementsDisplay =
-    stats ? stats.totalSettlements.toLocaleString() : statsError ? dash : dash;
-  const walletsDisplay =
-    stats ? stats.payingWallets.toLocaleString() : statsError ? dash : dash;
-  const volumeDisplay =
-    stats ? formatUsd(stats.volumeSettledUsd) : statsError ? dash : dash;
+  // Field names match the live /api/stats/public payload (uniquePayers,
+  // totalVolumeUsd). Every read is guarded: a missing or non-numeric field
+  // degrades to the dash — the stats card must never throw.
+  const asNum = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  const raw = stats as Record<string, unknown> | null;
+  const settlementsNum = asNum(raw?.totalSettlements);
+  const walletsNum = asNum(raw?.uniquePayers) ?? asNum(raw?.payingWallets);
+  const volumeNum = asNum(raw?.totalVolumeUsd) ?? asNum(raw?.volumeSettledUsd);
+  const settlementsDisplay = settlementsNum !== null ? settlementsNum.toLocaleString() : dash;
+  const walletsDisplay = walletsNum !== null ? walletsNum.toLocaleString() : dash;
+  const volumeDisplay = volumeNum !== null ? formatUsd(volumeNum) : dash;
   const asOfDisplay =
-    stats ? formatDate(stats.asOf) : null;
+    typeof raw?.asOf === "string" ? formatDate(raw.asOf as string) : null;
 
   return (
     <section
