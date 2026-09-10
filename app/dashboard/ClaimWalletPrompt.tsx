@@ -102,7 +102,7 @@ export default function ClaimWalletPrompt({
 
   return (
     <div className="min-h-screen text-white px-6 py-12"
-         style={{ background: "linear-gradient(160deg, #05070A 0%, #0B1220 100%)" }}>
+         style={{ background: "linear-gradient(160deg, #07101f 0%, #0c1829 100%)" }}>
       <div className="max-w-2xl mx-auto">
         {/* Header — logo + identity + sign out */}
         <div className="flex items-center justify-between mb-10">

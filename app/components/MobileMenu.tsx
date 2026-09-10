@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * MobileMenu - the <md navigation. A hamburger in the 72px bar opens a
- * slide-down panel that mirrors the desktop composition: the grouped Product /
- * Developers menus expanded as labelled sections, then the standalone links.
- * Flat datasheet styling, house colors only. Closes on route change, Esc, and
- * backdrop click.
- */
-
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -29,7 +21,6 @@ export default function MobileMenu({
 }) {
   const [open, setOpen] = useState(false);
 
-  // Esc to close while open.
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -46,9 +37,16 @@ export default function MobileMenu({
         onClick={() => setOpen((o) => !o)}
         aria-label="Toggle menu"
         aria-expanded={open}
-        className="w-9 h-9 flex items-center justify-center rounded-md border border-white/10 text-white/70 hover:text-white hover:border-white/25 transition-colors"
+        style={{
+          width: 36, height: 36,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          borderRadius: 9,
+          border: "1.5px solid var(--q-on-navy-line)",
+          background: "rgba(255,255,255,0.04)",
+          color: "var(--q-on-navy-70)",
+        }}
       >
-        <svg viewBox="0 0 18 18" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+        <svg viewBox="0 0 18 18" width={18} height={18} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
           {open ? (
             <>
               <path d="M4 4l10 10" />
@@ -72,7 +70,10 @@ export default function MobileMenu({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="fixed inset-0 top-[72px] z-40 bg-black/50"
+              style={{
+                position: "fixed", inset: 0, top: 72, zIndex: 40,
+                background: "rgba(15,29,53,0.4)",
+              }}
               onClick={() => setOpen(false)}
             />
             <motion.div
@@ -80,54 +81,86 @@ export default function MobileMenu({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="fixed top-[72px] left-0 right-0 z-50 border-b border-white/10 max-h-[calc(100vh-72px)] overflow-y-auto"
-              style={{ background: "#0B1320" }}
+              style={{
+                position: "fixed", top: 72, left: 0, right: 0, zIndex: 50,
+                background: "var(--q-navy)",
+                borderBottom: "1px solid var(--q-on-navy-line)",
+                maxHeight: "calc(100vh - 72px)",
+                overflowY: "auto",
+              }}
             >
-              {/* Any click inside (a link, mostly) closes the menu - covers the
-                  route-change case without a setState-in-effect. */}
-              <div className="px-6 py-6 space-y-6" onClick={() => setOpen(false)}>
+              <div
+                style={{ padding: "20px 20px 28px", display: "flex", flexDirection: "column", gap: "20px" }}
+                onClick={() => setOpen(false)}
+              >
                 {eventMode && (
-                  <Link href="/event" className="inline-flex items-center gap-2 text-yellow font-semibold text-base">
-                    Event
-                    <span className="text-[8px] font-extrabold tracking-[0.14em] text-yellow bg-yellow/15 border border-yellow/40 rounded-sm px-1 leading-[1.5]">FREE</span>
+                  <Link
+                    href="/event"
+                    style={{
+                      display: "inline-flex", alignItems: "center",
+                      fontSize: 15, fontWeight: 700, color: "var(--q-navy)",
+                      background: "var(--q-yellow)", padding: "10px 16px", borderRadius: 999,
+                      alignSelf: "flex-start",
+                    }}
+                  >
+                    Free trial
                   </Link>
                 )}
 
                 {groups.map((g) => (
                   <div key={g.label}>
-                    <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/30 mb-2">{g.label}</div>
-                    <div className="flex flex-col">
+                    <div style={{
+                      fontSize: 11, fontWeight: 700, letterSpacing: "0.12em",
+                      textTransform: "uppercase", color: "var(--q-on-navy-55)",
+                      marginBottom: 8,
+                    }}>
+                      {g.label}
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column" }}>
                       {g.items.map((item) => {
                         const inner = (
                           <>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[15px] font-medium text-white/90">{item.label}</span>
-                                {item.badge && (
-                                  <span className={`text-[8px] font-extrabold tracking-[0.14em] uppercase border rounded-sm px-1 leading-[1.5] ${item.badge.color === "cyan" ? "text-[#5BC8FA] bg-[#5BC8FA]/12 border-[#5BC8FA]/35" : "text-yellow bg-yellow/12 border-yellow/35"}`}>
-                                    {item.badge.label}
-                                  </span>
-                                )}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontSize: 15, fontWeight: 500, color: "var(--q-on-navy)" }}>
+                                {item.label}
                               </div>
-                              {item.description && <div className="text-white/35 text-xs mt-0.5 leading-snug">{item.description}</div>}
+                              {item.description && (
+                                <div style={{ fontSize: 13, color: "var(--q-on-navy-55)", marginTop: 2, lineHeight: 1.4 }}>
+                                  {item.description}
+                                </div>
+                              )}
                             </div>
-                            {item.external && <span className="text-white/25 text-xs shrink-0" aria-hidden>&#8599;</span>}
+                            {item.external && (
+                              <span style={{ color: "var(--q-on-navy-55)", fontSize: 12, flexShrink: 0 }} aria-hidden>&#8599;</span>
+                            )}
                           </>
                         );
-                        const cls = "flex items-center justify-between gap-3 py-2.5 border-b border-white/[0.06] last:border-0";
+                        const cls = {
+                          display: "flex", alignItems: "center", justifyContent: "space-between",
+                          gap: 12, padding: "10px 0",
+                          borderBottom: "1px solid var(--q-on-navy-line)",
+                        } as React.CSSProperties;
                         return item.external ? (
-                          <a key={item.href} href={item.href} target="_blank" rel="noreferrer" className={cls}>{inner}</a>
+                          <a key={item.href} href={item.href} target="_blank" rel="noreferrer" style={cls}>{inner}</a>
                         ) : (
-                          <Link key={item.href} href={item.href} className={cls}>{inner}</Link>
+                          <Link key={item.href} href={item.href} style={cls}>{inner}</Link>
                         );
                       })}
                     </div>
                   </div>
                 ))}
 
-                <div className="pt-2 border-t border-white/[0.06] flex flex-col">
+                <div style={{ display: "flex", flexDirection: "column", borderTop: "1px solid var(--q-on-navy-line)", paddingTop: 12 }}>
                   {links.map((l) => (
-                    <Link key={l.href} href={l.href} className="py-2.5 text-[15px] font-medium text-white/90 border-b border-white/[0.06] last:border-0">
+                    <Link
+                      key={l.href}
+                      href={l.href}
+                      style={{
+                        padding: "10px 0", fontSize: 15, fontWeight: 500,
+                        color: "var(--q-on-navy-70)",
+                        borderBottom: "1px solid var(--q-on-navy-line)",
+                      }}
+                    >
                       {l.label}
                     </Link>
                   ))}

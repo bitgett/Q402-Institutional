@@ -1,15 +1,16 @@
 /**
  * onboarding-flow.test.ts
  *
- * Source-file assertions for SCA-422 (Work Flow C: Agentic-wallet onboarding).
+ * Source-file assertions for SCA-690 Batch 3 (Ledger Direction A redesign).
+ * The /onboarding page is now a server-driven visual state machine.
+ * The previous agentic-wallet (SCA-422) logic has been removed.
  *
  * Covered ACs:
- *   AC-C1  — 4-step flow exists and is reachable from Google sign-in
- *   AC-C2  — wallet provision uses /api/wallet/agentic/ensure (idempotent)
- *   AC-C3  — funding page copy: self-fund instruction + no-platform-transfer disclaimer
- *   AC-C4  — no outbound transfer logic in the onboarding page
- *   AC-C6  — fee-reserve copy: ~$1 / ~50 checks / "prevents checks from being skipped"
- *   AC-PRICE — only $0.02 price value appears (no $0.49, $0.15, or founding price)
+ *   AC4-1  — state machine with 6 valid states (locked/processing/success/error/retry/timeout)
+ *   AC4-5  — primary buttons use navy q-btn-primary (no bg-yellow on CTAs)
+ *   AC4-8  — no dead legacy classes (bg-yellow, text-navy)
+ *   AC4-9  — prefers-reduced-motion on spinner animations
+ *   AC4-10 — no fabricated keys or addresses; [PLACEHOLDER] used throughout
  */
 
 import { describe, it, expect } from "vitest";
@@ -18,203 +19,145 @@ import { resolve } from "node:path";
 
 const ROOT = resolve(__dirname, "..");
 
-const onboardingSource = readFileSync(
+const src = readFileSync(
   resolve(ROOT, "app", "onboarding", "page.tsx"),
   "utf8",
 ).replace(/\r\n/g, "\n");
 
-const connectModalSource = readFileSync(
-  resolve(ROOT, "app", "components", "ConnectModal.tsx"),
-  "utf8",
-).replace(/\r\n/g, "\n");
+// ── AC4-1: six-state onboarding state machine ────────────────────────────────
 
-const googleButtonSource = readFileSync(
-  resolve(ROOT, "app", "components", "GoogleSigninButton.tsx"),
-  "utf8",
-).replace(/\r\n/g, "\n");
-
-const ensureRouteSource = readFileSync(
-  resolve(ROOT, "app", "api", "wallet", "agentic", "ensure", "route.ts"),
-  "utf8",
-).replace(/\r\n/g, "\n");
-
-// ── AC-C1: 4-step flow existence ─────────────────────────────────────────────
-
-describe("AC-C1 — four-step onboarding flow", () => {
-  it("renders a wallet provision step (step 1)", () => {
-    expect(onboardingSource).toMatch(/data-testid="onboarding-step-provision"/);
+describe("AC4-1 — six-state onboarding state machine", () => {
+  it("declares VALID_STATES with all 6 state strings", () => {
+    expect(src).toMatch(/VALID_STATES\s*=\s*new Set/);
+    expect(src).toMatch(/"locked"/);
+    expect(src).toMatch(/"processing"/);
+    expect(src).toMatch(/"success"/);
+    expect(src).toMatch(/"error"/);
+    expect(src).toMatch(/"retry"/);
+    expect(src).toMatch(/"timeout"/);
   });
 
-  it("renders a funding instructions step (step 2)", () => {
-    expect(onboardingSource).toMatch(/data-testid="onboarding-step-funding"/);
+  it("reads state from useSearchParams", () => {
+    expect(src).toMatch(/useSearchParams/);
+    expect(src).toMatch(/params\.get\(["']state["']\)/);
   });
 
-  it("renders a watchlist setup step (step 3)", () => {
-    expect(onboardingSource).toMatch(/data-testid="onboarding-step-watchlist"/);
+  it("renders LockedPanel for state=locked", () => {
+    expect(src).toMatch(/state === ["']locked["']\s*&&\s*<LockedPanel/);
   });
 
-  it("redirects to /dashboard after step 4 completes", () => {
-    expect(onboardingSource).toMatch(/router\.push\(["']\/dashboard["']\)/);
+  it("renders ProcessingPanel for state=processing", () => {
+    expect(src).toMatch(/state === ["']processing["']\s*&&\s*<ProcessingPanel/);
   });
 
-  it("routes new Google users to /onboarding (not /dashboard)", () => {
-    expect(connectModalSource).toMatch(/data\.isNew/);
-    expect(connectModalSource).toMatch(/router\.push\(["']\/onboarding["']\)/);
+  it("renders SuccessPanel for state=success", () => {
+    expect(src).toMatch(/state === ["']success["']\s*&&\s*<SuccessPanel/);
   });
 
-  it("returning Google users still go to /dashboard", () => {
-    expect(connectModalSource).toMatch(/router\.push\(["']\/dashboard\?signin=google["']\)/);
-  });
-});
-
-// ── AC-C2: Idempotent wallet provision ───────────────────────────────────────
-
-describe("AC-C2 — wallet provision via /api/wallet/agentic/ensure", () => {
-  it("calls POST /api/wallet/agentic/ensure to provision the wallet", () => {
-    expect(onboardingSource).toMatch(/\/api\/wallet\/agentic\/ensure/);
-    expect(onboardingSource).toMatch(/method:\s*["']POST["']/);
+  it("renders ErrorPanel for state=error", () => {
+    expect(src).toMatch(/state === ["']error["']\s*&&\s*<ErrorPanel/);
   });
 
-  it("displays the provisioned wallet address on screen", () => {
-    expect(onboardingSource).toMatch(/data-testid="onboarding-wallet-address"/);
-    expect(onboardingSource).toMatch(/wallet\.address/);
+  it("renders RetryPanel for state=retry", () => {
+    expect(src).toMatch(/state === ["']retry["']\s*&&\s*<RetryPanel/);
   });
 
-  it("uses a ref to prevent double-provisioning on re-render", () => {
-    expect(onboardingSource).toMatch(/ensuredRef\.current/);
-    expect(onboardingSource).toMatch(/ensuredRef\.current\s*=\s*true/);
+  it("renders TimeoutPanel for state=timeout", () => {
+    expect(src).toMatch(/state === ["']timeout["']\s*&&\s*<TimeoutPanel/);
   });
 
-  it("ensure route is idempotent (returns existing wallet if one exists)", () => {
-    expect(ensureRouteSource).toMatch(/getDefaultAgenticWallet/);
-    expect(ensureRouteSource).toMatch(/created:\s*false/);
+  it("falls back to 'locked' for unknown state values (VALID_STATES guard)", () => {
+    expect(src).toMatch(/VALID_STATES\.has/);
+  });
+
+  it("wraps searchParam reads in a Suspense boundary", () => {
+    expect(src).toMatch(/Suspense/);
+    expect(src).toMatch(/fallback/);
   });
 });
 
-// ── AC-C3: Funding copy — self-fund + no-platform-transfer ──────────────────
+// ── AC4-5: Navy primary buttons ──────────────────────────────────────────────
 
-describe("AC-C3 — funding page copy: self-fund instruction", () => {
-  it("instructs user to fund from their own wallet or exchange", () => {
-    // QA DOM assertion: text "Fund from your own wallet or exchange to this address"
-    expect(onboardingSource).toMatch(
-      /Fund from your own wallet or exchange to this address/,
-    );
+describe("AC4-5 — primary buttons use navy (q-btn-primary)", () => {
+  it("uses q-btn-primary class on CTAs", () => {
+    expect(src).toMatch(/q-btn-primary/);
   });
 
-  it("explicitly states the platform will not transfer funds to the user's wallet", () => {
-    // QA DOM assertion: text "The platform will not transfer funds to your wallet"
-    expect(onboardingSource).toMatch(
-      /The platform will not transfer funds to your wallet/,
-    );
+  it("does not use bg-yellow class on any button", () => {
+    expect(src).not.toMatch(/\bbg-yellow\b/);
   });
 
-  it("contains the funding instructions container with testid", () => {
-    expect(onboardingSource).toMatch(
-      /data-testid="onboarding-funding-instructions"/,
-    );
+  it("processing CTA button is disabled while setting up", () => {
+    expect(src).toMatch(/Setting up/);
+    expect(src).toMatch(/disabled/);
   });
 });
 
-// ── AC-C4: No outbound transfer logic ────────────────────────────────────────
+// ── AC4-8: No dead legacy classes ────────────────────────────────────────────
 
-describe("AC-C4 — no platform-to-customer-wallet transfer logic", () => {
-  it("does not call any send/transfer/withdraw API from the onboarding page", () => {
-    // None of these transfer-initiating API paths should appear in the
-    // onboarding page. Gas sponsorship is server-side; this page never
-    // calls it.
-    expect(onboardingSource).not.toMatch(/\/api\/wallet\/agentic\/send/);
-    expect(onboardingSource).not.toMatch(/\/api\/relay/);
-    expect(onboardingSource).not.toMatch(/\/api\/gas-tank/);
-    expect(onboardingSource).not.toMatch(/sendTransaction/);
-    expect(onboardingSource).not.toMatch(/transferFunds/);
-    expect(onboardingSource).not.toMatch(/withdraw/i);
+describe("AC4-8 — no dead legacy Tailwind classes", () => {
+  it("does not reference bg-yellow anywhere in the file", () => {
+    expect(src).not.toMatch(/\bbg-yellow\b/);
   });
 
-  it("only POSTs to /api/wallet/agentic/ensure (no other writes from this page)", () => {
-    // Extract all fetch() calls from the onboarding source and verify the
-    // only write endpoint is the ensure route.
-    const fetchCalls = onboardingSource.match(/fetch\([^)]+\)/g) ?? [];
-    const writeFetches = fetchCalls.filter((call) => call.includes("POST"));
-    expect(writeFetches.length).toBeGreaterThan(0);
-    writeFetches.forEach((call) => {
-      // Every POST call must reference the ensure endpoint only.
-      expect(call).toMatch(/\/api\/wallet\/agentic\/ensure/);
-    });
+  it("does not reference text-navy anywhere in the file", () => {
+    expect(src).not.toMatch(/\btext-navy\b/);
   });
 });
 
-// ── AC-C6: Fee-reserve prompt ─────────────────────────────────────────────────
+// ── AC4-9: Reduced-motion ────────────────────────────────────────────────────
 
-describe("AC-C6 — fee-reserve prompt copy", () => {
-  it("contains the fee-reserve section with testid", () => {
-    expect(onboardingSource).toMatch(/data-testid="onboarding-fee-reserve"/);
+describe("AC4-9 — prefers-reduced-motion on spinner animations", () => {
+  it("declares @keyframes for the spinner", () => {
+    expect(src).toMatch(/@keyframes onb-sp/);
   });
 
-  it("(a) recommends topping up ~$1 as a fee reserve", () => {
-    // QA assertion: DOM contains text about ~$1 fee reserve.
-    expect(onboardingSource).toMatch(/\$1/);
-    expect(onboardingSource).toMatch(/fee reserve/i);
-  });
-
-  it("(b) states ~50 checks covered by the reserve", () => {
-    // QA assertion: DOM contains "~50 checks".
-    expect(onboardingSource).toMatch(/~50 checks/);
-  });
-
-  it("(c) explains the reserve prevents checks from being skipped", () => {
-    // QA assertion: DOM contains "prevents checks from being skipped".
-    expect(onboardingSource).toMatch(/prevents checks from being skipped/);
-  });
-
-  it("reserve is user-funded (not platform-funded) — copy clarification present", () => {
-    expect(onboardingSource).toMatch(/This reserve is funded by you/);
+  it("includes prefers-reduced-motion media query that disables spinner animations", () => {
+    expect(src).toMatch(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/);
+    expect(src).toMatch(/onb-spin.*animation.*none/);
   });
 });
 
-// ── AC-PRICE: price value single source of truth ─────────────────────────────
+// ── AC4-10: No fabricated values ─────────────────────────────────────────────
 
-describe("AC-PRICE — only allowed price values in onboarding", () => {
-  it("references $0.02 as the per-check fee (trust-check fee price)", () => {
-    expect(onboardingSource).toMatch(/\$0\.02/);
+describe("AC4-10 — API keys and addresses use dynamic binding (not hardcoded)", () => {
+  it("reads sandboxKey from URL params for the success panel (dynamic binding)", () => {
+    expect(src).toMatch(/params\.get\(["']sandboxKey["']\)/);
+    expect(src).toMatch(/sandboxKey/);
   });
 
-  it("does NOT reference any unapproved price values (only $0.02 is used in this flow)", () => {
-    // Extract price-like strings from JSX string literals only (not comments).
-    // The onboarding page uses $0.02 for fee calculations only; $0.49 and $0.15
-    // are not needed here. No fourth price (e.g. $0.50, $1.50) must appear.
-    // We test this by asserting the ONLY dollar-amount constant in the
-    // constants block is $0.02.
-    const constantsBlock = onboardingSource.match(
-      /\/\/ ── Constants[\s\S]+?\/\/ ── Types/,
-    );
-    expect(constantsBlock).toBeTruthy();
-    // The constants block must mention $0.02 and may mention $1 (reserve amount)
-    // but must NOT have any other dollar-decimal price.
-    const otherPrices = (constantsBlock![0].match(/\$\d+\.\d{2}/g) ?? []).filter(
-      (p) => p !== "$0.02",
-    );
-    expect(otherPrices).toHaveLength(0);
+  it("reads ref from URL params for error/timeout reference codes (dynamic binding)", () => {
+    expect(src).toMatch(/params\.get\(["']ref["']\)/);
+    expect(src).toMatch(/errorRef/);
   });
 
-  it("does NOT contain any founding price reference", () => {
-    // "founding" / "创始价" must not appear anywhere in the file.
-    expect(onboardingSource).not.toMatch(/\bfounding\b/i);
-    expect(onboardingSource).not.toMatch(/创始价/);
+  it("does not embed hardcoded API key patterns (sk_live_, sk_test_)", () => {
+    expect(src).not.toMatch(/sk_live_[a-zA-Z0-9]/);
+    expect(src).not.toMatch(/sk_test_[a-zA-Z0-9]/);
   });
 
-  it("TRUST_CHECK_FEE_USD constant equals $0.02", () => {
-    expect(onboardingSource).toMatch(/TRUST_CHECK_FEE_USD\s*=\s*["']\$0\.02["']/);
-  });
-
-  it("FEE_RESERVE_USD constant equals $1", () => {
-    expect(onboardingSource).toMatch(/FEE_RESERVE_USD\s*=\s*["']\$1["']/);
+  it("does not embed hardcoded Ethereum addresses", () => {
+    expect(src).not.toMatch(/0x[a-fA-F0-9]{40}/);
   });
 });
 
-// ── GoogleSigninButton type update ───────────────────────────────────────────
+// ── No outbound transfer or provision logic ───────────────────────────────────
 
-describe("GoogleSigninButton — isNew field in onSuccess callback", () => {
-  it("onSuccess callback type includes isNew field", () => {
-    expect(googleButtonSource).toMatch(/isNew\?\s*:\s*boolean/);
+describe("No outbound payment / transfer / provision logic in redesigned page", () => {
+  it("does not call any send/transfer/withdraw API", () => {
+    expect(src).not.toMatch(/\/api\/wallet\/agentic\/send/);
+    expect(src).not.toMatch(/\/api\/relay/);
+    expect(src).not.toMatch(/\/api\/gas-tank/);
+    expect(src).not.toMatch(/sendTransaction/);
+    expect(src).not.toMatch(/transferFunds/);
+  });
+
+  it("does not call the agentic-wallet provision endpoint (SCA-422 removed)", () => {
+    expect(src).not.toMatch(/\/api\/wallet\/agentic\/ensure/);
+  });
+
+  it("makes no outbound fetch() POST calls (purely presentational page)", () => {
+    const fetchPosts = src.match(/method:\s*["']POST["']/g) ?? [];
+    expect(fetchPosts).toHaveLength(0);
   });
 });

@@ -661,7 +661,7 @@ export default function DashboardPage() {
     !custodialWaitTimedOut;
   if (mounted && custodialProvisioning) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-white/40 text-sm" style={{ background: "#0B1220" }}>
+      <div className="min-h-screen flex items-center justify-center text-sm" style={{ background: "var(--q-white)", color: "var(--q-ink-55)" }}>
         Setting up your Agent Wallet…
       </div>
     );
@@ -688,7 +688,7 @@ export default function DashboardPage() {
       : Math.min(100, Math.max(0, Math.round((sessionTrial.credits / Math.max(1, sessionTrial.totalCredits)) * 100)));
 
     return (
-      <div className="min-h-screen text-white px-6 py-12" style={{ background: "linear-gradient(160deg, #05070A 0%, #0B1220 100%)" }}>
+      <div className="min-h-screen text-white px-6 py-12" style={{ background: "linear-gradient(160deg, #07101f 0%, #0c1829 100%)" }}>
         <div className="max-w-3xl mx-auto">
           <div className="flex items-center justify-between mb-6">
             <Link href="/" className="flex items-center gap-2">
@@ -911,7 +911,7 @@ export default function DashboardPage() {
   // first; only after that do we know we genuinely need a wallet.
   if (!mounted || !authChecked) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-white/40 text-sm" style={{ background: "#0B1220" }}>
+      <div className="min-h-screen flex items-center justify-center text-sm" style={{ background: "var(--q-white)", color: "var(--q-ink-55)" }}>
         Loading dashboard…
       </div>
     );
@@ -921,7 +921,19 @@ export default function DashboardPage() {
     // DashboardV2 full WalletsView below instead of returning null. Every
     // derivation past here tolerates a null address (the action handles all
     // guard `if (!address) return`, and the view self-fetches via the apiKey).
-    if (!custodialReady) return null;
+    if (!custodialReady) {
+      // No session, no wallet, not custodially ready — the redirect effect
+      // above fires after 600 ms. Show a sign-in prompt so the page is never
+      // blank while the timer counts down.
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-sm" style={{ background: "var(--q-white)", color: "var(--q-ink-55)" }}>
+          <p>Sign in to access the dashboard.</p>
+          <Link href="/" className="underline underline-offset-2 hover:opacity-70 transition-opacity" style={{ color: "var(--q-ink)" }}>
+            Go to sign in →
+          </Link>
+        </div>
+      );
+    }
   }
 
   // ── Scoped credit + lifecycle derivation (reused by the identity context) ──

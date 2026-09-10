@@ -2,38 +2,280 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Fonts are loaded via next/font in app/layout.tsx and exposed as
-   CSS variables --font-poppins / --font-mono (see tailwind.config.ts). */
+/* ---- Self-hosted Inter ---- */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/Inter-latin-wght.woff2") format("woff2");
+}
+
+/* ============================================================
+   Q402 Design Token Layer  —  Direction A "Ledger"
+   Single source of truth for all --q- prefixed variables.
+   Sections 1-12 match tokens.css exactly.
+   ============================================================ */
+:root {
+  /* 1. CORE PALETTE */
+  --q-navy:   #0F1D35;
+  --q-yellow: #FFDA00;
+  --q-white:  #FFFFFF;
+
+  /* 2. INK (navy at alpha, on white) */
+  --q-ink:      #0F1D35;
+  --q-ink-80:   rgba(15, 29, 53, 0.80);
+  --q-ink-70:   rgba(15, 29, 53, 0.70);
+  --q-ink-62:   rgba(15, 29, 53, 0.62);
+  --q-ink-55:   rgba(15, 29, 53, 0.55);
+  --q-ink-40:   rgba(15, 29, 53, 0.40);
+
+  /* 3. LINES & SURFACES */
+  --q-line:        rgba(15, 29, 53, 0.12);
+  --q-line-soft:   rgba(15, 29, 53, 0.08);
+  --q-line-strong: rgba(15, 29, 53, 0.22);
+  --q-surface:     #FFFFFF;
+  --q-surface-alt: #F5F6F8;
+
+  /* 4. ON-NAVY */
+  --q-on-navy:      #FFFFFF;
+  --q-on-navy-70:   rgba(255, 255, 255, 0.72);
+  --q-on-navy-55:   rgba(255, 255, 255, 0.55);
+  --q-on-navy-line: rgba(255, 255, 255, 0.14);
+  --q-navy-2:       #16273F;
+
+  /* 5. SEMANTIC STATUS COLORS (approved permanent extension, Lynn D-050 2026-08-24) */
+  --q-ok:      #1C7C54;
+  --q-ok-bg:   rgba(28, 124, 84, 0.10);
+  --q-warn:    #8A5200;
+  --q-warn-bg: rgba(138, 82, 0, 0.10);
+  --q-err:     #B42318;
+  --q-err-bg:  rgba(180, 35, 24, 0.09);
+
+  /* 6. TYPOGRAPHY */
+  --q-font-sans: "Gilroy", "Inter", "Inter Tight", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --q-font-mono: "DejaVu Sans Mono", "Liberation Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --q-fs-display: clamp(42px, 5vw, 66px);
+  --q-fs-stat:    clamp(44px, 5vw, 62px);
+  --q-fs-h2:      clamp(30px, 3.4vw, 44px);
+  --q-fs-h3:      20px;
+  --q-fs-body-lg: 18px;
+  --q-fs-body:    16px;
+  --q-fs-body-sm: 14px;
+  --q-fs-caption: 13px;
+  --q-fs-overline:12px;
+
+  --q-fw-regular: 400;
+  --q-fw-medium:  500;
+  --q-fw-semibold:600;
+  --q-fw-bold:    700;
+  --q-fw-extra:   800;
+
+  --q-lh-tight:   1.03;
+  --q-lh-heading: 1.08;
+  --q-lh-snug:    1.3;
+  --q-lh-body:    1.55;
+  --q-lh-relaxed: 1.6;
+
+  --q-ls-display:  -0.034em;
+  --q-ls-heading:  -0.028em;
+  --q-ls-h3:       -0.02em;
+  --q-ls-body:     -0.006em;
+  --q-ls-overline:  0.14em;
+
+  /* 7. SPACING SCALE (4px base) */
+  --q-space-1:  4px;
+  --q-space-2:  8px;
+  --q-space-3:  12px;
+  --q-space-4:  16px;
+  --q-space-5:  24px;
+  --q-space-6:  32px;
+  --q-space-7:  48px;
+  --q-space-8:  64px;
+  --q-space-9:  88px;
+  --q-space-10: 128px;
+
+  /* 8. RADII */
+  --q-radius-sm:   10px;
+  --q-radius-md:   16px;
+  --q-radius-lg:   22px;
+  --q-radius-nav:  18px;
+  --q-radius-band: 28px;
+  --q-radius-pill: 999px;
+
+  /* 9. ELEVATION */
+  --q-shadow-sm:  0 1px 2px rgba(15, 29, 53, 0.05);
+  --q-shadow-md:  0 1px 2px rgba(15, 29, 53, 0.04), 0 14px 34px -16px rgba(15, 29, 53, 0.16);
+  --q-shadow-lg:  0 1px 2px rgba(15, 29, 53, 0.04), 0 30px 60px -24px rgba(15, 29, 53, 0.22);
+  --q-shadow-nav: 0 18px 40px -22px rgba(15, 29, 53, 0.55);
+
+  /* 10. INTERACTIVE STATES */
+  --q-hover-navy:       #16294A;
+  --q-hover-tint:       rgba(15, 29, 53, 0.03);
+  --q-hover-tint-navy:  rgba(255, 255, 255, 0.07);
+  --q-active-shift:     1px;
+  --q-disabled-opacity: 0.45;
+  --q-focus-ring:       0 0 0 3px rgba(15, 29, 53, 0.18);
+  --q-focus-ring-navy:  0 0 0 3px rgba(255, 255, 255, 0.35);
+  --q-focus-ring-accent:0 0 0 3px rgba(255, 218, 0, 0.55);
+  --q-transition:       0.15s ease;
+
+  /* 11. LAYOUT */
+  --q-container:  1200px;
+  --q-gutter:     24px;
+  --q-gutter-sm:  18px;
+  --q-nav-offset: 14px;
+
+  /* 12. CONSOLE (Batch 4 — dashboard shell only; no new colors) */
+  --q-side-w:           248px;
+  --q-topbar-h:         62px;
+  --q-content-max:      1120px;
+
+  --q-on-navy-fill-1:   rgba(255, 255, 255, 0.06);
+  --q-on-navy-fill-2:   rgba(255, 255, 255, 0.08);
+  --q-on-navy-fill-3:   rgba(255, 255, 255, 0.10);
+
+  --q-row-hover:        rgba(15, 29, 53, 0.03);
+  --q-row-selected:     rgba(15, 29, 53, 0.05);
+  --q-row-flag-bg:      rgba(180, 35, 24, 0.09);
+  --q-row-flag-hover:   rgba(180, 35, 24, 0.14);
+  --q-row-flag-bar:     inset 3px 0 0 var(--q-err);
+  --q-thead-bg:         #FFFFFF;
+
+  --q-field-border:         1.5px;
+  --q-field-focus-ring:     0 0 0 3px rgba(15, 29, 53, 0.12);
+  --q-field-focus-invalid:  0 0 0 3px rgba(180, 35, 24, 0.16);
+  --q-field-disabled-bg:    #F5F6F8;
+
+  --q-scrim:        rgba(15, 29, 53, 0.55);
+  --q-scrim-blur:   2px;
+  --q-modal-max:    440px;
+  --q-exp-hover:    rgba(15, 29, 53, 0.02);
+
+  --q-badge-neutral-bg: rgba(15, 29, 53, 0.06);
+
+  /* Section 12 console token aliases — consumed by dashboard/console.css */
+  --navy: var(--q-navy);
+  --yellow: var(--q-yellow);
+  --ink: var(--q-ink);
+  --ink-80: var(--q-ink-80);
+  --ink-70: var(--q-ink-70);
+  --ink-62: var(--q-ink-62);
+  --ink-55: var(--q-ink-55);
+  --ink-40: var(--q-ink-40);
+  --line: var(--q-line);
+  --line-soft: var(--q-line-soft);
+  --line-strong: var(--q-line-strong);
+  --surface: var(--q-surface);
+  --surface-alt: var(--q-surface-alt);
+  --on-navy: var(--q-on-navy);
+  --on-navy-70: var(--q-on-navy-70);
+  --on-navy-55: var(--q-on-navy-55);
+  --on-navy-line: var(--q-on-navy-line);
+  --ok: var(--q-ok);
+  --ok-bg: var(--q-ok-bg);
+  --warn: var(--q-warn);
+  --warn-bg: var(--q-warn-bg);
+  --err: var(--q-err);
+  --err-bg: var(--q-err-bg);
+  --sans: var(--q-font-sans);
+  --mono: var(--q-font-mono);
+  --r-pill: var(--q-radius-pill);
+  --r-lg: var(--q-radius-lg);
+  --r-md: var(--q-radius-md);
+  --r-sm: var(--q-radius-sm);
+  --shadow-sm: var(--q-shadow-sm);
+  --shadow-md: var(--q-shadow-md);
+  --shadow-lg: var(--q-shadow-lg);
+  --gutter: var(--q-gutter);
+}
+
+@media (max-width: 560px) {
+  :root { --q-gutter: var(--q-gutter-sm); }
+}
 
 * { box-sizing: border-box; }
-
-:root {
-  --bg-deep:  #05070A;
-  --bg-base:  #0B1220;
-  --bg-card:  #0F1929;
-  --bg-card2: #131E30;
-  --accent:   #F5C518;
-  --accent2:  #D4AA10;
-  --border:   rgba(255,255,255,0.07);
-}
-
+html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; scroll-behavior: smooth; }
 body {
-  background-color: var(--bg-base);
-  color: #ffffff;
-  font-family: var(--font-poppins), 'Poppins', sans-serif;
-  -webkit-font-smoothing: antialiased;
+  margin: 0;
+  font-family: var(--q-font-sans);
+  color: var(--q-ink);
+  background: var(--q-white);
+  font-size: var(--q-fs-body);
+  line-height: var(--q-lh-body);
+  letter-spacing: var(--q-ls-body);
 }
+a { color: inherit; text-decoration: none; }
+img { display: block; max-width: 100%; }
 
-html { scroll-behavior: smooth; }
-
-/* Backstop against horizontal overflow on phones only — gated to <=760px so
-   desktop rendering is byte-identical (no global property change). `clip` (not
-   `hidden`) so it never creates a scroll container that would break position:
-   sticky or trap fixed/portal modals. Real overflow sources are still fixed
-   per-component; this only swallows stray spillover so phones never scroll
-   sideways. */
 @media (max-width: 760px) {
   body { overflow-x: clip; }
+}
+
+/* ── Shared transactional surface utilities (PR 3) ── */
+.q-wrap { max-width: var(--q-container); margin: 0 auto; padding: 0 var(--q-gutter); }
+
+.q-eyebrow {
+  font-size: 12px; font-weight: 600; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--q-ink-62);
+  display: inline-flex; align-items: center; gap: 9px;
+}
+.q-eyebrow .q-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--q-yellow); box-shadow: 0 0 0 4px rgba(255,218,0,0.18); }
+
+.q-swipe {
+  background-image: linear-gradient(180deg, transparent 78%, var(--q-yellow) 78%, var(--q-yellow) 95%, transparent 95%);
+  padding: 0 .06em; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+
+/* Status pills */
+.q-spill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.01em;
+  padding: 3px 10px; border-radius: var(--q-radius-pill);
+  background: var(--q-surface-alt); color: var(--q-ink-62);
+}
+.q-spill .q-spill-d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.q-spill.ok { color: var(--q-ok); background: var(--q-ok-bg); }
+.q-spill.warn { color: var(--q-warn); background: var(--q-warn-bg); }
+.q-spill.err { color: var(--q-err); background: var(--q-err-bg); }
+
+/* Verified badge */
+.q-vbadge {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 700; color: var(--q-ok);
+  background: var(--q-ok-bg); padding: 2px 8px; border-radius: var(--q-radius-pill);
+  letter-spacing: 0.01em;
+}
+.q-vbadge svg { width: 11px; height: 11px; }
+
+/* Chain pill */
+.q-chainpill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 600; color: var(--q-ink);
+  border: 1px solid var(--q-line); padding: 3px 10px 3px 8px; border-radius: var(--q-radius-pill);
+}
+.q-chainpill img { width: 15px; height: 15px; opacity: 0.85; }
+
+/* Buttons */
+.q-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font-family: var(--q-font-sans); font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
+  padding: 13px 22px; border-radius: var(--q-radius-pill);
+  cursor: pointer; border: 1.5px solid transparent;
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap; text-decoration: none;
+}
+.q-btn:active { transform: translateY(1px); }
+.q-btn-primary { background: var(--q-navy); color: var(--q-white); box-shadow: var(--q-shadow-sm); }
+.q-btn-primary:hover { background: #16294a; box-shadow: var(--q-shadow-md); }
+.q-btn-secondary { background: transparent; color: var(--q-ink); border-color: var(--q-line); }
+.q-btn-secondary:hover { border-color: var(--q-line-strong); background: rgba(15,29,53,0.03); }
+.q-btn-block { display: flex; width: 100%; }
+.q-btn-lg { padding: 15px 28px; font-size: 16px; }
+
+@media (max-width: 560px) {
+  .q-wrap { padding: 0 18px; }
 }
 
 /* ── Animations ── */
@@ -42,15 +284,12 @@ html { scroll-behavior: smooth; }
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Fail-safe hero entrance: a pure-CSS fade-up (not framer/JS) so the
-   above-the-fold hero is visible in SSR, before hydration, with JS slow or
-   disabled, AND under reduced-motion. `both` holds opacity:0 through the
-   per-element animation-delay then settles at opacity:1; if the animation is
-   ever disabled the element keeps its default opacity:1 — never stuck hidden. */
+/* Fail-safe hero entrance — pure CSS, visible before hydration, under reduced-motion. */
 .hero-rise { animation: fadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (prefers-reduced-motion: reduce) {
   .hero-rise { animation: none; }
 }
+
 @keyframes fadeIn {
   from { opacity: 0; }
   to   { opacity: 1; }
@@ -68,8 +307,8 @@ html { scroll-behavior: smooth; }
   50%       { transform: translateY(-10px); }
 }
 @keyframes glow-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(245,197,24,0); }
-  50%       { box-shadow: 0 0 32px 6px rgba(245,197,24,0.12); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255,218,0,0); }
+  50%       { box-shadow: 0 0 32px 6px rgba(255,218,0,0.12); }
 }
 @keyframes shimmer {
   from { background-position: -200% center; }
@@ -83,28 +322,26 @@ html { scroll-behavior: smooth; }
 .animate-glow      { animation: glow-pulse 3s ease-in-out infinite; }
 
 @keyframes mypage-sparkle {
-  0%, 100% { box-shadow: 0 0 6px 1px rgba(245,197,24,0.5), 0 0 14px 3px rgba(245,197,24,0.2); border-color: rgba(245,197,24,0.6); }
-  50%       { box-shadow: 0 0 12px 4px rgba(245,197,24,0.8), 0 0 28px 8px rgba(245,197,24,0.35); border-color: rgba(245,197,24,1); }
+  0%, 100% { box-shadow: 0 0 6px 1px rgba(255,218,0,0.5), 0 0 14px 3px rgba(255,218,0,0.2); border-color: rgba(255,218,0,0.6); }
+  50%       { box-shadow: 0 0 12px 4px rgba(255,218,0,0.8), 0 0 28px 8px rgba(255,218,0,0.35); border-color: rgba(255,218,0,1); }
 }
 .animate-mypage { animation: mypage-sparkle 1.8s ease-in-out infinite; }
 
-/* Q pay tile — periodic gold sheen sweep + soft glow pulse to draw the eye
-   toward the 50%-off Q rail. Additive: layers over the tile's selected /
-   unselected states without replacing them. */
+/* Q pay tile — periodic gold sheen sweep + soft glow pulse. */
 .q-pay-shine { position: relative; overflow: hidden; animation: q-pay-glow 2.6s ease-in-out infinite; }
 .q-pay-shine::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(105deg, transparent 40%, rgba(245,197,24,.30) 50%, transparent 60%);
+  background: linear-gradient(105deg, transparent 40%, rgba(255,218,0,.30) 50%, transparent 60%);
   transform: translateX(-130%);
   animation: q-pay-sweep 3.4s ease-in-out infinite;
   pointer-events: none;
 }
 @keyframes q-pay-sweep { 0%, 55% { transform: translateX(-130%); } 100% { transform: translateX(130%); } }
 @keyframes q-pay-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(245,197,24,0),    inset 0 0 0 1px rgba(245,197,24,.14); border-color: rgba(245,197,24,.35); }
-  50%      { box-shadow: 0 0 16px 2px rgba(245,197,24,.30), inset 0 0 0 1px rgba(245,197,24,.30); border-color: rgba(245,197,24,.75); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255,218,0,0), inset 0 0 0 1px rgba(255,218,0,.14); border-color: rgba(255,218,0,.35); }
+  50%      { box-shadow: 0 0 16px 2px rgba(255,218,0,.30), inset 0 0 0 1px rgba(255,218,0,.30); border-color: rgba(255,218,0,.75); }
 }
 
 .delay-100 { animation-delay: 0.1s; }
@@ -114,41 +351,35 @@ html { scroll-behavior: smooth; }
 .delay-500 { animation-delay: 0.5s; }
 .delay-600 { animation-delay: 0.6s; }
 
-.font-mono { font-family: var(--font-mono), 'JetBrains Mono', monospace; }
+.font-mono { font-family: var(--font-mono, "JetBrains Mono", monospace); font-variant-ligatures: none; }
 
-/* Blinking cursor */
 .cursor::after {
   content: '▋';
   animation: blink 1s step-end infinite;
-  color: var(--accent);
+  color: var(--q-yellow);
 }
 
-/* Marquee fade mask */
 .marquee-track {
   overflow: hidden;
   mask-image: linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%);
   -webkit-mask-image: linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%);
 }
 
-/* Luxury card border glow */
-.card-glow {
-  position: relative;
-}
+.card-glow { position: relative; }
 .card-glow::before {
   content: '';
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgba(245,197,24,0.15), rgba(255,255,255,0.03), rgba(245,197,24,0.08));
+  background: linear-gradient(135deg, rgba(255,218,0,0.15), rgba(255,255,255,0.03), rgba(255,218,0,0.08));
   z-index: -1;
   opacity: 0;
   transition: opacity 0.3s ease;
 }
 .card-glow:hover::before { opacity: 1; }
 
-/* Shimmer text */
 .text-shimmer {
-  background: linear-gradient(90deg, #F5C518, #fff, #F5C518);
+  background: linear-gradient(90deg, #FFDA00, #fff, #FFDA00);
   background-size: 200% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -156,30 +387,21 @@ html { scroll-behavior: smooth; }
   animation: shimmer 3s linear infinite;
 }
 
-/* Use-cases section — mouse-tracking spotlight + dot-grid backdrop.
-   --spot-x / --spot-y are written from onMouseMove in UseCases.tsx so the
-   radial yellow glow follows the cursor. The dot grid is a tiled SVG
-   data-URI; no asset files needed. */
+/* Use-cases spotlight: --spot-x/--spot-y written from onMouseMove in UseCases.tsx */
 .use-case-spotlight {
   position: relative;
-  background-color: #0B1220;
+  background-color: var(--q-navy);
   background-image:
     radial-gradient(circle 360px at var(--spot-x, 50%) var(--spot-y, 0%),
-      rgba(245, 197, 24, 0.07),
+      rgba(255, 218, 0, 0.07),
       transparent 70%),
     radial-gradient(circle at 0.5px 0.5px, rgba(255,255,255,0.05) 0.5px, transparent 0.5px);
   background-size: 100% 100%, 16px 16px;
   background-position: 0 0, 0 0;
 }
 
-/* Hero card subtle inner glow ring (always on, stronger than card-glow's
-   on-hover-only fade). Pairs with the tilt + float on the AI Agent card. */
-.card-hero-glow::before {
-  opacity: 0.35;
-}
-.card-hero-glow:hover::before {
-  opacity: 1;
-}
+.card-hero-glow::before { opacity: 0.35; }
+.card-hero-glow:hover::before { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-float,
@@ -194,71 +416,40 @@ html { scroll-behavior: smooth; }
   }
 }
 
-/* Scrollbar */
 ::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: var(--bg-deep); }
+::-webkit-scrollbar-track { background: var(--q-navy); }
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
 
 /* ─────────────────────────────────────────────────────────────────────────
    Dashboard V2 — accent re-skin scope.
-
-   The reused Agent Wallet modals (app/dashboard/components/Agentic*.tsx)
-   hard-code an EMERALD accent through Tailwind utility classes
-   (text/bg/border/accent/ring-emerald-{200..500}) plus a handful of inline
-   rgba(74,222,128,…) literals. v2 is YELLOW-branded.
-
-   <V2AccentScope> (app/dashboard/v2/primitives.tsx) tags its subtree with
-   `.v2-accent-scope`; the rules below re-map the emerald utility classes to
-   the v2 yellow brand ONLY inside that scope. The shared modals' emerald
-   defaults are untouched when rendered outside a v2 scope (the existing
-   /dashboard), so this is additive — no modal source is edited.
-
-   Specificity: Tailwind utilities are single-class (0,1,0); prefixing with
-   `.v2-accent-scope ` raises us to (0,2,0) so these win without !important
-   for color/background/border. accent-color + ring need the var path. ──── */
+   The reused Agent Wallet modals hard-code emerald through Tailwind utilities;
+   .v2-accent-scope remaps them to the brand yellow inside the v2 shell only.
+   ───────────────────────────────────────────────────────────────────────── */
 .v2-accent-scope {
-  /* v2 yellow tiers, mirroring the emerald shade ramp the modals use. */
-  --v2-y-200: #fbe28a; /* emerald-200 → light text */
-  --v2-y-300: #f9d64a; /* emerald-300 → primary accent text/link */
-  --v2-y-400: #f7ca16; /* emerald-400 → solid fills / icons */
-  --v2-y-500: #e0b40a; /* emerald-500 → deeper fill */
+  --v2-y-200: #fbe28a;
+  --v2-y-300: #f9d64a;
+  --v2-y-400: #f7ca16;
+  --v2-y-500: #e0b40a;
 }
-/* Text */
 .v2-accent-scope .text-emerald-200 { color: var(--v2-y-200); }
 .v2-accent-scope .text-emerald-300 { color: var(--v2-y-300); }
 .v2-accent-scope .text-emerald-400 { color: var(--v2-y-400); }
 .v2-accent-scope .text-emerald-500 { color: var(--v2-y-500); }
 .v2-accent-scope .text-emerald-950 { color: #1b1500; }
-/* Backgrounds (buttons / chips). Solid fills get dark text for contrast. */
 .v2-accent-scope .bg-emerald-300 { background-color: var(--v2-y-300); }
 .v2-accent-scope .bg-emerald-400 { background-color: var(--v2-y-400); }
 .v2-accent-scope .bg-emerald-500 { background-color: var(--v2-y-500); }
 .v2-accent-scope .hover\:bg-emerald-300:hover { background-color: var(--v2-y-300); }
 .v2-accent-scope .hover\:bg-emerald-400:hover { background-color: var(--v2-y-400); }
-/* Solid-yellow buttons in the modals pair bg-emerald-400 with
-   text-slate-900 — already dark, so they stay legible. */
-/* Borders */
 .v2-accent-scope .border-emerald-300 { border-color: var(--v2-y-300); }
 .v2-accent-scope .border-emerald-400 { border-color: var(--v2-y-400); }
-/* Hover text */
 .v2-accent-scope .hover\:text-emerald-200:hover { color: var(--v2-y-200); }
 .v2-accent-scope .hover\:text-emerald-300:hover { color: var(--v2-y-300); }
-/* Form control accent (checkboxes / radios) */
 .v2-accent-scope .accent-emerald-400 { accent-color: var(--v2-y-400); }
-/* Alpha-tinted emerald text variants (e.g. text-emerald-400/85). Tailwind
-   emits these as color: rgb(... / .85); re-point the common ones. */
 .v2-accent-scope [class*="text-emerald-300/"],
 .v2-accent-scope [class*="text-emerald-400/"] { color: var(--v2-y-300); }
 .v2-accent-scope [class*="text-emerald-200/"] { color: var(--v2-y-200); }
 
-/* ════════════════════ V2 ELEVATION — motion · a11y · responsive · reskin completion ════════════════════
-   Hand-polish layer on top of the Workflow foundation: motion (feels alive),
-   keyboard a11y (focus rings), responsive (collapse the 3-col workspace +
-   wide-view shells on tablet/mobile — inline grids overridden via stable
-   .v2-* hooks), and the emerald→yellow re-skin finished for the alpha-tinted
-   utility tiers the class-only map missed. */
-
-/* re-skin completion: alpha-tinted emerald bg/border/ring → yellow */
 .v2-accent-scope [class*="bg-emerald-300/"],
 .v2-accent-scope [class*="bg-emerald-400/"] { background-color: rgba(247,202,22,.10); }
 .v2-accent-scope [class*="bg-emerald-500/"] { background-color: rgba(247,202,22,.16); }
@@ -268,7 +459,6 @@ html { scroll-behavior: smooth; }
 .v2-accent-scope [class*="ring-emerald-"] { --tw-ring-color: rgba(247,202,22,.35); }
 .v2-accent-scope .text-emerald-100 { color: #fbe9a8; }
 
-/* motion: view enter, smooth transitions, hover lift, press */
 @keyframes v2-enter { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 .v2-view-enter { animation: v2-enter .34s cubic-bezier(.22,.61,.36,1) both; }
 .v2-trans { transition: background-color .15s ease, border-color .16s ease, transform .14s ease, box-shadow .2s ease, color .15s ease; }
@@ -280,24 +470,18 @@ html { scroll-behavior: smooth; }
   .v2-lift:hover, .v2-press:active { transform: none; }
 }
 
-/* a11y: visible yellow focus ring inside the v2 surface */
 .v2-app :focus-visible { outline: 2px solid rgba(247,202,22,.72); outline-offset: 2px; border-radius: inherit; }
-/* a11y: same focus ring for modals moved to a body-root portal (createPortal) —
-   those escape the .v2-app scope above, so keyboard focus rings would vanish on
-   modal inputs/close buttons. Portaled overlays keep their .fixed.inset-0
-   wrapper, so target focusables inside it without weakening the v2 rule. */
 .fixed.inset-0 :focus-visible { outline: 2px solid rgba(247,202,22,.72); outline-offset: 2px; border-radius: inherit; }
 
-/* "Wallet management" disclosure — hide the native marker, add a rotating chevron */
 .v2-manage-summary::-webkit-details-marker { display: none; }
 .v2-manage-summary { padding: 12px 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,.085); background: rgba(255,255,255,.03); transition: background-color .15s ease, border-color .15s ease; }
 .v2-manage-summary:hover { background: rgba(255,255,255,.06); border-color: rgba(247,202,22,.32); }
 .v2-manage-summary::after { content: "▾"; margin-left: 10px; color: #9BA8BD; transition: transform .2s ease; align-self: center; }
 .v2-manage[open] > .v2-manage-summary::after { transform: rotate(180deg); }
 
-/* Shiny "new feature" tile — gold/cyan gradient + a periodic sheen sweep. */
+/* v2-tile-shine: uses brand yellow tones only (no decorative cyan) */
 .v2-tile-shine:not(:disabled) {
-  background: linear-gradient(135deg, rgba(247,202,22,.13), rgba(88,199,244,.07)) !important;
+  background: linear-gradient(135deg, rgba(247,202,22,.13), rgba(247,202,22,.04)) !important;
   border-color: rgba(247,202,22,.38) !important;
   box-shadow: 0 0 18px rgba(247,202,22,.13), inset 0 0 0 1px rgba(247,202,22,.08);
   overflow: hidden;
@@ -313,35 +497,23 @@ html { scroll-behavior: smooth; }
 }
 @keyframes tileShine { 0%, 55% { transform: translateX(-130%); } 100% { transform: translateX(130%); } }
 
-/* Action-row hover micro-interaction (enabled buttons only) */
 .v2-hero, .v2-tile { transition: background-color .16s ease, border-color .16s ease, transform .12s ease, filter .16s ease, box-shadow .2s ease; }
 .v2-tile:not(:disabled):hover { background: rgba(255,255,255,.05); border-color: rgba(247,202,22,.30); }
 .v2-hero:not(:disabled):hover { filter: brightness(1.05); }
 .v2-hero:not(:disabled):active, .v2-tile:not(:disabled):active { transform: translateY(1px) scale(.995); }
 
-/* responsive: collapse columns (!important beats the inline grid) */
 @media (max-width: 1080px) {
   .v2-workspace { grid-template-columns: 200px minmax(0,1fr) !important; }
   .v2-view-shell { grid-template-columns: 200px minmax(0,1fr) !important; }
   .v2-right { grid-column: 1 / -1 !important; display: grid !important; grid-template-columns: repeat(3,1fr) !important; gap: 12px; }
 }
-/* intermediate: right rail steps down to 2 columns before it hides at 760px */
 @media (max-width: 900px) {
   .v2-right { grid-template-columns: repeat(2,1fr) !important; }
 }
 @media (max-width: 760px) {
   .v2-topbar > div { height: auto !important; flex-wrap: wrap !important; row-gap: 9px !important; padding-top: 9px !important; padding-bottom: 9px !important; }
   .v2-workspace, .v2-view-shell { display: block !important; }
-  /* Keep the wallet rail VISIBLE on mobile (hiding it stranded multi-wallet
-     users with no way to switch). Collapse it to a horizontal scroll strip
-     above the console instead of the desktop sidebar. Only .v2-context (the
-     secondary activity/help rail) stays hidden on mobile. */
   .v2-context { display: none !important; }
-  /* Wallet rail stays a full-width block on mobile (header / cards / new-wallet
-     button / footer stacked normally). Only the wallet CARDS scroll
-     horizontally — a snap carousel where each card keeps a readable ~76% width,
-     instead of crushing the whole rail (header + buttons included) into one
-     cramped strip. */
   .v2-wallet-rail { width: 100% !important; margin-bottom: 12px; }
   .v2-wallet-cards {
     display: flex !important;
@@ -360,19 +532,267 @@ html { scroll-behavior: smooth; }
   }
   .v2-right { display: block !important; }
   .v2-console, .v2-view-main, .v2-side-card { width: 100% !important; margin-bottom: 12px; }
-  /* Wallet actions: the desktop layout is "Send hero | 5 utility tiles". On
-     phones the 168px hero floor + 5 rigid columns crush the tiles and their
-     icons clip. Stack the hero above the tiles and let the tiles reflow. */
   .v2-actions { grid-template-columns: 1fr !important; }
-  .v2-actions > div { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)) !important; }
+  .v2-actions > div { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)) !important; gap: 12px; }
 }
-/* narrow-phone topbar compression: keep brand + TopNav + ScopeChip + WalletButton
-   from overflowing. Tighten gaps, let the brand group shrink, drop the
-   "by Quack AI" tagline (it's the last span in the first flex child), and stop
-   the controls from clipping by allowing them to shrink/wrap. */
 @media (max-width: 480px) {
   .v2-topbar > div { column-gap: 8px !important; }
   .v2-topbar > div > a:first-child { gap: 6px !important; min-width: 0; flex-shrink: 1; }
   .v2-topbar > div > a:first-child > span:last-child { display: none !important; }
   .v2-topbar > div > div:last-child { gap: 6px !important; min-width: 0; flex-shrink: 1; }
+}
+
+/* ── Redesign shared utilities (Direction A "Ledger") ── */
+
+/* Yellow marker-underline swipe — single focal element per screen.
+   Band sits at 78%–95% of the glyph body so ink is always on top (AC-3). */
+.q-swipe {
+  background-image: linear-gradient(
+    180deg,
+    transparent 78%,
+    var(--q-yellow) 78%,
+    var(--q-yellow) 95%,
+    transparent 95%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  position: relative;
+  z-index: 0;
+}
+.q-swipe > * { position: relative; z-index: 1; }
+
+/* Chain/token chip — for static chain strip and token row */
+.q-mchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-pill);
+  background: var(--q-white);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--q-ink-80);
+  white-space: nowrap;
+  transition: border-color 0.15s ease;
+}
+.q-mchip:hover { border-color: var(--q-line-strong); }
+.q-mchip img { width: 20px; height: 20px; object-fit: contain; border-radius: 50%; }
+
+/* Backed-by investor marquee */
+.q-marquee-wrap { overflow: hidden; position: relative; }
+.q-marquee-track { display: flex; gap: 24px; width: max-content; }
+.q-marquee-track { animation: marquee 28s linear infinite; }
+.q-marquee-wrap:hover .q-marquee-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .q-marquee-track { animation: none !important; flex-wrap: wrap; width: auto; }
+}
+
+/* Edge-fade masks on marquee container */
+.q-marquee-fade {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 8%, black 92%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, black 8%, black 92%, transparent 100%);
+}
+
+/* Eyebrow / kicker label */
+.q-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--q-fs-overline);
+  font-weight: var(--q-fw-bold);
+  letter-spacing: var(--q-ls-overline);
+  text-transform: uppercase;
+  color: var(--q-ink-62);
+}
+.q-eyebrow .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--q-navy);
+  flex-shrink: 0;
+}
+
+/* Section wrapper rhythm */
+.q-section {
+  padding-top: var(--q-space-9);
+  padding-bottom: var(--q-space-9);
+}
+.q-section-alt { background: var(--q-surface-alt); }
+
+/* Proof/separator dots */
+.q-proof {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  font-size: 13px;
+  color: var(--q-ink-62);
+}
+.q-proof .sep {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--q-ink-40);
+  flex-shrink: 0;
+}
+
+/* Stat card (live metrics) */
+.q-stat-card {
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-md);
+  padding: 20px 24px;
+  background: var(--q-white);
+  box-shadow: 0 1px 2px rgba(15,29,53,0.06);
+}
+
+/* Investor chip (backed-by strip) */
+.q-inv-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 18px;
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-md);
+  background: var(--q-white);
+  flex-shrink: 0;
+}
+.q-inv-chip img { height: 22px; width: auto; object-fit: contain; }
+.q-inv-chip img.tall { height: 28px; }
+
+/* Page section container max-width */
+.q-wrap {
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: var(--q-gutter);
+  padding-right: var(--q-gutter);
+}
+
+/* Redesign nav override — floating navy pill */
+.q-nav {
+  position: sticky;
+  top: 14px;
+  z-index: 60;
+  max-width: 1200px;
+  margin: 0 auto;
+  background: var(--q-navy);
+  color: var(--q-on-navy);
+  border-radius: 18px;
+  box-shadow: 0 4px 32px rgba(15,29,53,0.22);
+  display: flex;
+  align-items: center;
+  padding: 12px 14px 12px 18px;
+  gap: 8px;
+}
+
+/* Redesign page hero */
+.q-hero { padding: 80px 0 24px; }
+
+/* Marketing page hero (white bg, navy ink, yellow swipe) */
+.q-page-hero {
+  background: var(--q-white);
+  color: var(--q-ink);
+  padding-top: 88px;
+  padding-bottom: 0;
+}
+
+/* Specs / cap grid cards */
+.q-card {
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-md);
+  padding: 24px;
+  background: var(--q-white);
+  box-shadow: 0 1px 2px rgba(15,29,53,0.05), 0 4px 12px rgba(15,29,53,0.04);
+}
+
+/* ── Dead-class recovery: live-token equivalents for removed Tailwind color keys ──
+   tailwind.config.ts no longer defines yellow / navy / card color keys, so any
+   utility class that references them emits zero CSS. These rules give them live
+   definitions via var(--q-*) tokens so existing JSX does not need to change
+   (except where an interactive inline style is required for jsdom verifiability).
+   ─────────────────────────────────────────────────────────────────────────────── */
+
+/* ── Yellow (#FFDA00 / var(--q-yellow)) ── */
+.bg-yellow   { background-color: var(--q-yellow); }
+.text-yellow { color: var(--q-yellow); }
+.border-yellow { border-color: var(--q-yellow); }
+
+/* Yellow at opacity */
+.bg-yellow\/5  { background-color: rgba(255,218,0,0.05); }
+.bg-yellow\/6  { background-color: rgba(255,218,0,0.06); }
+.bg-yellow\/8  { background-color: rgba(255,218,0,0.08); }
+.bg-yellow\/10 { background-color: rgba(255,218,0,0.10); }
+.bg-yellow\/15 { background-color: rgba(255,218,0,0.15); }
+.bg-yellow\/20 { background-color: rgba(255,218,0,0.20); }
+.bg-yellow\/50 { background-color: rgba(255,218,0,0.50); }
+.bg-yellow\/90 { background-color: rgba(255,218,0,0.90); }
+
+.text-yellow\/40 { color: rgba(255,218,0,0.40); }
+.text-yellow\/50 { color: rgba(255,218,0,0.50); }
+.text-yellow\/60 { color: rgba(255,218,0,0.60); }
+.text-yellow\/70 { color: rgba(255,218,0,0.70); }
+.text-yellow\/75 { color: rgba(255,218,0,0.75); }
+.text-yellow\/80 { color: rgba(255,218,0,0.80); }
+.text-yellow\/85 { color: rgba(255,218,0,0.85); }
+.text-yellow\/90 { color: rgba(255,218,0,0.90); }
+
+.border-yellow\/10 { border-color: rgba(255,218,0,0.10); }
+.border-yellow\/15 { border-color: rgba(255,218,0,0.15); }
+.border-yellow\/20 { border-color: rgba(255,218,0,0.20); }
+.border-yellow\/25 { border-color: rgba(255,218,0,0.25); }
+.border-yellow\/30 { border-color: rgba(255,218,0,0.30); }
+.border-yellow\/40 { border-color: rgba(255,218,0,0.40); }
+.border-yellow\/50 { border-color: rgba(255,218,0,0.50); }
+.border-yellow\/60 { border-color: rgba(255,218,0,0.60); }
+
+/* Directional border variants — only add rules for patterns actually used in app/ */
+.border-t-yellow { border-top-color: var(--q-yellow); }
+
+/* ── Navy (#0F1D35 / var(--q-navy)) ── */
+.bg-navy   { background-color: var(--q-navy); }
+.text-navy { color: var(--q-navy); }
+
+/* Navy at opacity */
+.bg-navy\/90 { background-color: rgba(15,29,53,0.90); }
+
+/* ── Card surface (subtle raised surface on navy backgrounds) ── */
+.bg-card { background-color: rgba(255,255,255,0.04); }
+
+/* ── Yellow hover shade (≈ 90% opacity yellow = perceptually slightly dimmer) ── */
+.bg-yellow-hover { background-color: rgba(255,218,0,0.90); }
+.text-yellow-hover { color: rgba(255,218,0,0.85); }
+
+/* ── Tailwind hover: prefix equivalents ── */
+.hover\:bg-yellow-hover:hover  { background-color: rgba(255,218,0,0.90); }
+.hover\:bg-yellow\/10:hover    { background-color: rgba(255,218,0,0.10); }
+.hover\:bg-yellow\/15:hover    { background-color: rgba(255,218,0,0.15); }
+.hover\:bg-yellow\/20:hover    { background-color: rgba(255,218,0,0.20); }
+.hover\:bg-yellow\/90:hover    { background-color: rgba(255,218,0,0.90); }
+.hover\:border-yellow\/30:hover { border-color: rgba(255,218,0,0.30); }
+.hover\:text-yellow:hover      { color: var(--q-yellow); }
+.hover\:text-yellow\/80:hover  { color: rgba(255,218,0,0.80); }
+.hover\:text-yellow-hover:hover { color: rgba(255,218,0,0.85); }
+
+/* ── Yellow text-400 shade (severity/status indicator) ── */
+.text-yellow-400 { color: #FACC15; }
+
+/* ── Shadow color modifier (Tailwind --tw-shadow-color mechanism) ──
+   shadow-{color} sets --tw-shadow-color and redirects --tw-shadow to the
+   colored variant; shadow-md / shadow-lg / shadow-xl must also be present
+   (they define --tw-shadow-colored). */
+.shadow-yellow\/10 { --tw-shadow-color: rgba(255,218,0,0.10); --tw-shadow: var(--tw-shadow-colored); }
+.shadow-yellow\/15 { --tw-shadow-color: rgba(255,218,0,0.15); --tw-shadow: var(--tw-shadow-colored); }
+.shadow-yellow\/20 { --tw-shadow-color: rgba(255,218,0,0.20); --tw-shadow: var(--tw-shadow-colored); }
+.shadow-yellow\/30 { --tw-shadow-color: rgba(255,218,0,0.30); --tw-shadow: var(--tw-shadow-colored); }
+
+/* ── Gradient color stops (Tailwind gradient-from / via mechanism) ── */
+.from-yellow\/10 {
+  --tw-gradient-from: rgba(255,218,0,0.10) var(--tw-gradient-from-position, );
+  --tw-gradient-to:   rgba(255,218,0,0)    var(--tw-gradient-to-position, );
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.via-yellow\/\[0\.04\] {
+  --tw-gradient-to:    rgba(255,218,0,0) var(--tw-gradient-to-position, );
+  --tw-gradient-stops: var(--tw-gradient-from), rgba(255,218,0,0.04) var(--tw-gradient-via-position, ), var(--tw-gradient-to);
 }

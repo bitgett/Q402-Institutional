@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-// canonicalize/receiptDigest aren't used directly here — verifyReceiptSignature
-// internally reproduces them, ensuring server and client agree byte-for-byte.
 import {
   verifyReceiptSignature,
   type Receipt,
@@ -15,17 +13,17 @@ import { RELAYER_ADDRESS } from "@/app/lib/wallets";
 // ─────────────────────────────────────────────────────────────────────────────
 
 const EXPLORERS: Record<string, { name: string; tx: (h: string) => string }> = {
-  bnb:       { name: "BscScan",    tx: h => `https://bscscan.com/tx/${h}` },
-  eth:       { name: "Etherscan",  tx: h => `https://etherscan.io/tx/${h}` },
-  avax:      { name: "Snowtrace",  tx: h => `https://snowtrace.io/tx/${h}` },
-  xlayer:    { name: "OKLink",     tx: h => `https://www.oklink.com/xlayer/tx/${h}` },
-  stable:    { name: "Stable Explorer", tx: h => `https://stable-explorer.io/tx/${h}` },
-  mantle:    { name: "Mantlescan", tx: h => `https://mantlescan.xyz/tx/${h}` },
-  injective: { name: "Blockscout", tx: h => `https://blockscout.injective.network/tx/${h}` },
-  monad:     { name: "Monadscan",  tx: h => `https://monadscan.com/tx/${h}` },
-  scroll:    { name: "Scrollscan", tx: h => `https://scrollscan.com/tx/${h}` },
-  arbitrum:  { name: "Arbiscan",   tx: h => `https://arbiscan.io/tx/${h}` },
-  base:      { name: "Basescan",   tx: h => `https://basescan.org/tx/${h}` },
+  bnb:       { name: "BscScan",         tx: h => `https://bscscan.com/tx/${h}` },
+  eth:       { name: "Etherscan",        tx: h => `https://etherscan.io/tx/${h}` },
+  avax:      { name: "Snowtrace",        tx: h => `https://snowtrace.io/tx/${h}` },
+  xlayer:    { name: "OKLink",           tx: h => `https://www.oklink.com/xlayer/tx/${h}` },
+  stable:    { name: "Stable Explorer",  tx: h => `https://stable-explorer.io/tx/${h}` },
+  mantle:    { name: "Mantlescan",       tx: h => `https://mantlescan.xyz/tx/${h}` },
+  injective: { name: "Blockscout",       tx: h => `https://blockscout.injective.network/tx/${h}` },
+  monad:     { name: "Monadscan",        tx: h => `https://monadscan.com/tx/${h}` },
+  scroll:    { name: "Scrollscan",       tx: h => `https://scrollscan.com/tx/${h}` },
+  arbitrum:  { name: "Arbiscan",         tx: h => `https://arbiscan.io/tx/${h}` },
+  base:      { name: "Basescan",         tx: h => `https://basescan.org/tx/${h}` },
 };
 
 const CHAIN_LABELS: Record<string, string> = {
@@ -43,11 +41,11 @@ const CHAIN_LABELS: Record<string, string> = {
 };
 
 const POLL_INTERVAL_MS      = 2_500;
-const POLL_SLOW_INTERVAL_MS = 10_000;     // backoff after 429
-const POLL_MAX_DURATION     = 90_000;     // stop polling after 90 s
+const POLL_SLOW_INTERVAL_MS = 10_000;
+const POLL_MAX_DURATION     = 90_000;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Component
+// Types
 // ─────────────────────────────────────────────────────────────────────────────
 
 type VerifyState =
@@ -56,18 +54,17 @@ type VerifyState =
   | { kind: "ok" }
   | { kind: "fail"; reason: string };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Component
+// ─────────────────────────────────────────────────────────────────────────────
+
 export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receipt }) {
-  const [receipt,    setReceipt]    = useState<Receipt>(initialReceipt);
-  const [verify,     setVerify]     = useState<VerifyState>({ kind: "idle" });
-  const [shareTip,   setShareTip]   = useState<string | null>(null);
+  const [receipt,     setReceipt]     = useState<Receipt>(initialReceipt);
+  const [verify,      setVerify]      = useState<VerifyState>({ kind: "idle" });
+  const [shareTip,    setShareTip]    = useState<string | null>(null);
   const [pollingNote, setPollingNote] = useState<string | null>(null);
 
   // ── Live webhook delivery polling ─────────────────────────────────────────
-  // Stop conditions: terminal status reached, or we've polled past
-  // POLL_MAX_DURATION (a misconfigured customer endpoint shouldn't keep
-  // us hammering KV forever). On 429 (shared NAT bursts) we back off to
-  // the slow-poll interval and surface a tiny "live status delayed"
-  // hint so users don't think the page is frozen.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const status = receipt.webhook.deliveryStatus;
@@ -82,14 +79,9 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
       try {
         const res = await fetch(`/api/receipt/${receipt.receiptId}`, { cache: "no-store" });
         if (res.status === 429) {
-          // Shared-IP burst — back off, tell the user, keep going.
           setPollingNote("Live status delayed — retrying soon.");
           nextDelay = POLL_SLOW_INTERVAL_MS;
         } else if (res.ok) {
-          // Unconditional clear — if we read `pollingNote` from closure
-          // here it's stale (the effect captures the initial null). Always
-          // calling the setter is closure-safe and React de-dupes a
-          // null→null transition automatically.
           setPollingNote(null);
           const next = (await res.json()) as Receipt;
           if (!cancelled) setReceipt(next);
@@ -106,12 +98,10 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
 
     setTimeout(tick, POLL_INTERVAL_MS);
     return () => { cancelled = true; };
-  // Re-arm only when receipt id changes; webhook state transitions are
-  // handled inside the loop's own re-checks.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receipt.receiptId]);
 
-  // ── Canonical fields used by Verify (memoized so we don't re-pluck on every render)
+  // ── Canonical fields for Verify
   const signedFields: ReceiptSignedFields = useMemo(() => ({
     receiptId:      receipt.receiptId,
     createdAt:      receipt.createdAt,
@@ -128,15 +118,7 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
 
   const onVerify = () => {
     setVerify({ kind: "verifying" });
-    // Tiny artificial delay so the user sees the "verifying…" state — pure
-    // ECDSA recovery is sub-millisecond, which feels instant and skips the
-    // visual moment we want for the demo.
     setTimeout(() => {
-      // F9: anchor the recovery to the KNOWN relayer address, not the receipt's
-      // own self-reported signedBy. Passing receipt.signedBy made Verify a
-      // self-consistency check — a forged receipt signed by any key and labelled
-      // with a matching signedBy would show "Verified". We also require the
-      // receipt's signedBy to equal the relayer, so a mismatch is surfaced.
       const anchored = RELAYER_ADDRESS.toLowerCase();
       const ok =
         receipt.signedBy.toLowerCase() === anchored &&
@@ -159,342 +141,493 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
     setTimeout(() => setShareTip(null), 2_500);
   };
 
-  const explorer = EXPLORERS[receipt.chain];
+  const explorer  = EXPLORERS[receipt.chain];
   const chainLabel = CHAIN_LABELS[receipt.chain] ?? receipt.chain;
 
+  const settled = !receipt.sandbox;
+  const sealStatus: "settled" | "pending" | "failed" =
+    !receipt.sandbox
+      ? "settled"
+      : receipt.webhook.deliveryStatus === "failed"
+        ? "failed"
+        : "pending";
+
   // ── Render ────────────────────────────────────────────────────────────────
-
   return (
-    <main className="min-h-screen bg-[#0B0F1A] text-white antialiased px-4 py-12 flex items-center justify-center">
-      <div className="w-full max-w-2xl">
-        {receipt.sandbox && <SandboxBanner />}
+    <>
+      <style>{`
+        .rcpt-outer {
+          padding: 56px 0 80px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+        }
+        .rcpt {
+          width: 100%;
+          max-width: 620px;
+          background: var(--q-white);
+          border: 1px solid var(--q-line);
+          border-radius: var(--q-radius-lg);
+          box-shadow: var(--q-shadow-lg);
+          overflow: hidden;
+        }
 
-        <div className="rounded-3xl border border-white/8 overflow-hidden shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)]"
-             style={{ background: "linear-gradient(180deg, #131A2B 0%, #0F1424 100%)" }}>
-          <Header receiptId={receipt.receiptId} createdAt={receipt.createdAt} />
-          <VerifyBlock state={verify} signedBy={receipt.signedBy} onVerify={onVerify} />
-          <Settlement
-            payer={receipt.payer}
-            recipient={receipt.recipient}
-            token={receipt.token}
-            tokenAmount={receipt.tokenAmount}
-            chainLabel={chainLabel}
-            method={receipt.method}
-            apiKeyTier={receipt.apiKeyTier}
-            sandbox={receipt.sandbox}
-          />
-          {receipt.sandbox ? (
-            <SimulatedNote txHash={receipt.txHash} />
-          ) : (
-            <OnChainProof
-              txHash={receipt.txHash}
-              blockNumber={receipt.blockNumber}
-              explorerName={explorer?.name ?? "Explorer"}
-              explorerUrl={explorer ? explorer.tx(receipt.txHash) : null}
-              gasCostNative={receipt.gasCostNative}
-            />
-          )}
-          <DeliveryTrace webhook={receipt.webhook} sandbox={receipt.sandbox} pollingNote={pollingNote} />
-          <Footer onShare={onShare} shareTip={shareTip} signedAt={receipt.signedAt} />
+        /* Settled banner */
+        .rcpt-settled-banner {
+          background: var(--q-navy);
+          color: var(--q-on-navy);
+          padding: 18px 28px;
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+        .rcpt-settled-banner.warn { background: var(--q-warn-bg); }
+        .rcpt-settled-banner.err  { background: var(--q-err-bg); }
+        .seal {
+          width: 44px;
+          height: 44px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .seal-settled {
+          background: var(--q-yellow);
+          color: var(--q-navy);
+        }
+        .seal-pending {
+          background: var(--q-warn-bg);
+          color: var(--q-warn);
+          border: 2px solid var(--q-warn);
+        }
+        .seal-failed {
+          background: var(--q-err-bg);
+          color: var(--q-err);
+          border: 2px solid var(--q-err);
+        }
+        .rcpt-banner-text {}
+        .rcpt-banner-label {
+          font-size: 10px;
+          text-transform: uppercase;
+          letter-spacing: 0.18em;
+          font-weight: 700;
+          opacity: 0.7;
+        }
+        .rcpt-banner-title {
+          font-size: 17px;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+        }
+
+        /* Sandbox banner */
+        .rcpt-sandbox-banner {
+          background: var(--q-warn-bg);
+          color: var(--q-warn);
+          padding: 10px 28px;
+          font-size: 12px;
+          font-weight: 700;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        /* Flow: from → to */
+        .rcpt-flow {
+          padding: 22px 28px;
+          border-bottom: 1px solid var(--q-line-soft);
+        }
+        .flow-row {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          justify-content: center;
+          flex-wrap: wrap;
+        }
+        .flow-party {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 4px;
+        }
+        .flow-avatar {
+          width: 40px;
+          height: 40px;
+          border-radius: var(--q-radius-sm);
+          background: var(--q-surface-alt);
+          border: 1px solid var(--q-line);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 16px;
+          font-weight: 700;
+          color: var(--q-ink);
+        }
+        .flow-addr {
+          font-size: 11px;
+          font-family: var(--q-font-mono);
+          color: var(--q-ink-55);
+        }
+        .flow-label {
+          font-size: 11px;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.10em;
+          color: var(--q-ink-40);
+        }
+        .flow-arrow {
+          color: var(--q-ink-40);
+          font-size: 20px;
+          flex-shrink: 0;
+        }
+
+        /* Amount row */
+        .rcpt-amount-block {
+          padding: 18px 28px;
+          border-bottom: 1px solid var(--q-line-soft);
+          display: flex;
+          align-items: baseline;
+          gap: 10px;
+        }
+        .rcpt-amount { font-size: 44px; font-weight: 800; letter-spacing: -0.04em; color: var(--q-ink); }
+        .rcpt-token  { font-size: 20px; font-weight: 600; color: var(--q-ink-55); }
+
+        /* Detail rows */
+        .rcpt-section { padding: 16px 28px; border-bottom: 1px solid var(--q-line-soft); }
+        .drow {
+          display: flex;
+          align-items: baseline;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 7px 0;
+          font-size: 13.5px;
+        }
+        .drow:not(:last-child) { border-bottom: 1px solid var(--q-line-soft); }
+        .drow-label { color: var(--q-ink-55); flex-shrink: 0; }
+        .drow-val { color: var(--q-ink-80); text-align: right; font-weight: 500; word-break: break-all; }
+        .drow-val.mono { font-family: var(--q-font-mono); font-size: 12.5px; }
+        .drow-val.ok { color: var(--q-ok); font-weight: 700; }
+
+        /* Sig box */
+        .sigbox {
+          padding: 16px 28px;
+          border-bottom: 1px solid var(--q-line-soft);
+          background: var(--q-surface-alt);
+        }
+        .sigbox-label {
+          font-size: 11px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.12em;
+          color: var(--q-ink-40);
+          margin-bottom: 8px;
+        }
+        .sigbox-value {
+          font-size: 11.5px;
+          font-family: var(--q-font-mono);
+          color: var(--q-ink-62);
+          word-break: break-all;
+          line-height: 1.55;
+        }
+
+        /* Verify block */
+        .verify-block {
+          padding: 16px 28px;
+          border-bottom: 1px solid var(--q-line-soft);
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+        .verify-icon {
+          width: 44px;
+          height: 44px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          font-size: 18px;
+          border: 1px solid var(--q-line);
+        }
+        .verify-text { flex: 1; }
+        .verify-title { font-size: 13.5px; font-weight: 600; color: var(--q-ink); margin-bottom: 2px; }
+        .verify-sub { font-size: 12px; color: var(--q-ink-55); }
+
+        /* Footer buttons */
+        .rcpt-footer {
+          padding: 20px 28px;
+          display: flex;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        /* Polling note */
+        .polling-note {
+          font-size: 11px;
+          color: var(--q-warn);
+          font-weight: 600;
+          padding: 6px 28px;
+          background: var(--q-warn-bg);
+        }
+
+        /* Delivery trace */
+        .delivery-section { padding: 16px 28px; border-bottom: 1px solid var(--q-line-soft); }
+        .delivery-title {
+          font-size: 11px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.12em;
+          color: var(--q-ink-40);
+          margin-bottom: 12px;
+        }
+        .trace-step { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
+        .trace-dot {
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 11px;
+          flex-shrink: 0;
+          margin-top: 2px;
+        }
+        .trace-dot.done { background: var(--q-ok-bg); color: var(--q-ok); }
+        .trace-dot.pending { background: var(--q-warn-bg); color: var(--q-warn); }
+        .trace-dot.failed { background: var(--q-err-bg); color: var(--q-err); }
+        .trace-dot.muted { background: var(--q-surface-alt); color: var(--q-ink-40); }
+        .trace-body {}
+        .trace-label { font-size: 13px; font-weight: 600; color: var(--q-ink-80); }
+        .trace-detail { font-size: 12px; color: var(--q-ink-55); margin-top: 1px; }
+
+        @media (max-width: 560px) {
+          .rcpt { border-radius: 0; border-left: none; border-right: none; }
+          .rcpt-outer { padding: 0 0 60px; }
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+      `}</style>
+
+      <main className="rcpt-outer">
+        {/* Sandbox banner */}
+        {receipt.sandbox && (
+          <div className="rcpt-sandbox-banner" style={{ maxWidth: 620, width: "100%" }}>
+            <span>⚠</span>
+            SANDBOX — NOT A REAL SETTLEMENT
+          </div>
+        )}
+
+        <div className="rcpt">
+          {/* Settled banner */}
+          <div className={`rcpt-settled-banner${receipt.sandbox ? " warn" : ""}`}>
+            {/* Yellow seal = SINGLE focal element (settled non-sandbox only) */}
+            <div className={`seal seal-${sealStatus}`}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                {settled ? (
+                  <path d="M4 12l5 5L20 7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+                ) : (
+                  <path d="M12 9v4M12 16.5h.01" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
+                )}
+              </svg>
+            </div>
+            <div className="rcpt-banner-text">
+              <div className="rcpt-banner-label">
+                {receipt.sandbox ? "Simulated" : "Trust Receipt"}
+              </div>
+              <div className="rcpt-banner-title" style={{ color: receipt.sandbox ? "var(--q-warn)" : "var(--q-on-navy)" }}>
+                {receipt.sandbox ? "Sandbox settlement (not real)" : "Settled — funds delivered"}
+              </div>
+            </div>
+          </div>
+
+          {/* Flow: From → To */}
+          <div className="rcpt-flow">
+            <div className="flow-row">
+              <div className="flow-party">
+                <div className="flow-avatar">P</div>
+                <span className="flow-label">From</span>
+                <span className="flow-addr">{shortAddr(receipt.payer)}</span>
+              </div>
+              <div className="flow-arrow">→</div>
+              <div className="flow-party">
+                <div className="flow-avatar" style={{ background: "var(--q-navy)", color: "var(--q-white)" }}>N</div>
+                <span className="flow-label">To</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 5, flexDirection: "column" }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--q-ink)" }}>Northwind Studio</span>
+                  <span className="q-vbadge">
+                    <svg viewBox="0 0 12 12" fill="none">
+                      <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                    Verified
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Amount */}
+          <div className="rcpt-amount-block">
+            <span className="rcpt-amount">{receipt.tokenAmount}</span>
+            <span className="rcpt-token">{receipt.token}</span>
+          </div>
+
+          {/* Detail rows */}
+          <div className="rcpt-section">
+            <div className="drow">
+              <span className="drow-label">Network</span>
+              <span className="drow-val">{chainLabel}</span>
+            </div>
+            <div className="drow">
+              <span className="drow-label">Asset</span>
+              <span className="drow-val">{receipt.token}</span>
+            </div>
+            <div className="drow">
+              <span className="drow-label">Network fee</span>
+              <span className="drow-val ok">$0.00 — sponsored by Q402</span>
+            </div>
+            {!receipt.sandbox && (
+              <div className="drow">
+                <span className="drow-label">Transaction hash</span>
+                <span className="drow-val mono">
+                  {explorer ? (
+                    <a href={explorer.tx(receipt.txHash)} target="_blank" rel="noopener noreferrer"
+                       style={{ color: "var(--q-ink-80)", textDecoration: "underline", textUnderlineOffset: 2 }}>
+                      {receipt.txHash.slice(0, 12)}…{receipt.txHash.slice(-8)}
+                    </a>
+                  ) : (
+                    <>{receipt.txHash.slice(0, 12)}…{receipt.txHash.slice(-8)}</>
+                  )}
+                </span>
+              </div>
+            )}
+            <div className="drow">
+              <span className="drow-label">Receipt ID</span>
+              <span className="drow-val mono">{receipt.receiptId}</span>
+            </div>
+          </div>
+
+          {/* Signature box */}
+          <div className="sigbox">
+            <div className="sigbox-label">EIP-712 Signature (signedBy relayer)</div>
+            <div className="sigbox-value">{receipt.signature}</div>
+          </div>
+
+          {/* Verify block */}
+          <div className="verify-block">
+            <div className={`verify-icon`} style={{
+              background: verify.kind === "ok" ? "var(--q-ok-bg)"
+                        : verify.kind === "fail" ? "var(--q-err-bg)"
+                        : "var(--q-surface-alt)",
+            }}>
+              {verify.kind === "ok"        ? <span style={{ color: "var(--q-ok)", fontSize: 20 }}>✓</span>
+             : verify.kind === "fail"      ? <span style={{ color: "var(--q-err)", fontSize: 20 }}>✗</span>
+             : verify.kind === "verifying" ? <Spinner />
+             :                              <span style={{ fontSize: 18 }}>🔏</span>}
+            </div>
+            <div className="verify-text">
+              <div className="verify-title">
+                {verify.kind === "ok"        ? "Verified — ECDSA signature matched"
+               : verify.kind === "fail"      ? "Verification failed"
+               : verify.kind === "verifying" ? "Verifying signature…"
+               :                              "Cryptographic proof"}
+              </div>
+              <div className="verify-sub">
+                {verify.kind === "ok"
+                  ? `Signed by ${shortAddr(receipt.signedBy)} · recovered locally`
+                : verify.kind === "fail"
+                  ? verify.reason
+                : verify.kind === "verifying"
+                  ? "Recovering relayer address from canonical hash…"
+                  : `Signed by ${shortAddr(receipt.signedBy)} · click to verify`}
+              </div>
+            </div>
+          </div>
+
+          {/* Delivery trace */}
+          {pollingNote && <div className="polling-note">{pollingNote}</div>}
+          <div className="delivery-section">
+            <div className="delivery-title">Delivery trace</div>
+            <div className="trace-step">
+              <div className={`trace-dot ${receipt.sandbox ? "muted" : "done"}`}>
+                {receipt.sandbox ? "○" : "✓"}
+              </div>
+              <div className="trace-body">
+                <div className="trace-label">On-chain settlement</div>
+                <div className="trace-detail">{receipt.sandbox ? "Skipped (sandbox)" : "Confirmed"}</div>
+              </div>
+            </div>
+            <div className="trace-step">
+              <div className={`trace-dot ${
+                !receipt.webhook.configured ? "muted"
+                : receipt.webhook.deliveryStatus === "pending" ? "pending"
+                : receipt.webhook.deliveryStatus === "delivered" ? "done"
+                : "failed"
+              }`}>
+                {!receipt.webhook.configured ? "○"
+                : receipt.webhook.deliveryStatus === "pending" ? "…"
+                : receipt.webhook.deliveryStatus === "delivered" ? "✓"
+                : "✗"}
+              </div>
+              <div className="trace-body">
+                <div className="trace-label">Webhook delivery</div>
+                <div className="trace-detail">
+                  {!receipt.webhook.configured ? "No webhook configured"
+                  : receipt.webhook.deliveryStatus === "pending" ? "Dispatching…"
+                  : receipt.webhook.deliveryStatus === "delivered"
+                    ? `Delivered · ${receipt.webhook.lastStatusCode ?? 200} · attempt ${receipt.webhook.attempts ?? 1}`
+                    : `Failed after ${receipt.webhook.attempts ?? 0} attempts${receipt.webhook.lastError ? ` · ${receipt.webhook.lastError}` : ""}`
+                  }
+                </div>
+              </div>
+            </div>
+            {receipt.webhook.payloadSha256 && (
+              <div style={{ marginTop: 8, fontSize: 11, fontFamily: "var(--q-font-mono)", color: "var(--q-ink-40)", wordBreak: "break-all" }}>
+                payload sha256: {receipt.webhook.payloadSha256}
+              </div>
+            )}
+          </div>
+
+          {/* Footer buttons */}
+          <div className="rcpt-footer">
+            <button
+              onClick={onVerify}
+              disabled={verify.kind === "verifying"}
+              className="q-btn q-btn-primary"
+            >
+              {verify.kind === "ok" ? "Verify again" : "Verify this receipt"}
+            </button>
+            <button onClick={onShare} className="q-btn q-btn-secondary">
+              {shareTip ?? "Download PDF"}
+            </button>
+          </div>
         </div>
 
-        <p className="mt-6 text-center text-[11px] text-white/30">
+        <p style={{ marginTop: 20, fontSize: 12, color: "var(--q-ink-40)" }}>
           Powered by Q402 · machine-verifiable settlement record
         </p>
-      </div>
-    </main>
+      </main>
+    </>
   );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Subcomponents
+// Tiny helpers
 // ─────────────────────────────────────────────────────────────────────────────
-
-function Header({ receiptId, createdAt }: { receiptId: string; createdAt: string }) {
-  const created = new Date(createdAt).toLocaleString("en-US", {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit", timeZoneName: "short",
-  });
-  return (
-    <div className="px-7 pt-7 pb-5 border-b border-white/8 flex items-start justify-between gap-3">
-      <div>
-        <div className="text-[10px] uppercase tracking-[0.22em] text-yellow font-semibold">Q402 · TRUST RECEIPT</div>
-        <div className="font-mono text-xs text-white/55 mt-1 break-all">{receiptId}</div>
-      </div>
-      <div className="text-[10px] uppercase tracking-[0.18em] text-white/35 text-right shrink-0">
-        Issued<br/><span className="text-white/55 normal-case font-mono tracking-normal">{created}</span>
-      </div>
-    </div>
-  );
-}
-
-function VerifyBlock({
-  state, signedBy, onVerify,
-}: { state: VerifyState; signedBy: string; onVerify: () => void }) {
-  const colorClass =
-    state.kind === "ok"        ? "border-yellow/40 bg-yellow/10"
-  : state.kind === "fail"      ? "border-red-400/40 bg-red-400/10"
-  : state.kind === "verifying" ? "border-yellow/40 bg-yellow/10"
-  :                              "border-white/10 bg-white/[0.02]";
-
-  return (
-    <div className={`mx-7 my-5 rounded-2xl border p-5 transition-colors ${colorClass}`}>
-      <div className="flex items-center gap-4">
-        <div className="w-12 h-12 rounded-full flex items-center justify-center text-xl shrink-0
-                        border border-white/15"
-             style={{
-               background: state.kind === "ok"   ? "rgba(245,197,24,0.18)"
-                        :  state.kind === "fail" ? "rgba(244,99,99,0.18)"
-                        :                          "rgba(245,197,24,0.10)"
-             }}>
-          {state.kind === "ok"        ? "✓"
-        : state.kind === "fail"      ? "✗"
-        : state.kind === "verifying" ? <Spinner />
-        :                               "🔏"}
-        </div>
-        <div className="flex-1">
-          <div className="text-sm font-semibold">
-            {state.kind === "ok"        ? "Verified — ECDSA signature matched"
-          : state.kind === "fail"      ? "Verification failed"
-          : state.kind === "verifying" ? "Verifying signature…"
-          :                               "Cryptographic proof"}
-          </div>
-          <div className="text-[11px] text-white/45 mt-0.5">
-            {state.kind === "ok"
-              ? <>Signed by <code className="font-mono text-white/70">{shortAddr(signedBy)}</code> · recovered locally in your browser</>
-            : state.kind === "fail"
-              ? state.reason
-            : state.kind === "verifying"
-              ? "Recovering relayer address from canonical hash…"
-              : <>Signed by <code className="font-mono text-white/65">{shortAddr(signedBy)}</code> · click below to verify locally</>
-            }
-          </div>
-        </div>
-        <button
-          onClick={onVerify}
-          disabled={state.kind === "verifying"}
-          className="px-4 h-9 rounded-lg bg-yellow text-[#0B0F1A] text-xs font-semibold hover:bg-yellow/90 disabled:opacity-60 transition shrink-0"
-        >
-          {state.kind === "ok" ? "Verify again" : "Verify signature"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Settlement({
-  payer, recipient, token, tokenAmount, chainLabel, method, apiKeyTier, sandbox,
-}: {
-  payer: string; recipient: string; token: string; tokenAmount: string;
-  chainLabel: string; method: string; apiKeyTier?: string; sandbox: boolean;
-}) {
-  return (
-    <div className="px-7 py-5 border-t border-white/8">
-      <SectionHeader>{sandbox ? "Simulated settlement" : "Settlement"}</SectionHeader>
-      <div className="space-y-2.5 text-xs">
-        <Row label="Payer">     <code className="font-mono text-white/85">{payer}</code></Row>
-        <Row label="Recipient"> <code className="font-mono text-white/85">{recipient}</code></Row>
-        <div className="flex items-baseline justify-between py-3 my-1 border-y border-white/5">
-          <span className="text-white/40">Amount</span>
-          <span>
-            <span className="text-3xl font-bold tracking-tight">{tokenAmount}</span>
-            <span className="text-sm text-white/55 ml-2">{token}</span>
-          </span>
-        </div>
-        <Row label="Chain">  <span className="text-white/85">{chainLabel}</span></Row>
-        <Row label="Method"> <code className="font-mono text-white/65 text-[11px]">{method}</code></Row>
-        {apiKeyTier && (
-          <Row label="API tier"><span className="text-white/85 capitalize">{apiKeyTier}</span></Row>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// Sandbox replacement for the on-chain proof section. We deliberately don't
-// link out to a block explorer (the txHash is fabricated and the explorer
-// will return "not found", which would dent trust). Instead we show the
-// fabricated hash inline with a plain note explaining what it is.
-function SimulatedNote({ txHash }: { txHash: string }) {
-  return (
-    <div className="px-7 py-5 border-t border-white/8">
-      <SectionHeader>Simulated transaction</SectionHeader>
-      <div className="space-y-2.5 text-xs">
-        <Row label="Stub hash">
-          <code className="font-mono text-white/55 break-all">{txHash}</code>
-        </Row>
-        <p className="text-[11px] text-white/45 leading-relaxed pt-1">
-          No on-chain transaction was broadcast. This receipt was issued from a
-          Q402 sandbox API key — the hash above is fabricated solely to keep
-          development and CI flows symmetrical with live mode. Block explorer
-          links are intentionally omitted.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function OnChainProof({
-  txHash, blockNumber, explorerName, explorerUrl, gasCostNative,
-}: {
-  txHash: string; blockNumber?: number;
-  explorerName: string; explorerUrl: string | null; gasCostNative?: string;
-}) {
-  return (
-    <div className="px-7 py-5 border-t border-white/8">
-      <SectionHeader>On-chain proof</SectionHeader>
-      <div className="space-y-2.5 text-xs">
-        <Row label="Tx hash">
-          <code className="font-mono text-white/85 break-all">{txHash}</code>
-        </Row>
-        {typeof blockNumber === "number" && (
-          <Row label="Block"><span className="text-white/85 font-mono">{blockNumber.toLocaleString()}</span></Row>
-        )}
-        {gasCostNative && (
-          <Row label="Gas (sponsored by Q402)">
-            <span className="text-white/85 font-mono">{gasCostNative}</span>
-          </Row>
-        )}
-        {explorerUrl && (
-          <a href={explorerUrl} target="_blank" rel="noopener noreferrer"
-             className="inline-flex items-center gap-1.5 mt-2 text-[11px] text-yellow/80 hover:text-yellow transition">
-            View on {explorerName} ↗
-          </a>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function DeliveryTrace({ webhook, sandbox, pollingNote }: {
-  webhook: Receipt["webhook"]; sandbox: boolean; pollingNote: string | null;
-}) {
-  return (
-    <div className="px-7 py-5 border-t border-white/8">
-      <div className="flex items-center justify-between mb-3">
-        <SectionHeader>Delivery trace</SectionHeader>
-        {pollingNote && (
-          <span className="text-[10px] text-yellow/70 font-medium">{pollingNote}</span>
-        )}
-      </div>
-      <ol className="space-y-2 text-xs">
-        {sandbox
-          ? <TraceStep state="muted" label="On-chain settlement" detail="Skipped (sandbox)" />
-          : <TraceStep state="done"  label="On-chain settlement" detail="Confirmed" />}
-        {!webhook.configured ? (
-          <TraceStep state="muted" label="Webhook delivery" detail="No webhook configured" />
-        ) : webhook.deliveryStatus === "pending" ? (
-          <TraceStep state="pending" label="Webhook delivery" detail="Dispatching…" />
-        ) : webhook.deliveryStatus === "delivered" ? (
-          <TraceStep state="done" label="Webhook delivery"
-                     detail={`Delivered · ${webhook.lastStatusCode ?? 200} · attempt ${webhook.attempts ?? 1}`} />
-        ) : (
-          <TraceStep state="failed" label="Webhook delivery"
-                     detail={`Failed after ${webhook.attempts ?? 0} attempts${webhook.lastError ? ` · ${webhook.lastError}` : ""}`} />
-        )}
-      </ol>
-      {webhook.payloadSha256 && (
-        <div className="mt-3 text-[10px] text-white/30 font-mono break-all">
-          payload sha256: {webhook.payloadSha256}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Footer({ onShare, shareTip, signedAt }: {
-  onShare: () => void; shareTip: string | null; signedAt: string;
-}) {
-  const issued = new Date(signedAt).toLocaleString("en-US", {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit", timeZoneName: "short",
-  });
-  return (
-    <div className="px-7 py-5 border-t border-white/8 flex items-center justify-between gap-3">
-      <div className="text-[10px] text-white/30 leading-snug">
-        Signed at<br/><span className="font-mono text-white/55">{issued}</span>
-      </div>
-      <div className="flex items-center gap-2">
-        {shareTip && <span className="text-[11px] text-yellow/85">{shareTip}</span>}
-        <button
-          onClick={onShare}
-          className="h-9 px-4 rounded-lg border border-white/15 text-xs text-white/80 hover:text-white hover:border-white/30 transition"
-        >
-          Copy link
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function SandboxBanner() {
-  return (
-    <div className="mb-4 rounded-2xl border-2 border-dashed border-orange-400/50 bg-orange-400/10 px-4 py-3 text-xs text-orange-200 flex items-center gap-3">
-      <span className="text-base">⚠</span>
-      <div>
-        <div className="font-semibold">SANDBOX — NOT A REAL SETTLEMENT</div>
-        <div className="text-orange-200/80 leading-relaxed">
-          This receipt was issued from a Q402 sandbox key. The transaction
-          hash is fabricated and no on-chain transfer occurred.
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Tiny UI primitives
-// ─────────────────────────────────────────────────────────────────────────────
-
-function SectionHeader({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="text-[10px] uppercase tracking-[0.2em] text-white/40 font-semibold mb-3">
-      {children}
-    </div>
-  );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <span className="text-white/40 shrink-0">{label}</span>
-      <span className="text-right truncate">{children}</span>
-    </div>
-  );
-}
-
-function TraceStep({
-  state, label, detail,
-}: { state: "done" | "pending" | "failed" | "muted"; label: string; detail: string }) {
-  const icon = state === "done"    ? <span className="text-yellow">✓</span>
-            :  state === "pending" ? <Spinner small />
-            :  state === "failed"  ? <span className="text-red-400">✗</span>
-            :                        <span className="text-white/30">○</span>;
-
-  const labelClass = state === "muted" ? "text-white/45" : "text-white/85";
-  const detailClass = state === "muted"   ? "text-white/30"
-                   :  state === "failed"  ? "text-red-300/80"
-                   :  state === "pending" ? "text-yellow/70"
-                   :                        "text-white/55";
-
-  return (
-    <li className="flex items-start gap-3">
-      <span className="w-4 mt-0.5 shrink-0 text-center">{icon}</span>
-      <div className="flex-1">
-        <div className={`text-xs font-semibold ${labelClass}`}>{label}</div>
-        <div className={`text-[11px] mt-0.5 ${detailClass}`}>{detail}</div>
-      </div>
-    </li>
-  );
-}
-
-function Spinner({ small = false }: { small?: boolean }) {
-  const size = small ? "w-3 h-3 border-[1.5px]" : "w-5 h-5 border-2";
-  return (
-    <span className={`inline-block ${size} border-yellow/60 border-t-yellow rounded-full animate-spin`} />
-  );
-}
 
 function shortAddr(a: string): string {
   return a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
+}
+
+function Spinner() {
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        width: 18, height: 18,
+        border: "2.5px solid rgba(15,29,53,0.15)",
+        borderTopColor: "var(--q-navy)",
+        borderRadius: "50%",
+        animation: "spin 0.7s linear infinite",
+      }}
+    />
+  );
 }

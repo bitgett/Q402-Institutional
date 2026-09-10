@@ -388,7 +388,7 @@ const inputStyle: React.CSSProperties = {
 // near-invisible (white-on-white). Pin a dark bg + light text per option so
 // the open dropdown is readable.
 const optionStyle: React.CSSProperties = {
-  background: "#0b1220",
+  background: v2.inputFill,
   color: v2.text,
 };
 

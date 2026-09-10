@@ -2,180 +2,225 @@
 /**
  * onboarding-render.test.tsx
  *
- * Behavioral render tests for the /onboarding page (SCA-422 Work Flow C).
- * These tests exercise real component logic via rendered output and user
- * interaction — not source-file string assertions.
+ * Render tests for the redesigned /onboarding page (SCA-690 Batch 3).
+ * The page is a server-driven state machine: state is set via ?state= param.
  *
  * Covered behaviors:
- *   - Auth gate: unauthenticated session → router.replace("/") redirect
- *   - Auth gate: authenticated session → step 1 (provision) renders
- *   - Step 1: POST /api/wallet/agentic/ensure called with correct URL + method
- *   - Step 1: fetch failure → error state renders
- *   - Step 1 → Step 2: successful provision + Continue click → funding step
- *   - Step 3 (monitoring preview): shows education step with "Go to Dashboard" CTA
+ *   - Default (no state param) → locked panel renders
+ *   - state=locked            → sign-in options panel renders
+ *   - state=processing        → spinner + progress list panel renders
+ *   - state=success           → API key panel renders with [PLACEHOLDER] keys
+ *   - state=error             → error panel renders with retry CTA
+ *   - state=retry             → retry-in-progress panel renders
+ *   - state=timeout           → 12s timeout panel renders
+ *   - Invalid state           → defaults to locked panel
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/react";
-import React from "react";
-import OnboardingPage from "../app/onboarding/page";
+import { render, screen, cleanup } from "@testing-library/react";
+import React, { Suspense } from "react";
 
 // ── Auto-cleanup after each test ──────────────────────────────────────────────
 afterEach(cleanup);
 
 // ── Next.js module mocks ──────────────────────────────────────────────────────
 
-const mockRouterPush = vi.fn();
-const mockRouterReplace = vi.fn();
+const mockUseSearchParams = vi.fn(() => new URLSearchParams(""));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-    replace: mockRouterReplace,
-  }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => mockUseSearchParams(),
+  usePathname: () => "/onboarding",
 }));
 
 vi.mock("next/link", () => ({
-  default: ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) =>
-    React.createElement("a", { href, className }, children),
+  default: ({
+    href,
+    children,
+    className,
+    style,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+    style?: React.CSSProperties;
+  }) => React.createElement("a", { href, className, style }, children),
 }));
+
+// ── Stub heavy Navbar / Footer components ─────────────────────────────────────
+vi.mock("@/app/components/Navbar", () => ({
+  default: () => React.createElement("nav", { "data-testid": "stub-navbar" }),
+}));
+vi.mock("@/app/components/Footer", () => ({
+  default: () => React.createElement("footer", { "data-testid": "stub-footer" }),
+}));
+
+// ── Import page AFTER mocks ───────────────────────────────────────────────────
+import OnboardingPage from "../app/onboarding/page";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function mockOk(body: unknown) {
-  return { ok: true, status: 200, json: async () => body } as unknown as Response;
-}
-
-function mockErr(status = 500) {
-  return { ok: false, status, json: async () => ({}) } as unknown as Response;
-}
-
-/** Valid EVM address used across tests. */
-const VALID_ADDR = "0xaAbBcCdDeEfF112233445566778899aAbBcCdDeE";
-const WALLET_ID = "wallet-abc-123";
-
-/** Mock fetch to return an authenticated session + successful wallet provision. */
-function mockAuthAndProvision() {
-  const mockFetch = vi.fn()
-    .mockResolvedValueOnce(mockOk({ authenticated: true, email: "user@example.com" }))
-    .mockResolvedValueOnce(mockOk({ wallet: { walletId: WALLET_ID, address: VALID_ADDR } }));
-  vi.stubGlobal("fetch", mockFetch);
-  return mockFetch;
-}
-
-/** Render the page and navigate to Step 3 (monitoring preview). */
-async function renderToWatchlistStep() {
-  mockAuthAndProvision();
-  render(React.createElement(OnboardingPage));
-
-  // Wait for wallet provision and click Continue to step 2
-  fireEvent.click(await screen.findByText(/Continue — Fund wallet/));
-
-  // Click Continue to step 3
-  fireEvent.click(await screen.findByText(/Continue — Set up monitoring/));
-
-  // Wait for watchlist step to appear
-  await screen.findByTestId("onboarding-step-watchlist");
+function renderPage(state?: string) {
+  mockUseSearchParams.mockReturnValue(new URLSearchParams(state ? `state=${state}` : ""));
+  // Wrap in Suspense to satisfy the Suspense boundary inside the component
+  return render(
+    React.createElement(
+      Suspense,
+      { fallback: null },
+      React.createElement(OnboardingPage),
+    ),
+  );
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-describe("Auth gate — unauthenticated redirect", () => {
-  it("calls router.replace('/') when /api/auth/me returns authenticated: false", async () => {
-    vi.clearAllMocks();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(mockOk({ authenticated: false })));
+describe("state=locked (default)", () => {
+  it("renders the sign-in panel with Google and email options", () => {
+    renderPage();
+    expect(screen.getByText(/Create your Q402 account/i)).toBeDefined();
+    expect(screen.getByText(/Continue with Google/i)).toBeDefined();
+    expect(screen.getByText(/Continue with email/i)).toBeDefined();
+    expect(screen.getByText(/Connect a wallet/i)).toBeDefined();
+  });
 
-    render(React.createElement(OnboardingPage));
+  it("renders perks list (Sandbox + live keys, Gas on us)", () => {
+    renderPage("locked");
+    expect(screen.getByText(/Sandbox \+ live keys/i)).toBeDefined();
+    expect(screen.getByText(/Gas on us/i)).toBeDefined();
+  });
 
-    await waitFor(() => {
-      expect(mockRouterReplace).toHaveBeenCalledWith("/");
-    });
+  it("shows the step 1 (Sign in) as active in the stepper", () => {
+    renderPage("locked");
+    // Stepper renders step labels
+    expect(screen.getByText(/^Sign in$/i)).toBeDefined();
+    expect(screen.getByText(/^Workspace$/i)).toBeDefined();
+    expect(screen.getByText(/^API keys$/i)).toBeDefined();
+    expect(screen.getByText(/^Live$/i)).toBeDefined();
+  });
+
+  it("does NOT render any other state panels", () => {
+    renderPage("locked");
+    expect(screen.queryByText(/Setting up your workspace/i)).toBeNull();
+    expect(screen.queryByText(/You're live/i)).toBeNull();
+    expect(screen.queryByText(/couldn't finish setup/i)).toBeNull();
+    expect(screen.queryByText(/Retrying setup/i)).toBeNull();
+    expect(screen.queryByText(/taking longer than expected/i)).toBeNull();
   });
 });
 
-describe("Auth gate — authenticated session", () => {
-  it("shows the wallet provision step (step 1) when session is valid", async () => {
-    vi.clearAllMocks();
-    mockAuthAndProvision();
+describe("state=processing", () => {
+  it("renders the processing panel with spinner description", () => {
+    renderPage("processing");
+    expect(screen.getByText(/Setting up your workspace/i)).toBeDefined();
+    expect(screen.getByText(/Provisioning your workspace/i)).toBeDefined();
+  });
 
-    render(React.createElement(OnboardingPage));
+  it("renders the progress list items", () => {
+    renderPage("processing");
+    expect(screen.getByText(/Account created/i)).toBeDefined();
+    expect(screen.getByText(/Generating sandbox and live API keys/i)).toBeDefined();
+  });
 
-    await waitFor(() => {
-      expect(screen.getByTestId("onboarding-step-provision")).toBeDefined();
-    });
+  it("renders the CTA button in disabled/setting-up state", () => {
+    renderPage("processing");
+    const btn = screen.getByRole("button", { name: /Setting up/i });
+    expect(btn).toBeDefined();
+    expect(btn.hasAttribute("disabled")).toBe(true);
   });
 });
 
-describe("Step 1 — wallet provision", () => {
-  it("calls POST /api/wallet/agentic/ensure with the correct URL and method", async () => {
-    vi.clearAllMocks();
-    const mockFetch = mockAuthAndProvision();
-
-    render(React.createElement(OnboardingPage));
-
-    await screen.findByTestId("onboarding-wallet-address");
-
-    const ensureCall = mockFetch.mock.calls.find(
-      ([url]: [string]) => url === "/api/wallet/agentic/ensure",
-    );
-    expect(ensureCall).toBeDefined();
-    expect(ensureCall![1]).toMatchObject({ method: "POST" });
+describe("state=success", () => {
+  it("renders the success panel with 'You're live.' headline", () => {
+    renderPage("success");
+    // The headline h2 contains "You're live." — check for the swipe span text
+    // using getAllByText since the parent h2 also matches the substring regex
+    expect(screen.getAllByText(/live\./i).length).toBeGreaterThan(0);
   });
 
-  it("displays wallet address after successful provision", async () => {
-    vi.clearAllMocks();
-    mockAuthAndProvision();
-
-    render(React.createElement(OnboardingPage));
-
-    await waitFor(() => {
-      const el = screen.getByTestId("onboarding-wallet-address");
-      expect(el.textContent).toBe(VALID_ADDR);
-    });
+  it("renders the sandbox key row", () => {
+    renderPage("success");
+    // Use getAllByText to handle parent containers that also contain the text
+    expect(screen.getAllByText(/Sandbox key/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Test mode/i).length).toBeGreaterThan(0);
   });
 
-  it("shows error state when provision fetch fails (non-2xx)", async () => {
-    vi.clearAllMocks();
-    vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(mockOk({ authenticated: true, email: "user@example.com" }))
-      .mockResolvedValueOnce(mockErr(500)));
+  it("renders the live key row", () => {
+    renderPage("success");
+    expect(screen.getAllByText(/Live key/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Handle with care/i).length).toBeGreaterThan(0);
+  });
 
-    render(React.createElement(OnboardingPage));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Could not provision your wallet/)).toBeDefined();
-    });
+  it("renders the next-steps navigation links", () => {
+    renderPage("success");
+    expect(screen.getAllByText(/Read the quickstart/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Install the MCP server/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Make a test payment/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Open dashboard/i).length).toBeGreaterThan(0);
   });
 });
 
-describe("Step transitions — provision → funding", () => {
-  it("advances to the funding step when user clicks Continue after provision", async () => {
-    vi.clearAllMocks();
-    mockAuthAndProvision();
+describe("state=error", () => {
+  it("renders the error panel headline", () => {
+    renderPage("error");
+    expect(screen.getByText(/couldn't finish setup/i)).toBeDefined();
+  });
 
-    render(React.createElement(OnboardingPage));
+  it("renders the error reason band", () => {
+    renderPage("error");
+    expect(screen.getByText(/Provisioning error/i)).toBeDefined();
+    expect(screen.getByText(/not a problem with your account/i)).toBeDefined();
+  });
 
-    fireEvent.click(await screen.findByText(/Continue — Fund wallet/));
+  it("renders 'Try again' CTA", () => {
+    renderPage("error");
+    expect(screen.getByRole("button", { name: /Try again/i })).toBeDefined();
+  });
 
-    await waitFor(() => {
-      expect(screen.getByTestId("onboarding-step-funding")).toBeDefined();
-    });
+  it("renders 'Contact support' link", () => {
+    renderPage("error");
+    expect(screen.getByText(/Contact support/i)).toBeDefined();
   });
 });
 
-describe("Step 3 — monitoring preview (education step)", () => {
-  it("renders the monitoring preview step with the watchlist testid", async () => {
-    vi.clearAllMocks();
-    await renderToWatchlistStep();
-
-    expect(screen.getByTestId("onboarding-step-watchlist")).toBeDefined();
+describe("state=retry", () => {
+  it("renders the retry panel headline", () => {
+    renderPage("retry");
+    expect(screen.getByText(/Retrying setup/i)).toBeDefined();
   });
 
-  it("shows 'Go to Dashboard' CTA (no address input — addresses are added on the dashboard)", async () => {
-    vi.clearAllMocks();
-    await renderToWatchlistStep();
+  it("renders the warn reason band", () => {
+    renderPage("retry");
+    expect(screen.getByText(/Previous attempt timed out/i)).toBeDefined();
+    expect(screen.getByText(/not create a duplicate workspace/i)).toBeDefined();
+  });
 
-    expect(screen.getByRole("button", { name: /Go to Dashboard/ })).toBeDefined();
-    expect(screen.queryByTestId("onboarding-watchlist-input")).toBeNull();
+  it("renders the attempt counter", () => {
+    renderPage("retry");
+    expect(screen.getByText(/Attempt 2 of 5/i)).toBeDefined();
+  });
+});
+
+describe("state=timeout (12s timeout state)", () => {
+  it("renders the timeout panel headline", () => {
+    renderPage("timeout");
+    expect(screen.getByText(/Setup is taking longer than expected/i)).toBeDefined();
+  });
+
+  it("renders the 12s timeout reason", () => {
+    renderPage("timeout");
+    expect(screen.getByText(/12-second timeout reached/i)).toBeDefined();
+  });
+
+  it("renders 'Retry' CTA", () => {
+    renderPage("timeout");
+    expect(screen.getByRole("button", { name: /^Retry/i })).toBeDefined();
+  });
+});
+
+describe("invalid state → defaults to locked", () => {
+  it("shows the locked panel for an unknown state value", () => {
+    renderPage("invalid-state-xyz");
+    expect(screen.getByText(/Create your Q402 account/i)).toBeDefined();
+    expect(screen.queryByText(/Setting up your workspace/i)).toBeNull();
   });
 });

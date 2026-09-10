@@ -1,97 +1,87 @@
 "use client";
 
 /**
- * /agents - Q402 Agent Wallet product page.
+ * /agents — Q402 Agent Wallet product page.
  *
- * Identity: a flat technical "datasheet" with editorial big-type, deliberately
- * NOT the marketing landing. The landing's signature motifs are all avoided here
- * on purpose: no radial corner glows, no grid overlay, no yellow->cyan glow
- * terminal, no glowing rounded bento cards with yellow icon chips, no hover-lift
- * everywhere, no gradient-clip "sheen" titles, no gradient CTA band. Instead:
- * a flat navy base, a sticky left index gutter, hairline section rules, sharp
- * 4px-radius bordered blocks with no shadow, solid-ink Space Grotesk headlines,
- * monospace tool tags, and restrained color (yellow for one accent word + the
- * primary CTA, cyan for signatures/tool tags). Palette stays navy + #F5C518 +
- * #5BC8FA. Brand mark comes from the shared Navbar / Footer.
+ * Direction A "Ledger" redesign: white base, navy ink, yellow (#FFDA00)
+ * as ONE scarce focal per screen (the .q-swipe headline underline).
+ * Zero cyan, zero old yellow, zero purple/violet.
  *
- * Every number/limit below is grounded in the real product (mcp-server tool
- * surface, app/lib/agentic-wallet*, contracts.manifest.json) as of 2026-06.
+ * Color system:
+ *   Background: var(--q-white) / #FFFFFF
+ *   Text:       var(--q-ink) / #0F1D35 and opacity variants
+ *   Accent:     var(--q-yellow) / #FFDA00 — ONLY the .q-swipe underline
  */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
 import { MCP_CLIENTS as CLIENTS } from "@/app/lib/mcp-clients";
 
-const INK = "#E6EAF2";
-const MUT = "rgba(230,234,242,0.60)";
-const MUT2 = "rgba(230,234,242,0.40)";
-const LINE = "rgba(255,255,255,0.11)";
-const HAIR = "rgba(255,255,255,0.07)";
-const YELLOW = "#F5C518";
-const CYAN = "#5BC8FA";
-
 const INSTALL_CMD = "npx -y @quackai/q402-mcp";
 
-// Hero key facts - the one place these headline numbers live.
+// Hero key facts
 const HERO_FACTS = [
-  { v: "46", label: "MCP tools" },
-  { v: "12", label: "EVM chains" },
-  { v: "$0", label: "gas per send" },
-  { v: "10", label: "wallets / owner" },
-];
+  { v: "12",  label: "EVM chains" },
+  { v: "$0",  label: "gas per send" },
+  { v: "10",  label: "wallets / owner" },
+] as const;
 
-
-// 01 - the safety model. The product's central differentiator, stated as spec.
+// Section 01 — Control
 const SAFETY = [
   {
+    idx: "01",
     term: "Intent-bound signatures",
     body: "Every spend carries a fresh owner signature over the exact chain, token, recipient and amount. A signature for one action can not be replayed as another, or against another wallet.",
   },
   {
+    idx: "02",
     term: "Per-transaction and daily caps",
     body: "Defaults of $200 per transaction and $500 per day, set per wallet, enforced server-side on every send and on every row of a batch. A runaway agent stays bounded.",
   },
   {
+    idx: "03",
     term: "Keys you actually hold",
     body: "Wallet keys are AES-GCM encrypted and bound to your account, exportable anytime with an audit log. Delete a wallet and it stays recoverable for 7 days.",
   },
   {
+    idx: "04",
     term: "Funds the server can not touch",
     body: "Gas deposits, revenue and the relayer hot wallet are three separate addresses. A server compromise can drain the operational gas float, never your deposits.",
   },
   {
+    idx: "05",
     term: "Idempotent settlement",
     body: "Single sends and batch payouts settle behind a per-wallet, per-chain lock against a one-time challenge, so a retried or duplicated call never moves funds twice.",
   },
   {
+    idx: "06",
     term: "Receipts you verify offline",
     body: "Every transfer returns a Trust Receipt. Recover the relayer signature from on-chain state to verify it yourself, with no Q402 API call in the loop.",
   },
 ];
 
-// 02 - one run: the request log (typed in) and the resulting receipt fields.
-const RUN_LOG: { text: string; kind?: "you" | "ok" | "out" }[] = [
-  { text: "agent: pay data provider 3.24 USDC", kind: "you" },
-  { text: 'q402_pay(chain:"bnb", token:"USDC", to:"0x9c..2f4a", amount:"3.24")', kind: "out" },
+// Section 02 — Proof
+const RUN_LOG: { text: string; kind?: "cmd" | "ok" | "out" }[] = [
+  { text: 'agent: pay data provider 3.24 USDC', kind: "out" },
+  { text: 'q402_pay(chain:"bnb", token:"USDC",', kind: "cmd" },
+  { text: '         to:"0x9c..2f4a", amount:"3.24")', kind: "cmd" },
   { text: "signing intent ......... ok", kind: "ok" },
   { text: "relayer sponsors gas ... ok", kind: "ok" },
   { text: "settled in one transaction", kind: "ok" },
   { text: "receipt rct_aB12cd34", kind: "ok" },
 ];
-const RECEIPT_FIELDS: { k: string; v: string; check?: boolean }[] = [
-  { k: "receiptId", v: "rct_aB12cd34" },
-  { k: "chain", v: "bnb" },
-  { k: "token", v: "USDC" },
-  { k: "amount", v: "3.24" },
-  { k: "method", v: "eip7702" },
+
+const RECEIPT_FIELDS = [
+  { k: "chain",     v: "bnb" },
+  { k: "token",     v: "USDC" },
+  { k: "amount",    v: "3.24" },
+  { k: "method",    v: "eip7702" },
   { k: "recipient", v: "0x9c..2f4a" },
-  { k: "signature", v: "verified offline", check: true },
 ];
 
-// 03 - capabilities, each with the real numbers and the tools behind it.
+// Section 03 — Capabilities
 const CAPS = [
   {
     title: "Single and batch pay",
@@ -125,247 +115,346 @@ const CAPS = [
   },
 ];
 
-// 04 - the full 46-tool surface, grouped like an API reference (5+3+2+1+7+4+3+4+1+3+6+4).
+// Section 04 — Tools  (5+3+2+1+7+4+3+4+1+3+6+4 = total)
 const TOOL_GROUPS = [
-  { label: "Setup and read", tools: ["q402_doctor", "q402_quote", "q402_balance", "q402_agentic_info", "q402_wallet_status"] },
-  { label: "Memory", tools: ["q402_memory_summary", "q402_vendor_history", "q402_agent_spend_report"] },
-  { label: "Pay", tools: ["q402_pay", "q402_batch_pay"] },
-  { label: "Receipts", tools: ["q402_receipt"] },
-  { label: "Recurring", tools: ["q402_recurring_list", "q402_recurring_create", "q402_recurring_fires", "q402_recurring_pause", "q402_recurring_resume", "q402_recurring_skip_next", "q402_recurring_cancel"] },
-  { label: "Yield", tools: ["q402_yield_reserves", "q402_yield_positions", "q402_yield_deposit", "q402_yield_withdraw"] },
-  { label: "Staking", tools: ["q402_stake", "q402_unstake", "q402_stake_positions"] },
-  { label: "Bridge", tools: ["q402_bridge_quote", "q402_bridge_send", "q402_bridge_history", "q402_bridge_gas_tank"] },
-  { label: "Delegation", tools: ["q402_clear_delegation"] },
-  { label: "Requests", tools: ["q402_request_create", "q402_request_status", "q402_request_pay"] },
-  { label: "Escrow", tools: ["q402_escrow_create", "q402_escrow_status", "q402_escrow_lock", "q402_escrow_release", "q402_escrow_refund", "q402_escrow_dispute"] },
-  { label: "RedStone triggers", tools: ["q402_redstone_feeds", "q402_redstone_trigger_create", "q402_redstone_trigger_list", "q402_redstone_trigger_cancel"] },
+  { label: "Setup & read",     count: 5,  tools: ["q402_doctor", "q402_quote", "q402_balance", "q402_agentic_info", "q402_wallet_status"] },
+  { label: "Memory",           count: 3,  tools: ["q402_memory_summary", "q402_vendor_history", "q402_agent_spend_report"] },
+  { label: "Pay",              count: 2,  tools: ["q402_pay", "q402_batch_pay"] },
+  { label: "Receipts",         count: 1,  tools: ["q402_receipt"] },
+  { label: "Recurring",        count: 7,  tools: ["q402_recurring_list", "q402_recurring_create", "q402_recurring_fires", "q402_recurring_pause", "q402_recurring_resume", "q402_recurring_skip_next", "q402_recurring_cancel"] },
+  { label: "Yield",            count: 4,  tools: ["q402_yield_reserves", "q402_yield_positions", "q402_yield_deposit", "q402_yield_withdraw"] },
+  { label: "Staking",          count: 3,  tools: ["q402_stake", "q402_unstake", "q402_stake_positions"] },
+  { label: "Bridge",           count: 4,  tools: ["q402_bridge_quote", "q402_bridge_send", "q402_bridge_history", "q402_bridge_gas_tank"] },
+  { label: "Delegation",       count: 1,  tools: ["q402_clear_delegation"] },
+  { label: "Requests",         count: 3,  tools: ["q402_request_create", "q402_request_status", "q402_request_pay"] },
+  { label: "Escrow",           count: 6,  tools: ["q402_escrow_create", "q402_escrow_status", "q402_escrow_lock", "q402_escrow_release", "q402_escrow_refund", "q402_escrow_dispute"] },
+  { label: "RedStone triggers", count: 4, tools: ["q402_redstone_feeds", "q402_redstone_trigger_create", "q402_redstone_trigger_list", "q402_redstone_trigger_cancel"] },
 ];
 
 const CHAINS = ["BNB", "Ethereum", "Arbitrum", "Avalanche", "Mantle", "X Layer", "Monad", "Scroll", "Injective", "Stable", "Base", "Robinhood"];
 
-// Distinct, restrained motion: a short rise with a different easing than the
-// landing's fadeUp signature, and it does not repeat on every tiny element.
-const rise = {
-  initial: { opacity: 0, y: 10 },
-  whileInView: { opacity: 1, y: 0 },
-  viewport: { amount: 0.2, once: true } as const,
-  transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const },
-};
+// ── page ────────────────────────────────────────────────────────────────────
 
 export default function AgentsPage() {
   return (
     <>
       <Navbar />
-      <main className="font-poppins" style={{ background: "linear-gradient(180deg, #070B14 0%, #0A0F1C 100%)", color: INK }}>
-        <div className="max-w-[1240px] mx-auto px-6 sm:px-8">
-          <Hero />
-          <Section index="01" label="Control" title={<>Autonomy with a leash <span style={{ color: YELLOW }}>you hold.</span></>} sub="An Agent Wallet your AI signs through, not your MetaMask. Six guarantees keep a self-driving agent bounded.">
-            <SafetySpec />
-          </Section>
-          <Section index="02" label="Proof" title="One tool call. Settled, gas sponsored." accent={CYAN} sub="A real pay flow and the Trust Receipt it returns. The receipt verifies offline against on-chain state.">
-            <RunBlock />
-          </Section>
-          <Section index="03" label="Capabilities" title="Well past a single payment.">
-            <CapabilityGrid />
-          </Section>
-          <Section index="04" label="46 tools" title="The whole surface, one package.">
-            <InstallBlock />
-            <ToolIndex />
-            <ChainStrip />
-          </Section>
-        </div>
+      <main style={{ background: "var(--q-white)", color: "var(--q-ink)" }}>
+        <Hero />
+        <SectionControl />
+        <SectionProof />
+        <SectionCapabilities />
+        <SectionTools />
+        <CtaBand />
       </main>
       <Footer />
     </>
   );
 }
 
-// Small inline checkmark (functional SVG, not an emoji glyph). ----------------
+// ── Hero ────────────────────────────────────────────────────────────────────
 
-function Check({ color = CYAN }: { color?: string }) {
+function Hero() {
   return (
-    <svg viewBox="0 0 16 16" className="inline-block w-3.5 h-3.5 ml-1.5 -translate-y-px" fill="none" aria-hidden>
-      <path d="M3 8.5l3 3 7-7.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+    <section className="q-page-hero hero-rise" style={{ paddingTop: 96, paddingBottom: 0 }}>
+      <div className="q-wrap">
+        {/* Eyebrow bracket label */}
+        <span
+          className="font-mono"
+          style={{
+            display: "block",
+            marginBottom: 20,
+            fontSize: 12,
+            fontWeight: 600,
+            letterSpacing: "0.06em",
+            color: "var(--q-ink-55)",
+          }}
+        >
+          [ Q402 / <b style={{ color: "var(--q-ink)", fontWeight: 700 }}>Agent Wallet</b> ]
+        </span>
 
-// Monospace tool tag - flat bordered, no fill, no glow (reads like inline code).
+        {/* H1 — ONE q-swipe focal */}
+        <h1
+          style={{
+            fontSize: "clamp(34px, 4.8vw, 62px)",
+            lineHeight: 1.05,
+            letterSpacing: "-0.032em",
+            fontWeight: 800,
+            margin: 0,
+            maxWidth: "15ch",
+            color: "var(--q-ink)",
+          }}
+        >
+          Let your agent hold a wallet,{" "}
+          <span className="q-swipe">not&nbsp;your&nbsp;keys.</span>
+        </h1>
 
-function Tool({ name }: { name: string }) {
-  return (
-    <span
-      className="font-mono text-[11px] leading-none px-1.5 py-1 rounded-[3px] border whitespace-nowrap"
-      style={{ borderColor: "rgba(91,200,250,0.26)", color: "rgba(91,200,250,0.92)" }}
-    >
-      {name}
-    </span>
-  );
-}
+        {/* Sub paragraph */}
+        <p
+          style={{
+            marginTop: 22,
+            fontSize: 18.5,
+            color: "var(--q-ink-70)",
+            lineHeight: 1.6,
+            maxWidth: "40em",
+          }}
+        >
+          Q402 Agent Wallets sign and settle on their own across 12 EVM chains, gasless, inside the
+          per-transaction and daily caps you set. Export the keys or delete the wallet anytime.
+        </p>
 
-// Section frame: sticky left index gutter + hairline top rule + content. ------
-
-function Section({
-  index,
-  label,
-  title,
-  sub,
-  accent = YELLOW,
-  children,
-}: {
-  index: string;
-  label: string;
-  title: React.ReactNode;
-  sub?: string;
-  accent?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="border-t py-16 lg:py-24" style={{ borderColor: HAIR }}>
-      <div className="grid lg:grid-cols-[92px_1fr] gap-7 lg:gap-12">
-        <div className="hidden lg:block">
-          <div className="sticky top-28 font-grotesk font-semibold text-2xl" style={{ color: "rgba(255,255,255,0.18)" }}>
-            {index}
-          </div>
+        {/* CTAs */}
+        <div style={{ display: "flex", gap: 12, marginTop: 30, flexWrap: "wrap" }}>
+          <Link
+            href="/dashboard"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: 15,
+              fontWeight: 600,
+              padding: "13px 22px",
+              borderRadius: "var(--q-radius-pill)",
+              background: "var(--q-navy)",
+              color: "#fff",
+              border: "1.5px solid transparent",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              textDecoration: "none",
+            }}
+          >
+            Open dashboard <span aria-hidden>&rarr;</span>
+          </Link>
+          <Link
+            href="/claude"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: 15,
+              fontWeight: 600,
+              padding: "13px 22px",
+              borderRadius: "var(--q-radius-pill)",
+              background: "transparent",
+              color: "var(--q-ink)",
+              border: "1.5px solid var(--q-line)",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              textDecoration: "none",
+            }}
+          >
+            Install the MCP
+          </Link>
         </div>
-        <div>
-          <motion.div {...rise} className="mb-9">
-            <div className="font-mono text-[11px] uppercase tracking-[0.3em] mb-5" style={{ color: accent }}>
-              [ {label} ]
+
+        {/* Facts grid */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            gap: 0,
+            marginTop: 46,
+            border: "1px solid var(--q-line)",
+            borderRadius: "var(--q-radius-md)",
+            overflow: "hidden",
+            boxShadow: "var(--q-shadow-sm)",
+            background: "var(--q-white)",
+          }}
+        >
+          {HERO_FACTS.map((f, i) => (
+            <div
+              key={f.label}
+              style={{
+                padding: "22px 24px",
+                borderRight: i < HERO_FACTS.length - 1 ? "1px solid var(--q-line-soft)" : "none",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 26,
+                  fontWeight: 800,
+                  letterSpacing: "-0.03em",
+                  color: "var(--q-ink)",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {f.v}
+              </div>
+              <div style={{ fontSize: 13, color: "var(--q-ink-55)", marginTop: 3 }}>
+                {f.label}
+              </div>
             </div>
-            <h2 className="font-grotesk font-semibold tracking-[-0.03em] leading-[1.05] text-[clamp(1.85rem,3.8vw,2.8rem)] max-w-[22ch]" style={{ color: INK }}>
-              {title}
-            </h2>
-            {sub && (
-              <p className="text-[15px] mt-4 max-w-[44rem] leading-relaxed" style={{ color: MUT }}>
-                {sub}
-              </p>
-            )}
-          </motion.div>
-          {children}
+          ))}
+        </div>
+
+        {/* Works-with strip */}
+        <div
+          style={{
+            marginTop: 28,
+            paddingBottom: 40,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            flexWrap: "wrap",
+          }}
+        >
+          <span
+            className="font-mono"
+            style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.22em", color: "var(--q-ink-40)" }}
+          >
+            Works with
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {CLIENTS.map((c) => (
+              <span
+                key={c.name}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 7,
+                  border: "1px solid var(--q-line-soft)",
+                  background: "var(--q-white)",
+                  padding: 4,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+                title={c.name}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={c.src}
+                  alt={c.name}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    filter: c.invert ? "invert(1)" : undefined,
+                  }}
+                />
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </section>
   );
 }
 
-// CTAs - pill buttons (a brand element, kept consistent across the site). ------
+// ── Section frame ────────────────────────────────────────────────────────────
 
-function PrimaryCta({ href, children }: { href: string; children: React.ReactNode }) {
+function SectionFrame({
+  index,
+  label,
+  title,
+  sub,
+  alt,
+  children,
+}: {
+  index: string;
+  label: string;
+  title: React.ReactNode;
+  sub?: string;
+  alt?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <Link
-      href={href}
-      className="group inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold font-grotesk text-navy bg-yellow hover:bg-yellow-hover transition-colors"
+    <section
+      style={{
+        padding: "var(--q-space-9) 0",
+        background: alt ? "var(--q-surface-alt)" : "var(--q-white)",
+      }}
     >
-      {children}
-      <span className="inline-block transition-transform group-hover:translate-x-1" aria-hidden>&rarr;</span>
-    </Link>
-  );
-}
-
-function SecondaryCta({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium font-grotesk border transition-colors hover:border-white/30"
-      style={{ borderColor: LINE, color: "rgba(230,234,242,0.9)" }}
-    >
-      {children}
-    </Link>
-  );
-}
-
-// Hero - type-forward, flat. No glows, no grid, no animated terminal. ---------
-
-function Hero() {
-  return (
-    <section className="pt-28 lg:pt-32 pb-14 lg:pb-20">
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
-        <div className="font-mono text-[11px] uppercase tracking-[0.34em] mb-7" style={{ color: MUT2 }}>
-          [ Q402 / Agent Wallet ]
-        </div>
-        <h1 className="font-grotesk font-semibold tracking-[-0.035em] leading-[0.98] text-[clamp(2.6rem,7vw,5.2rem)] max-w-[17ch]" style={{ color: INK }}>
-          Let your agent hold a wallet,{" "}
-          <span style={{ color: YELLOW }}>not your keys.</span>
-        </h1>
-        <p className="text-lg leading-relaxed mt-7 max-w-[40rem]" style={{ color: MUT }}>
-          Q402 Agent Wallets sign and settle on their own across 12 EVM chains, gasless, inside the
-          per-transaction and daily caps you set. Export the keys or delete the wallet anytime.
-        </p>
-        <div className="flex flex-wrap gap-3 mt-9">
-          <PrimaryCta href="/dashboard">Open dashboard</PrimaryCta>
-          <SecondaryCta href="/claude">Install the MCP</SecondaryCta>
-        </div>
-      </motion.div>
-
-      {/* Flat facts row + works-with, separated by a single hairline. */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.5, delay: 0.15 }}
-        className="mt-14 pt-9 border-t flex flex-col lg:flex-row lg:items-end lg:justify-between gap-8"
-        style={{ borderColor: HAIR }}
-      >
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-10 gap-y-6">
-          {HERO_FACTS.map((f) => (
-            <div key={f.label}>
-              <div className="font-mono font-medium leading-none text-[clamp(1.7rem,2.6vw,2.1rem)]" style={{ color: INK }}>
-                {f.v}
-              </div>
-              <div className="text-[11px] uppercase tracking-[0.16em] font-mono mt-2" style={{ color: MUT2 }}>
-                {f.label}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="text-[10px] uppercase tracking-[0.24em] font-mono" style={{ color: MUT2 }}>
-            Works with
+      <div className="q-wrap">
+        <div style={{ maxWidth: 760, marginBottom: 44 }}>
+          <span
+            className="font-mono"
+            style={{
+              display: "block",
+              marginBottom: 14,
+              fontSize: 12,
+              fontWeight: 600,
+              letterSpacing: "0.06em",
+              color: "var(--q-ink-55)",
+            }}
+          >
+            [ {index} &middot; <b style={{ color: "var(--q-ink)", fontWeight: 700 }}>{label}</b> ]
           </span>
-          <div className="flex items-center gap-2">
-            {CLIENTS.map((c) => (
-              <span key={c.name} className="w-7 h-7 rounded-[5px] bg-white p-1 flex items-center justify-center" title={c.name}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={c.src} alt={c.name} className={`w-full h-full object-contain ${c.invert ? "invert" : ""}`} />
-              </span>
-            ))}
-          </div>
+          <h2
+            style={{
+              fontSize: "clamp(30px, 3.4vw, 44px)",
+              lineHeight: 1.06,
+              letterSpacing: "-0.028em",
+              fontWeight: 700,
+              marginBottom: sub ? 14 : 0,
+              color: "var(--q-ink)",
+            }}
+          >
+            {title}
+          </h2>
+          {sub && (
+            <p style={{ fontSize: 18, color: "var(--q-ink-70)", margin: 0, lineHeight: 1.6 }}>
+              {sub}
+            </p>
+          )}
         </div>
-      </motion.div>
+        {children}
+      </div>
     </section>
   );
 }
 
-// 01 - safety spec: full-width numbered rows, big index, hairline dividers. ----
+// ── 01 Control ───────────────────────────────────────────────────────────────
 
-function SafetySpec() {
+function SectionControl() {
   return (
-    <div>
-      {SAFETY.map((s, i) => (
-        <motion.div
-          key={s.term}
-          {...rise}
-          className="grid md:grid-cols-[60px_minmax(0,17rem)_1fr] gap-4 md:gap-8 py-7 border-t items-start"
-          style={{ borderColor: HAIR }}
-        >
-          <div className="font-grotesk font-semibold leading-none text-3xl md:text-4xl" style={{ color: "rgba(255,255,255,0.16)" }}>
-            {String(i + 1).padStart(2, "0")}
+    <SectionFrame
+      index="01"
+      label="Control"
+      title="Autonomy with a leash you hold."
+      sub="An Agent Wallet your AI signs through, not your MetaMask. Six guarantees keep a self-driving agent bounded."
+    >
+      <style>{`
+        .q-control-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+        @media (max-width: 480px) { .q-control-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      `}</style>
+      <div className="q-control-grid">
+        {SAFETY.map((s) => (
+          <div
+            key={s.idx}
+            className="q-card"
+          >
+            <div
+              className="font-mono"
+              style={{ fontSize: 12, fontWeight: 700, color: "var(--q-ink-40)" }}
+            >
+              {s.idx}
+            </div>
+            <h3
+              style={{
+                margin: "12px 0 8px",
+                fontSize: 16.5,
+                letterSpacing: "-0.02em",
+                lineHeight: 1.3,
+                color: "var(--q-ink)",
+                overflowWrap: "break-word",
+              }}
+            >
+              {s.term}
+            </h3>
+            <p style={{ margin: 0, fontSize: 13.5, color: "var(--q-ink-70)", lineHeight: 1.55 }}>
+              {s.body}
+            </p>
           </div>
-          <div className="font-grotesk text-lg md:text-xl font-semibold tracking-[-0.01em]" style={{ color: INK }}>
-            {s.term}
-          </div>
-          <p className="text-[15px] leading-relaxed md:pt-0.5" style={{ color: MUT }}>
-            {s.body}
-          </p>
-        </motion.div>
-      ))}
-    </div>
+        ))}
+      </div>
+    </SectionFrame>
   );
 }
 
-// 02 - run block: flat log (typed) + flat receipt fields, no glow terminal. ----
+// ── 02 Proof ─────────────────────────────────────────────────────────────────
 
-function RunBlock() {
+function SectionProof() {
   const [visible, setVisible] = useState(0);
 
   useEffect(() => {
@@ -377,85 +466,211 @@ function RunBlock() {
     return () => clearTimeout(t);
   }, [visible]);
 
-  const logColor = (kind?: "you" | "ok" | "out") => {
-    if (kind === "you") return CYAN;
-    if (kind === "ok") return YELLOW;
-    if (kind === "out") return INK;
-    return MUT;
+  const lineColor = (kind?: "cmd" | "ok" | "out") => {
+    if (kind === "cmd") return "var(--q-ink)";
+    if (kind === "ok")  return "var(--q-ok)";
+    return "var(--q-ink-62)";
   };
 
   return (
-    <motion.div {...rise} className="grid lg:grid-cols-2 gap-4">
-      {/* Request log - flat, single thin top rule (not a yellow->cyan gradient). */}
-      <div className="border rounded-[4px] p-5 md:p-6 font-mono text-[13px] leading-relaxed" style={{ borderColor: LINE, background: "rgba(255,255,255,0.015)" }}>
-        <div className="h-px -mx-5 md:-mx-6 -mt-5 md:-mt-6 mb-5" style={{ background: "rgba(91,200,250,0.4)" }} />
-        <div className="text-[10px] uppercase tracking-[0.24em] mb-4" style={{ color: MUT2 }}>
-          mcp . q402_pay . request
-        </div>
-        <div className="space-y-1.5 min-h-[170px]">
-          {RUN_LOG.slice(0, visible).map((l, i) => (
-            <div key={i} style={{ color: logColor(l.kind) }}>
-              {l.kind === "you" && <span style={{ color: CYAN }}>$ </span>}
-              {l.kind === "out" && <span style={{ color: MUT2 }}>&gt; </span>}
-              {l.text}
-            </div>
-          ))}
-          {visible < RUN_LOG.length && <span className="inline-block w-2 h-4 align-middle" style={{ background: YELLOW }} />}
-        </div>
-      </div>
-
-      {/* Trust Receipt - flat field list, square corners. */}
-      <div className="border rounded-[4px] p-5 md:p-6 font-mono text-[13px]" style={{ borderColor: LINE, background: "rgba(255,255,255,0.015)" }}>
-        <div className="h-px -mx-5 md:-mx-6 -mt-5 md:-mt-6 mb-5" style={{ background: "rgba(245,197,24,0.4)" }} />
-        <div className="text-[10px] uppercase tracking-[0.24em] mb-4" style={{ color: MUT2 }}>
-          trust receipt . response
-        </div>
-        <div className="divide-y" style={{ borderColor: HAIR }}>
-          {RECEIPT_FIELDS.map((f) => (
-            <div key={f.k} className="flex items-center justify-between py-2.5" style={{ borderColor: HAIR }}>
-              <span style={{ color: MUT2 }}>{f.k}</span>
-              <span style={{ color: f.check ? CYAN : INK }}>
-                {f.v}
-                {f.check && <Check />}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </motion.div>
-  );
-}
-
-// 03 - capabilities: flat bordered blocks, no icon chips, no hover-lift. -------
-
-function CapabilityGrid() {
-  return (
-    <div className="grid md:grid-cols-2 gap-4">
-      {CAPS.map((c) => (
-        <motion.div
-          key={c.title}
-          {...rise}
-          className="border rounded-[4px] p-6 flex flex-col gap-4"
-          style={{ borderColor: LINE, background: "rgba(255,255,255,0.012)" }}
+    <SectionFrame
+      index="02"
+      label="Proof"
+      title="One tool call. Settled, gas sponsored."
+      sub="A real pay flow and the Trust Receipt it returns. The receipt verifies offline against on-chain state."
+      alt
+    >
+      <style>{`
+        .q-proof-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 28px; align-items: stretch; }
+        @media (max-width: 500px) { .q-proof-grid { grid-template-columns: minmax(0, 1fr); } }
+      `}</style>
+      <div className="q-proof-grid">
+        {/* Run log — navy panel */}
+        <div
+          style={{
+            background: "var(--q-navy)",
+            borderRadius: "var(--q-radius-md)",
+            boxShadow: "var(--q-shadow-md)",
+            overflow: "hidden",
+            border: "1px solid rgba(15,29,53,0.6)",
+          }}
         >
-          <h3 className="font-grotesk text-lg md:text-xl font-semibold tracking-[-0.01em]" style={{ color: INK }}>
-            {c.title}
-          </h3>
-          <p className="text-[14.5px] leading-relaxed" style={{ color: MUT }}>
-            {c.body}
-          </p>
-          <div className="flex flex-wrap gap-2 mt-auto pt-1">
-            {c.tools.map((t) => <Tool key={t} name={t} />)}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "11px 15px",
+              borderBottom: "1px solid var(--q-on-navy-line)",
+            }}
+          >
+            <span style={{ width: 10, height: 10, borderRadius: "50%", background: "rgba(255,255,255,0.16)", display: "inline-block" }} />
+            <span style={{ width: 10, height: 10, borderRadius: "50%", background: "rgba(255,255,255,0.16)", display: "inline-block" }} />
+            <span style={{ width: 10, height: 10, borderRadius: "50%", background: "rgba(255,255,255,0.16)", display: "inline-block" }} />
+            <span
+              className="font-mono"
+              style={{ marginLeft: 6, fontSize: 12, color: "var(--q-on-navy-55)" }}
+            >
+              agent run log
+            </span>
           </div>
-        </motion.div>
-      ))}
-    </div>
+          <div
+            className="font-mono"
+            style={{
+              padding: "18px 20px",
+              fontSize: 13,
+              lineHeight: 1.8,
+              color: "var(--q-on-navy-70)",
+              minHeight: 180,
+            }}
+          >
+            {RUN_LOG.slice(0, visible).map((l, i) => (
+              <div key={i} style={{ color: lineColor(l.kind) }}>
+                {l.kind === "cmd" && (
+                  <span style={{ color: "rgba(255,255,255,0.35)" }}>&gt; </span>
+                )}
+                {l.text}
+              </div>
+            ))}
+            {visible < RUN_LOG.length && (
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 8,
+                  height: 16,
+                  background: "var(--q-on-navy-55)",
+                  verticalAlign: "middle",
+                }}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Trust Receipt — navy panel */}
+        <div
+          style={{
+            background: "var(--q-navy)",
+            borderRadius: "var(--q-radius-lg)",
+            boxShadow: "var(--q-shadow-lg)",
+            color: "var(--q-on-navy)",
+            padding: "24px 24px 22px",
+          }}
+          className="font-mono"
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingBottom: 14,
+              borderBottom: "1px dashed var(--q-on-navy-line)",
+            }}
+          >
+            <span style={{ fontFamily: "var(--q-font-sans)", fontSize: 13, fontWeight: 700, color: "#fff" }}>
+              Trust Receipt
+            </span>
+            <span style={{ fontSize: 12, color: "var(--q-on-navy-55)" }}>rct_aB12cd34</span>
+          </div>
+          <div style={{ padding: "14px 0", display: "grid", gap: 10 }}>
+            {RECEIPT_FIELDS.map((f) => (
+              <div
+                key={f.k}
+                style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}
+              >
+                <span style={{ color: "var(--q-on-navy-55)" }}>{f.k}</span>
+                <span style={{ color: "#fff" }}>{f.v}</span>
+              </div>
+            ))}
+          </div>
+          <div
+            style={{
+              borderTop: "1px dashed var(--q-on-navy-line)",
+              paddingTop: 14,
+              display: "flex",
+              gap: 11,
+              alignItems: "center",
+            }}
+          >
+            <span
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 8,
+                background: "rgba(255,218,0,0.16)",
+                color: "var(--q-yellow)",
+                display: "grid",
+                placeItems: "center",
+                fontWeight: 800,
+                flexShrink: 0,
+                fontFamily: "var(--q-font-sans)",
+              }}
+            >
+              ✓
+            </span>
+            <span style={{ fontSize: 12.5, color: "var(--q-on-navy-55)" }}>
+              <b style={{ color: "#fff", display: "block", fontSize: 13 }}>Signature verified offline</b>
+              Recovered from on-chain state
+            </span>
+          </div>
+        </div>
+      </div>
+    </SectionFrame>
   );
 }
 
-// 04 - install: one command, every client. Flat block with a copy affordance.
+// ── 03 Capabilities ──────────────────────────────────────────────────────────
 
-function InstallBlock() {
+function SectionCapabilities() {
+  return (
+    <SectionFrame
+      index="03"
+      label="Capabilities"
+      title="Well past a single payment."
+    >
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+          gap: 16,
+        }}
+      >
+        {CAPS.map((c) => (
+          <div key={c.title} className="q-card">
+            <h3 style={{ margin: "0 0 8px", fontSize: 17, letterSpacing: "-0.02em", color: "var(--q-ink)" }}>
+              {c.title}
+            </h3>
+            <p style={{ margin: "0 0 14px", fontSize: 14, color: "var(--q-ink-70)", lineHeight: 1.55 }}>
+              {c.body}
+            </p>
+            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+              {c.tools.map((t) => (
+                <span
+                  key={t}
+                  className="font-mono"
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--q-ink-62)",
+                    background: "var(--q-surface-alt)",
+                    border: "1px solid var(--q-line-soft)",
+                    borderRadius: 6,
+                    padding: "2px 8px",
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {t}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </SectionFrame>
+  );
+}
+
+// ── 04 Tools ─────────────────────────────────────────────────────────────────
+
+function SectionTools() {
   const [copied, setCopied] = useState(false);
 
   const copy = () => {
@@ -470,83 +685,279 @@ function InstallBlock() {
   }, [copied]);
 
   return (
-    <motion.div
-      {...rise}
-      className="border rounded-[4px] p-6 md:p-7 mb-12 flex flex-col md:flex-row md:items-center md:justify-between gap-6"
-      style={{ borderColor: LINE, background: "rgba(255,255,255,0.015)" }}
+    <SectionFrame
+      index="04"
+      label="MCP toolkit"
+      title="The whole surface, one package."
+      alt
     >
-      <div>
-        <div className="flex items-center gap-3 mb-2">
-          <span className="font-mono text-[11px]" style={{ color: MUT2 }}>01</span>
-          <h3 className="font-grotesk text-lg md:text-xl font-semibold tracking-[-0.01em]" style={{ color: INK }}>
-            Install Q402 MCP
-          </h3>
+      <style>{`
+        .q-tools-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 40px; align-items: start; }
+        @media (max-width: 540px) { .q-tools-grid { grid-template-columns: minmax(0, 1fr); } }
+      `}</style>
+      <div className="q-tools-grid">
+        {/* Left: install command + chain strip */}
+        <div>
+          {/* Code block */}
+          <div
+            style={{
+              background: "var(--q-navy)",
+              borderRadius: "var(--q-radius-md)",
+              boxShadow: "var(--q-shadow-md)",
+              overflow: "hidden",
+              border: "1px solid rgba(15,29,53,0.6)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "11px 15px",
+                borderBottom: "1px solid var(--q-on-navy-line)",
+              }}
+            >
+              <span
+                className="font-mono"
+                style={{ fontSize: 12, color: "var(--q-on-navy-55)", flex: 1 }}
+              >
+                install
+              </span>
+              <button
+                type="button"
+                onClick={copy}
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  color: copied ? "var(--q-yellow)" : "var(--q-on-navy-70)",
+                  border: "1px solid var(--q-on-navy-line)",
+                  borderRadius: 7,
+                  padding: "4px 10px",
+                  background: "transparent",
+                  cursor: "pointer",
+                  fontFamily: "var(--q-font-sans)",
+                }}
+                aria-label="Copy install command"
+              >
+                {copied ? "Copied!" : "Copy"}
+              </button>
+            </div>
+            <div
+              className="font-mono"
+              style={{ padding: "18px 20px", fontSize: 13, lineHeight: 1.8, color: "var(--q-on-navy-70)" }}
+            >
+              <span style={{ color: "#fff", fontWeight: 700 }}>npx -y @quackai/q402-mcp</span>
+            </div>
+          </div>
+
+          {/* Chain strip */}
+          <div
+            style={{
+              marginTop: 26,
+              borderTop: "1px solid var(--q-line-soft)",
+              borderBottom: "1px solid var(--q-line-soft)",
+              padding: "22px 0",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                color: "var(--q-ink-62)",
+                marginBottom: 14,
+              }}
+            >
+              12 chains &middot; settled in stablecoins
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+              {CHAINS.map((c) => (
+                <span
+                  key={c}
+                  className="font-mono"
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: "var(--q-ink-70)",
+                    padding: "6px 13px",
+                    border: "1px solid var(--q-line)",
+                    borderRadius: "var(--q-radius-pill)",
+                    background: "var(--q-white)",
+                  }}
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+          </div>
+          <p
+            style={{
+              fontSize: 13,
+              marginTop: 16,
+              color: "var(--q-ink-55)",
+              lineHeight: 1.6,
+            }}
+          >
+            12 chains &middot; USDC / USDT &middot; USDG on Robinhood &middot; RLUSD on Ethereum
+          </p>
         </div>
-        <p className="text-[14.5px] leading-relaxed max-w-[36rem]" style={{ color: MUT }}>
-          One package, every MCP client. Same surface in Claude, Codex, Cursor, Cline.
-        </p>
+
+        {/* Right: tool groups */}
+        <div style={{ columns: 2, columnGap: 34 }}>
+          {TOOL_GROUPS.map((g) => (
+            <div key={g.label} style={{ breakInside: "avoid", marginBottom: 20 }}>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: "var(--q-ink)",
+                  marginBottom: 7,
+                  display: "flex",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span>{g.label}</span>
+                <span
+                  className="font-mono"
+                  style={{ color: "var(--q-ink-40)", fontWeight: 600 }}
+                >
+                  {g.count}
+                </span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                {g.tools.map((t) => (
+                  <code
+                    key={t}
+                    className="font-mono"
+                    style={{
+                      fontSize: 11,
+                      color: "var(--q-ink-70)",
+                      background: "var(--q-surface-alt)",
+                      border: "1px solid var(--q-line-soft)",
+                      borderRadius: 5,
+                      padding: "2px 6px",
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    {t}
+                  </code>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="flex items-center gap-2.5 shrink-0">
-        <code
-          className="font-mono text-[13.5px] px-4 py-3 rounded-[4px] border"
-          style={{ borderColor: LINE, background: "rgba(7,11,20,0.6)", color: INK }}
-        >
-          <span style={{ color: MUT2 }}>$ </span>
-          {INSTALL_CMD}
-        </code>
-        <button
-          type="button"
-          onClick={copy}
-          aria-label="Copy install command"
-          className="font-mono text-[11px] uppercase tracking-[0.14em] px-3 py-3 rounded-[4px] border transition-colors hover:border-white/30"
-          style={{ borderColor: LINE, color: copied ? CYAN : MUT }}
-        >
-          {copied ? "copied" : "copy"}
-          {copied && <Check />}
-        </button>
-      </div>
-    </motion.div>
+    </SectionFrame>
   );
 }
 
-// 04 - tool index: grouped mono columns, like an API reference. ---------------
+// ── CTA Band ─────────────────────────────────────────────────────────────────
 
-function ToolIndex() {
+function CtaBand() {
   return (
-    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-9">
-      {TOOL_GROUPS.map((g) => (
-        <motion.div key={g.label} {...rise}>
-          <div className="flex items-baseline justify-between mb-3 pb-2 border-b" style={{ borderColor: HAIR }}>
-            <span className="font-mono text-[11px] uppercase tracking-[0.2em]" style={{ color: YELLOW }}>{g.label}</span>
-            <span className="font-mono text-[11px]" style={{ color: MUT2 }}>{g.tools.length}</span>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            {g.tools.map((t) => (
-              <span key={t} className="font-mono text-[12.5px]" style={{ color: MUT }}>{t}</span>
-            ))}
-          </div>
-        </motion.div>
-      ))}
+    <div
+      style={{
+        background: "var(--q-navy)",
+        borderRadius: 28,
+        margin: "0 24px 90px",
+        padding: "62px 48px",
+        textAlign: "center",
+        boxShadow: "var(--q-shadow-lg)",
+        position: "relative",
+        overflow: "hidden",
+        color: "var(--q-on-navy)",
+      }}
+    >
+      {/* subtle yellow glow in corner — decorative, not a focal */}
+      <div
+        aria-hidden
+        style={{
+          position: "absolute",
+          right: -60,
+          top: -60,
+          width: 220,
+          height: 220,
+          borderRadius: "50%",
+          background: "radial-gradient(circle, rgba(255,218,0,0.10), transparent 70%)",
+          pointerEvents: "none",
+        }}
+      />
+      <span
+        className="font-mono"
+        style={{
+          display: "block",
+          marginBottom: 12,
+          fontSize: 12,
+          fontWeight: 600,
+          letterSpacing: "0.06em",
+          color: "var(--q-on-navy-55)",
+        }}
+      >
+        [ Get started ]
+      </span>
+      <h2
+        style={{
+          color: "#fff",
+          fontSize: "clamp(30px, 4vw, 44px)",
+          letterSpacing: "-0.028em",
+          fontWeight: 700,
+          margin: "0 0 8px",
+        }}
+      >
+        Give your agent a wallet.
+      </h2>
+      <p
+        style={{
+          color: "var(--q-on-navy-70)",
+          fontSize: 16.5,
+          margin: "0 auto 26px",
+          maxWidth: "36em",
+          lineHeight: 1.6,
+        }}
+      >
+        Open the dashboard to provision an Agent Wallet, or install the MCP and ask your AI to set it up.
+      </p>
+      <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+        <Link
+          href="/dashboard"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 15,
+            fontWeight: 600,
+            padding: "13px 22px",
+            borderRadius: "var(--q-radius-pill)",
+            background: "#fff",
+            color: "var(--q-navy)",
+            border: "1.5px solid transparent",
+            textDecoration: "none",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Open dashboard <span aria-hidden>&rarr;</span>
+        </Link>
+        <Link
+          href="/claude"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 15,
+            fontWeight: 600,
+            padding: "13px 22px",
+            borderRadius: "var(--q-radius-pill)",
+            background: "transparent",
+            color: "#fff",
+            border: "1.5px solid var(--q-on-navy-line)",
+            textDecoration: "none",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Install the MCP
+        </Link>
+      </div>
     </div>
   );
 }
-
-// Chains + tokens support strip (flat, mono). --------------------------------
-
-function ChainStrip() {
-  return (
-    <motion.div {...rise} className="mt-12 pt-8 border-t" style={{ borderColor: HAIR }}>
-      <div className="font-mono text-[11px] uppercase tracking-[0.24em] mb-4" style={{ color: MUT2 }}>
-        12 chains . USDC / USDT . USDG on Robinhood . RLUSD on Ethereum
-      </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-2">
-        {CHAINS.map((c) => (
-          <span key={c} className="font-mono text-[13px] px-2.5 py-1 rounded-[3px] border" style={{ borderColor: LINE, color: MUT }}>
-            {c}
-          </span>
-        ))}
-      </div>
-    </motion.div>
-  );
-}
-

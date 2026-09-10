@@ -21,6 +21,7 @@ import { NextRequest } from "next/server";
 
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }),
+  usePathname: vi.fn(() => "/trust/0x0000000000000000000000000000000000000000"),
 }));
 
 vi.mock("next/link", () => ({

@@ -1,42 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Poppins, JetBrains_Mono, Bricolage_Grotesque, Space_Grotesk } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import Providers from "./components/Providers";
 import SignupSourceCapture from "./components/SignupSourceCapture";
-
-const poppins = Poppins({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
-  variable: "--font-poppins",
-  display: "swap",
-});
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
   variable: "--font-mono",
-  display: "swap",
-});
-
-// Display font for hero headlines + section headers. Bricolage Grotesque is a
-// modern industrial-grotesque with strong contrast at large sizes — pairs well
-// with Poppins body text without overlap. Loaded on every page via the html
-// className but only opt-in via `font-display` / inline var(--font-display).
-const bricolage = Bricolage_Grotesque({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-// Editorial display face for the /agents product page only. Space Grotesk is a
-// geometric grotesk that reads colder and more technical than Bricolage at large
-// sizes, so /agents gets its own big-type voice without echoing the landing.
-// Loaded site-wide via the html var, but only /agents opts in via font-grotesk.
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-grotesk",
   display: "swap",
 });
 
@@ -76,8 +47,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${poppins.variable} ${jetbrainsMono.variable} ${bricolage.variable} ${spaceGrotesk.variable}`}>
-      <body className="font-poppins antialiased bg-navy text-white">
+    <html lang="en" className={jetbrainsMono.variable}>
+      <body className="antialiased">
         <SignupSourceCapture />
         <Providers>
           {children}

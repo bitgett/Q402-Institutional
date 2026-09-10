@@ -1,3 +1,4 @@
+import "./console.css";
 import type { ReactNode } from "react";
 import { DM_Sans, Space_Grotesk } from "next/font/google";
 

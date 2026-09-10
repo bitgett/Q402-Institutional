@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" width="112" height="112">
+<!-- Dark-surface cut: Settlement Tile glyph only. No outer tile. Transparent background. -->
+<!-- Glyph scaled 96/59 = 1.627x so it fills the same 96u bounding box the outer tile occupied. -->
+<path d="M 19.5,0 L 76.5,0 Q 96,0 96,19.5 L 96,96 L 19.5,96 Q 0,96 0,76.5 L 0,19.5 Q 0,0 19.5,0 Z M 35,35 L 35,61 L 61,61 L 61,35 Z" fill-rule="evenodd" fill="#FFFFFF" transform="translate(8,8)"/>
+</svg>

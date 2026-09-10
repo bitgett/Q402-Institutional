@@ -1,28 +1,12 @@
 import { ImageResponse } from "next/og";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
-// Node.js runtime — the edge bundle exceeded Vercel's 1 MB edge-function limit
-// after the Next 16 / React 19 upgrade. OG image generation is not latency-sensitive.
+// Node.js runtime — not latency-sensitive, OG image prerenders at build time.
 export const runtime = "nodejs";
-export const alt = "Q402 Agentic Wallet | Gasless payments for AI agents";
+export const alt = "Q402 — Stablecoin payments with zero gas";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-// Poppins is the site's body + brand wordmark face (see app/layout.tsx). Satori
-// cannot read the woff2 next/font cache, so the static TTFs are co-located under
-// app/_fonts and read off disk. On the Node runtime the `new URL(..., import.meta.url)`
-// + fetch pattern resolves to an unfetchable relative path, so we read the bytes
-// directly; the route prerenders to a static PNG at build time. next.config's
-// outputFileTracingIncludes ships the fonts in case the route is served dynamically.
 export default async function Image() {
-  const fontDir = join(process.cwd(), "app", "_fonts");
-  const [extraBold, bold, semiBold] = await Promise.all([
-    readFile(join(fontDir, "Poppins-ExtraBold.ttf")),
-    readFile(join(fontDir, "Poppins-Bold.ttf")),
-    readFile(join(fontDir, "Poppins-SemiBold.ttf")),
-  ]);
-
   return new ImageResponse(
     (
       <div
@@ -32,67 +16,147 @@ export default async function Image() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: "78px 80px",
-          fontFamily: "Poppins",
-          background: "linear-gradient(140deg, #16345c 0%, #0b1729 50%, #060c17 100%)",
+          padding: "64px 72px",
+          background: "#0F1D35",
           position: "relative",
+          fontFamily: "system-ui, sans-serif",
+          overflow: "hidden",
         }}
       >
-        {/* Soft gold glow — brand accent, top-right */}
+        {/* Ledger-grid texture */}
         <div
           style={{
             position: "absolute",
-            top: "-180px",
-            right: "-140px",
-            width: "620px",
-            height: "620px",
-            borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(247,202,22,0.18) 0%, transparent 70%)",
+            inset: 0,
             display: "flex",
+            opacity: 0.04,
           }}
-        />
+        >
+          {/* Vertical lines */}
+          {[...Array(16)].map((_, i) => (
+            <div
+              key={i}
+              style={{
+                position: "absolute",
+                top: 0, bottom: 0,
+                left: `${(i + 1) * (1200 / 17)}px`,
+                width: 1,
+                background: "#FFFFFF",
+                display: "flex",
+              }}
+            />
+          ))}
+          {/* Horizontal lines */}
+          {[...Array(9)].map((_, i) => (
+            <div
+              key={i}
+              style={{
+                position: "absolute",
+                left: 0, right: 0,
+                top: `${(i + 1) * (630 / 10)}px`,
+                height: 1,
+                background: "#FFFFFF",
+                display: "flex",
+              }}
+            />
+          ))}
+        </div>
 
-        {/* Top-left: the Navbar logo lockup — mark + Q402 + divider + by Quack AI */}
-        <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+        {/* Top: Q402 brand + tag */}
+        <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+          {/* Q mark */}
           <div
             style={{
               display: "flex",
-              width: "56px",
-              height: "56px",
+              width: "52px",
+              height: "52px",
               borderRadius: "13px",
-              background: "#F5C518",
+              background: "#FFFFFF",
               alignItems: "center",
               justifyContent: "center",
-              boxShadow: "0 0 24px rgba(245,197,24,0.45)",
             }}
           >
-            <div style={{ display: "flex", width: "24px", height: "24px", borderRadius: "5px", background: "rgba(7,16,31,0.9)" }} />
+            <span style={{ color: "#0F1D35", fontSize: "28px", fontWeight: 900, lineHeight: 1 }}>Q</span>
           </div>
-          <span style={{ color: "#F5C518", fontSize: "44px", fontWeight: 700, letterSpacing: "-1.5px" }}>Q402</span>
-          <div style={{ display: "flex", width: "2px", height: "30px", borderRadius: "1px", background: "rgba(255,255,255,0.20)" }} />
-          <span style={{ color: "rgba(255,255,255,0.52)", fontSize: "25px", fontWeight: 600 }}>by Quack AI</span>
+          <span style={{ color: "#FFFFFF", fontSize: "42px", fontWeight: 700, letterSpacing: "-1.5px" }}>
+            Q402
+          </span>
+          <div style={{ display: "flex", width: "2px", height: "28px", borderRadius: "1px", background: "rgba(255,255,255,0.20)" }} />
+          <span style={{
+            color: "rgba(255,255,255,0.65)",
+            fontSize: "16px",
+            fontWeight: 600,
+            letterSpacing: "2px",
+            textTransform: "uppercase",
+          }}>
+            Gasless settlement
+          </span>
         </div>
 
-        {/* Bottom-left: gold eyebrow + two-line headline */}
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "22px" }}>
-            <div style={{ display: "flex", width: "32px", height: "4px", borderRadius: "2px", background: "#F5C518" }} />
-            <span style={{ color: "#F5C518", fontSize: "25px", fontWeight: 600, letterSpacing: "4px" }}>AGENTIC WALLET</span>
+        {/* Middle: headline with ONE yellow element — "zero gas" swipe */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+          <div style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            fontSize: "62px",
+            fontWeight: 800,
+            letterSpacing: "-2.5px",
+            lineHeight: 1.05,
+            color: "#FFFFFF",
+          }}>
+            <span>Stablecoin payments with&nbsp;</span>
+            <span
+              style={{
+                position: "relative",
+                display: "flex",
+                color: "#FFFFFF",
+              }}
+            >
+              {/* Yellow swipe = SINGLE focal */}
+              <span style={{
+                position: "absolute",
+                left: 0, right: 0,
+                bottom: "0.05em",
+                height: "0.17em",
+                background: "#FFDA00",
+                zIndex: 0,
+                borderRadius: "2px",
+              }} />
+              <span style={{ position: "relative", zIndex: 1 }}>zero gas</span>
+            </span>
+            <span>.</span>
           </div>
-          <div style={{ display: "flex", alignItems: "baseline", fontSize: "60px", fontWeight: 800, letterSpacing: "-2px", whiteSpace: "nowrap" }}>
-            <span style={{ color: "#ffffff" }}>Gasless payments for</span>
-            <span style={{ color: "#F5C518", marginLeft: "17px" }}>AI agents</span>
+        </div>
+
+        {/* Bottom: chain icons + URL */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            {["ETH", "BNB", "BASE", "ARB", "AVAX", "SCROLL", "+6"].map((ch) => (
+              <div key={ch} style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "38px",
+                height: "38px",
+                borderRadius: "50%",
+                background: "rgba(255,255,255,0.10)",
+                border: "1px solid rgba(255,255,255,0.15)",
+                fontSize: "10px",
+                fontWeight: 700,
+                color: "rgba(255,255,255,0.65)",
+                letterSpacing: "-0.2px",
+              }}>
+                {ch}
+              </div>
+            ))}
           </div>
+          <span style={{ color: "rgba(255,255,255,0.40)", fontSize: "18px", fontWeight: 500 }}>
+            q402.quack.ai
+          </span>
         </div>
       </div>
     ),
-    {
-      ...size,
-      fonts: [
-        { name: "Poppins", data: extraBold, weight: 800, style: "normal" },
-        { name: "Poppins", data: bold, weight: 700, style: "normal" },
-        { name: "Poppins", data: semiBold, weight: 600, style: "normal" },
-      ],
-    },
+    size,
   );
 }

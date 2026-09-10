@@ -48,7 +48,7 @@ export const v2 = {
   toggleKnob: "#748096",
   toastBg: "#edf1f5",
   toastText: "#0b1422",
-  markInner: "#0B1220", // logo inner square
+  markInner: "#07101f", // logo inner square
   actionText: "#101722", // primary action / scope-active text
   yieldBtnText: "#06150f",
 } as const;

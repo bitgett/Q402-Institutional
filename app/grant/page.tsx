@@ -3,12 +3,9 @@
 /**
  * /grant - Q402 grant program application.
  *
- * Shares the /agents + /claude design language (flat technical datasheet,
- * Space Grotesk, sticky numbered index gutter, hairline section rules, navy +
- * #F5C518 + #5BC8FA only) so the product pages read as one family. Its own
- * composition fits the job: tiers, why-build-on-Q402, and an application form
- * that POSTs to /api/grant. No marketing-landing motifs (corner glows, gradient
- * sheen titles), and only the house accent colors.
+ * Direction A Ledger design: white base (#FFFFFF), navy ink (--q-ink / #0F1D35),
+ * ONE yellow q-swipe focal in H1, zero cyan, zero violet, zero old-yellow.
+ * Form POSTs to /api/grant.
  */
 
 import Link from "next/link";
@@ -17,28 +14,19 @@ import { motion, AnimatePresence } from "framer-motion";
 import Navbar from "@/app/components/Navbar";
 import Footer from "@/app/components/Footer";
 
-const INK = "#E6EAF2";
-const MUT = "rgba(230,234,242,0.60)";
-const MUT2 = "rgba(230,234,242,0.40)";
-const LINE = "rgba(255,255,255,0.11)";
-const HAIR = "rgba(255,255,255,0.07)";
-const YELLOW = "#F5C518";
-const CYAN = "#5BC8FA";
-
 const TIERS = [
   {
     name: "Seed",
     credit: "$500",
     txs: "Up to 10,000 txs",
-    accent: YELLOW,
     desc: "Early-stage projects exploring gasless and agentic UX.",
     perks: ["$500 relay credit", "Priority support", "Q402 partner badge"],
+    featured: false,
   },
   {
     name: "Builder",
     credit: "$2,000",
     txs: "Up to 50,000 txs",
-    accent: YELLOW,
     desc: "Live products scaling gasless and agent payments.",
     perks: ["$2,000 relay credit", "Co-marketing opportunity", "Direct Telegram line", "Custom chain config"],
     featured: true,
@@ -47,9 +35,9 @@ const TIERS = [
     name: "Ecosystem",
     credit: "Custom",
     txs: "Unlimited",
-    accent: CYAN,
     desc: "Strategic partners and infrastructure builders.",
     perks: ["Custom credit pool", "Revenue share model", "Joint press release", "Board advisory access"],
+    featured: false,
   },
 ];
 
@@ -60,7 +48,7 @@ const WHY = [
   },
   {
     title: "Gasless for your users. And for their agents.",
-    body: "EIP-712 and EIP-7702 mean no native-token prompts, no gas screens, no rejected transactions from empty wallets. The same rails run through a 46-tool MCP server, so an AI agent can pay on its own, inside the per-transaction and daily caps you set.",
+    body: `EIP-712 and EIP-7702 mean no native-token prompts, no gas screens, no rejected transactions from empty wallets. The same rails run through an MCP server, so an AI agent can pay on its own, inside the per-transaction and daily caps you set.`,
   },
   {
     title: "We grow with what you ship.",
@@ -74,19 +62,17 @@ const CREDITS = ["$500 (Seed)", "$2,000 (Builder)", "$5,000+", "Custom / discuss
 const TX_RANGES = ["< 1,000 / mo", "1,000 - 10,000 / mo", "10,000 - 100,000 / mo", "100,000+ / mo"];
 
 const rise = {
-  initial: { opacity: 0, y: 10 },
   whileInView: { opacity: 1, y: 0 },
   viewport: { amount: 0.2, once: true } as const,
   transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const },
 };
 
-// Section frame: sticky left index gutter + hairline top rule + content. ------
+// Section frame: sticky left index gutter + hairline top rule + content.
 function Section({
   index,
   label,
   title,
   sub,
-  accent = YELLOW,
   id,
   children,
 }: {
@@ -94,28 +80,45 @@ function Section({
   label: string;
   title: React.ReactNode;
   sub?: React.ReactNode;
-  accent?: string;
   id?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="border-t py-14 lg:py-20 scroll-mt-20" style={{ borderColor: HAIR }}>
+    <section
+      id={id}
+      className="border-t py-14 lg:py-20 scroll-mt-20"
+      style={{ borderColor: "var(--q-line)" }}
+    >
       <div className="grid lg:grid-cols-[92px_1fr] gap-7 lg:gap-12">
+        {/* Sticky index number in left gutter */}
         <div className="hidden lg:block">
-          <div className="sticky top-24 font-grotesk font-semibold text-2xl" style={{ color: "rgba(255,255,255,0.18)" }}>
+          <div
+            className="sticky top-24 font-grotesk font-semibold text-2xl"
+            style={{ color: "rgba(15,29,53,0.18)" }}
+          >
             {index}
           </div>
         </div>
         <div>
           <motion.div {...rise} className="mb-8">
-            <div className="font-mono text-[11px] uppercase tracking-[0.3em] mb-5" style={{ color: accent }}>
+            {/* Section kicker label */}
+            <div
+              className="font-mono text-[11px] uppercase tracking-[0.3em] mb-5"
+              style={{ color: "var(--q-ink-62)" }}
+            >
               [ {label} ]
             </div>
-            <h2 className="font-grotesk font-semibold tracking-[-0.03em] leading-[1.05] text-[clamp(1.85rem,3.8vw,2.8rem)] max-w-[34ch]" style={{ color: INK }}>
+            <h2
+              className="font-grotesk font-semibold tracking-[-0.03em] leading-[1.05] text-[clamp(1.85rem,3.8vw,2.8rem)] max-w-[34ch]"
+              style={{ color: "var(--q-ink)" }}
+            >
               {title}
             </h2>
             {sub && (
-              <p className="text-[15px] mt-4 max-w-[46rem] leading-relaxed" style={{ color: MUT }}>
+              <p
+                className="text-[15px] mt-4 max-w-[46rem] leading-relaxed"
+                style={{ color: "var(--q-ink-70)" }}
+              >
                 {sub}
               </p>
             )}
@@ -129,8 +132,17 @@ function Section({
 
 function CheckIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="w-7 h-7" fill="none" stroke={YELLOW} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="12" r="9.5" stroke="rgba(245,197,24,0.4)" />
+    <svg
+      viewBox="0 0 24 24"
+      className="w-7 h-7"
+      fill="none"
+      stroke="var(--q-yellow)"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="9.5" stroke="rgba(255,218,0,0.4)" />
       <path d="M7.5 12.3l3 3 6-6.4" />
     </svg>
   );
@@ -169,46 +181,73 @@ export default function GrantPage() {
     }
   }
 
-  const inputCls = "w-full bg-white/[0.02] border border-white/10 rounded-[4px] px-4 py-3 text-sm text-white placeholder-white/25 outline-none focus:border-yellow/50 focus:bg-white/[0.04] transition-colors";
+  // Light-mode form field styles: navy-tinted background on white page
+  const inputCls =
+    "w-full bg-[rgba(15,29,53,0.03)] border border-[rgba(15,29,53,0.12)] rounded-[var(--q-radius-sm)] px-4 py-3 text-sm outline-none transition-colors " +
+    "focus:border-[rgba(15,29,53,0.35)] focus:shadow-[0_0_0_3px_rgba(15,29,53,0.08)] " +
+    "placeholder:text-[rgba(15,29,53,0.35)]";
+  const inputStyle = { color: "var(--q-ink)", background: "rgba(15,29,53,0.03)" };
   const selectCls = `${inputCls} cursor-pointer appearance-none`;
-  const labelCls = "block font-mono text-[10px] text-white/40 uppercase tracking-[0.16em] mb-2";
+  const labelCls =
+    "block font-mono text-[10px] uppercase tracking-[0.16em] mb-2";
+  const labelStyle = { color: "var(--q-ink-62)" };
 
   return (
     <>
       <Navbar />
-      <main className="font-poppins" style={{ background: "linear-gradient(180deg, #070B14 0%, #0A0F1C 100%)", color: INK }}>
+      <main
+        style={{ background: "var(--q-white)", color: "var(--q-ink)" }}
+      >
         <div className="max-w-[1240px] mx-auto px-6 sm:px-8">
 
           {/* ── HERO ─────────────────────────────────────────────────────── */}
           <section className="pt-24 lg:pt-28 pb-6 lg:pb-8">
-            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
-              <div className="font-mono text-[11px] uppercase tracking-[0.34em] mb-7" style={{ color: MUT2 }}>
-                [ Grant program / 2026 ]
+            <div>
+              {/* Hero kicker */}
+              <div
+                className="font-mono text-[11px] uppercase tracking-[0.34em] mb-7"
+                style={{ color: "var(--q-ink-40)" }}
+              >
+                [ Grant program / <strong>2026</strong> ]
               </div>
-              <h1 className="font-grotesk font-semibold tracking-[-0.035em] leading-[1.0] text-[clamp(2rem,5vw,3.7rem)]" style={{ color: INK }}>
-                Build on Q402. <span style={{ color: YELLOW }}>The gas is on us.</span>
+
+              {/* H1 — ONE q-swipe focal, yellow only here */}
+              <h1
+                className="font-grotesk font-semibold tracking-[-0.035em] leading-[1.0] text-[clamp(2rem,5vw,3.7rem)]"
+                style={{ color: "var(--q-ink)" }}
+              >
+                Build on Q402.{" "}
+                <span className="q-swipe">the&nbsp;gas&nbsp;is&nbsp;on&nbsp;us.</span>
               </h1>
-              <p className="text-lg leading-relaxed mt-7 max-w-[42rem]" style={{ color: MUT }}>
+
+              <p
+                className="text-lg leading-relaxed mt-7 max-w-[42rem]"
+                style={{ color: "var(--q-ink-70)" }}
+              >
                 Relay credits, hands-on support and long-term partnership for teams shipping gasless
                 and agentic stablecoin payments across 12 EVM chains.
               </p>
+
               <div className="flex flex-wrap gap-3 mt-9">
                 <Link
                   href="#apply"
-                  className="group inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold font-grotesk text-navy bg-yellow hover:bg-yellow-hover transition-colors"
+                  className="group inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold font-grotesk text-white transition-colors hover:bg-[var(--q-hover-navy)]"
+                  style={{ background: "var(--q-navy)", color: "var(--q-white)" }}
                 >
                   Apply for a grant
-                  <span className="inline-block transition-transform group-hover:translate-y-0.5" aria-hidden>&darr;</span>
+                  <span className="inline-block transition-transform group-hover:translate-y-0.5" aria-hidden>
+                    &darr;
+                  </span>
                 </Link>
                 <Link
                   href="/docs"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium font-grotesk border transition-colors hover:border-white/30"
-                  style={{ borderColor: LINE, color: "rgba(230,234,242,0.9)" }}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium font-grotesk border transition-colors hover:border-[rgba(15,29,53,0.35)]"
+                  style={{ borderColor: "var(--q-line)", color: "var(--q-ink-80)" }}
                 >
                   Read the docs
                 </Link>
               </div>
-            </motion.div>
+            </div>
           </section>
 
           {/* ── 01 TIERS ─────────────────────────────────────────────────── */}
@@ -218,33 +257,102 @@ export default function GrantPage() {
                 <motion.div
                   key={tier.name}
                   {...rise}
-                  className="relative border rounded-[6px] p-6 flex flex-col overflow-hidden"
+                  className="relative border rounded-[var(--q-radius-md)] p-6 flex flex-col overflow-hidden"
                   style={
                     tier.featured
-                      ? { background: "linear-gradient(150deg, rgba(245,197,24,0.08), rgba(245,197,24,0.015))", borderColor: "rgba(245,197,24,0.3)" }
-                      : { background: "rgba(255,255,255,0.015)", borderColor: LINE }
+                      ? {
+                          background: "rgba(255,218,0,0.06)",
+                          borderColor: "var(--q-navy)",
+                          boxShadow: "0 4px 16px rgba(15,29,53,0.10)",
+                        }
+                      : {
+                          background: "var(--q-white)",
+                          borderColor: "var(--q-line)",
+                          boxShadow: "0 1px 3px rgba(15,29,53,0.06)",
+                        }
                   }
                 >
-                  <span aria-hidden className="absolute top-0 left-0 right-0 h-px" style={{ background: tier.accent, opacity: 0.55 }} />
+                  {/* "Most popular" ribbon for featured tier */}
                   {tier.featured && (
-                    <div className="absolute top-4 right-4 font-mono text-[9px] uppercase tracking-[0.14em] font-bold px-2 py-0.5 rounded-full" style={{ background: YELLOW, color: "#0A0F1C" }}>
+                    <div
+                      className="absolute top-[-11px] left-6 font-mono text-[10.5px] uppercase tracking-[0.08em] font-bold px-2.5 py-1 rounded-[6px]"
+                      style={{ background: "var(--q-yellow)", color: "var(--q-navy)" }}
+                    >
                       Most popular
                     </div>
                   )}
-                  <div className="mb-4">
-                    <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] mb-2" style={{ color: tier.accent }}>{tier.name}</div>
-                    <div className="font-grotesk text-3xl font-semibold tracking-[-0.02em]" style={{ color: INK }}>{tier.credit}</div>
-                    <div className="font-mono text-[11px] mt-1" style={{ color: MUT2 }}>{tier.txs}</div>
+
+                  <div className="mb-4 mt-2">
+                    <div
+                      className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] mb-2"
+                      style={{ color: "var(--q-ink-62)" }}
+                    >
+                      {tier.name}
+                    </div>
+                    <div
+                      className="font-grotesk text-[40px] font-bold tracking-[-0.04em] leading-none"
+                      style={{ color: "var(--q-ink)" }}
+                    >
+                      {tier.credit}
+                    </div>
+                    <div
+                      className="font-mono text-[11px] mt-1"
+                      style={{ color: "var(--q-ink-55)" }}
+                    >
+                      {tier.txs}
+                    </div>
                   </div>
-                  <p className="text-sm mb-5 leading-relaxed" style={{ color: MUT }}>{tier.desc}</p>
-                  <ul className="space-y-2 mt-auto">
+
+                  <p
+                    className="text-sm mb-5 leading-relaxed min-h-[44px]"
+                    style={{ color: "var(--q-ink-70)" }}
+                  >
+                    {tier.desc}
+                  </p>
+
+                  <ul
+                    className="space-y-[11px] pb-5 border-t pt-4 mt-auto"
+                    style={{ borderColor: "var(--q-line-soft)" }}
+                  >
                     {tier.perks.map((p) => (
-                      <li key={p} className="flex items-center gap-2.5 text-[13px]" style={{ color: "rgba(230,234,242,0.7)" }}>
-                        <span className="w-1 h-1 rounded-full flex-shrink-0" style={{ background: tier.accent }} />
+                      <li
+                        key={p}
+                        className="flex items-center gap-2.5 text-[14px] pl-[22px] relative"
+                        style={{ color: "var(--q-ink-70)" }}
+                      >
+                        <span
+                          className="absolute left-0 top-[7px] w-[7px] h-[7px] rounded-[2px] flex-shrink-0"
+                          style={{ background: "var(--q-line-strong)" }}
+                          aria-hidden
+                        />
                         {p}
                       </li>
                     ))}
                   </ul>
+
+                  <div className="mt-4">
+                    <Link
+                      href="#apply"
+                      className="w-full flex justify-center items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold font-grotesk border transition-colors"
+                      style={
+                        tier.featured
+                          ? {
+                              background: "var(--q-navy)",
+                              borderColor: "var(--q-navy)",
+                              color: "var(--q-white)",
+                            }
+                          : {
+                              background: "transparent",
+                              borderColor: "var(--q-line-strong)",
+                              color: "var(--q-ink)",
+                            }
+                      }
+                    >
+                      {tier.name === "Seed" && "Apply for Seed"}
+                      {tier.name === "Builder" && <>Apply for Builder <span aria-hidden>&rarr;</span></>}
+                      {tier.name === "Ecosystem" && "Talk to us"}
+                    </Link>
+                  </div>
                 </motion.div>
               ))}
             </div>
@@ -255,7 +363,6 @@ export default function GrantPage() {
             index="02"
             label="Why build on Q402"
             title="Gas abstraction, actually solved."
-            accent={CYAN}
             sub="On paper it is a solved problem. In production, most solutions break under edge cases, force users to acquire obscure tokens, or crumble the moment you go multichain. Q402 does not abstract the problem, it removes it."
           >
             <div className="mt-2">
@@ -264,15 +371,25 @@ export default function GrantPage() {
                   key={w.title}
                   {...rise}
                   className="grid md:grid-cols-[60px_minmax(0,22rem)_1fr] gap-4 md:gap-8 py-8 border-t items-start"
-                  style={{ borderColor: HAIR }}
+                  style={{ borderColor: "var(--q-line)" }}
                 >
-                  <div className="font-grotesk font-semibold leading-none text-3xl md:text-4xl" style={{ color: "rgba(91,200,250,0.3)" }}>
+                  {/* Ordinal number */}
+                  <div
+                    className="font-grotesk font-semibold leading-none text-3xl md:text-4xl font-mono"
+                    style={{ color: "var(--q-ink-40)" }}
+                  >
                     {String(i + 1).padStart(2, "0")}
                   </div>
-                  <div className="font-grotesk text-lg md:text-xl font-semibold tracking-[-0.01em] leading-snug" style={{ color: INK }}>
+                  <div
+                    className="font-grotesk text-lg md:text-xl font-semibold tracking-[-0.01em] leading-snug"
+                    style={{ color: "var(--q-ink)" }}
+                  >
                     {w.title}
                   </div>
-                  <p className="text-[14.5px] leading-relaxed md:pt-0.5" style={{ color: MUT }}>
+                  <p
+                    className="text-[14.5px] leading-relaxed md:pt-0.5"
+                    style={{ color: "var(--q-ink-70)" }}
+                  >
                     {w.body}
                   </p>
                 </motion.div>
@@ -288,115 +405,315 @@ export default function GrantPage() {
             title="Tell us what you are building."
             sub="We review every application within 3 to 5 business days and reach out by email or Telegram."
           >
-            <div className="border rounded-[6px] overflow-hidden" style={{ background: "rgba(255,255,255,0.012)", borderColor: LINE }}>
+            <div
+              className="border rounded-[var(--q-radius-md)] overflow-hidden"
+              style={{
+                background: "var(--q-white)",
+                borderColor: "var(--q-line)",
+                boxShadow: "0 4px 16px rgba(15,29,53,0.08)",
+              }}
+            >
               <AnimatePresence mode="wait">
                 {status === "success" ? (
-                  <motion.div key="success" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="px-8 py-16 flex flex-col items-center text-center gap-4">
-                    <div className="w-16 h-16 rounded-full flex items-center justify-center" style={{ background: "rgba(245,197,24,0.08)", border: "1px solid rgba(245,197,24,0.3)" }}>
+                  <motion.div
+                    key="success"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="px-8 py-16 flex flex-col items-center text-center gap-4"
+                  >
+                    <div
+                      className="w-16 h-16 rounded-full flex items-center justify-center"
+                      style={{
+                        background: "rgba(255,218,0,0.10)",
+                        border: "1px solid rgba(255,218,0,0.35)",
+                      }}
+                    >
                       <CheckIcon />
                     </div>
-                    <h3 className="font-grotesk text-xl font-semibold" style={{ color: YELLOW }}>Application received</h3>
-                    <p className="text-sm max-w-md leading-relaxed" style={{ color: MUT }}>
-                      Thanks. We will review your application and reach out within 3 to 5 business days by email or Telegram.
+                    <h3
+                      className="font-grotesk text-xl font-semibold"
+                      style={{ color: "var(--q-ink)" }}
+                    >
+                      Application received
+                    </h3>
+                    <p
+                      className="text-sm max-w-md leading-relaxed"
+                      style={{ color: "var(--q-ink-70)" }}
+                    >
+                      Thanks. We will review your application and reach out within 3 to 5 business
+                      days by email or Telegram.
                     </p>
-                    <Link href="/" className="mt-2 font-mono text-xs transition-colors hover:text-white" style={{ color: MUT2 }}>&larr; Back to home</Link>
+                    <Link
+                      href="/"
+                      className="mt-2 font-mono text-xs transition-colors hover:opacity-70"
+                      style={{ color: "var(--q-ink-62)" }}
+                    >
+                      &larr; Back to home
+                    </Link>
                   </motion.div>
                 ) : (
-                  <motion.form key="form" onSubmit={handleSubmit} className="px-6 md:px-8 py-8 space-y-6">
+                  <motion.form
+                    key="form"
+                    onSubmit={handleSubmit}
+                    className="px-6 md:px-8 py-8 space-y-6"
+                  >
+                    {/* Row 1: Project name + Website */}
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div>
-                        <label className={labelCls}>Project name *</label>
-                        <input className={inputCls} placeholder="My gasless app" value={form.projectName} onChange={(e) => set("projectName", e.target.value)} required />
+                        <label className={labelCls} style={labelStyle}>
+                          Project name <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                        </label>
+                        <input
+                          className={inputCls}
+                          style={inputStyle}
+                          placeholder="Acme Pay"
+                          value={form.projectName}
+                          onChange={(e) => set("projectName", e.target.value)}
+                          required
+                        />
                       </div>
                       <div>
-                        <label className={labelCls}>Website / GitHub</label>
-                        <input className={inputCls} placeholder="https://..." value={form.website} onChange={(e) => set("website", e.target.value)} />
+                        <label className={labelCls} style={labelStyle}>
+                          Website / GitHub
+                        </label>
+                        <input
+                          className={inputCls}
+                          style={inputStyle}
+                          placeholder="github.com/acme"
+                          value={form.website}
+                          onChange={(e) => set("website", e.target.value)}
+                        />
                       </div>
                     </div>
 
+                    {/* Row 2: Email + Telegram + Twitter */}
                     <div className="grid sm:grid-cols-3 gap-4">
                       <div>
-                        <label className={labelCls}>Email *</label>
-                        <input type="email" className={inputCls} placeholder="you@project.xyz" value={form.email} onChange={(e) => set("email", e.target.value)} required />
+                        <label className={labelCls} style={labelStyle}>
+                          Email <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                        </label>
+                        <input
+                          type="email"
+                          className={inputCls}
+                          style={inputStyle}
+                          placeholder="you@acme.xyz"
+                          value={form.email}
+                          onChange={(e) => set("email", e.target.value)}
+                          required
+                        />
                       </div>
                       <div>
-                        <label className={labelCls}>Telegram</label>
-                        <input className={inputCls} placeholder="@handle" value={form.telegram} onChange={(e) => set("telegram", e.target.value)} />
+                        <label className={labelCls} style={labelStyle}>
+                          Telegram
+                        </label>
+                        <input
+                          className={inputCls}
+                          style={inputStyle}
+                          placeholder="@handle"
+                          value={form.telegram}
+                          onChange={(e) => set("telegram", e.target.value)}
+                        />
                       </div>
                       <div>
-                        <label className={labelCls}>Twitter / X</label>
-                        <input className={inputCls} placeholder="@handle" value={form.twitter} onChange={(e) => set("twitter", e.target.value)} />
+                        <label className={labelCls} style={labelStyle}>
+                          Twitter / X
+                        </label>
+                        <input
+                          className={inputCls}
+                          style={inputStyle}
+                          placeholder="@acme"
+                          value={form.twitter}
+                          onChange={(e) => set("twitter", e.target.value)}
+                        />
                       </div>
                     </div>
 
+                    {/* Row 3: Category + Target chain + Credit */}
                     <div className="grid sm:grid-cols-3 gap-4">
                       <div>
-                        <label className={labelCls}>Category *</label>
+                        <label className={labelCls} style={labelStyle}>
+                          Category <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                        </label>
                         <div className="relative">
-                          <select className={selectCls} value={form.category} onChange={(e) => set("category", e.target.value)} required style={{ background: "#0d1422" }}>
+                          <select
+                            className={selectCls}
+                            style={{ ...inputStyle }}
+                            value={form.category}
+                            onChange={(e) => set("category", e.target.value)}
+                            required
+                          >
                             <option value="">Select...</option>
-                            {CATEGORIES.map((c) => <option key={c} value={c} style={{ background: "#0d1422" }}>{c}</option>)}
+                            {CATEGORIES.map((c) => (
+                              <option key={c} value={c}>{c}</option>
+                            ))}
                           </select>
-                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-white/30 text-xs">&#9662;</span>
+                          <span
+                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs"
+                            style={{ color: "var(--q-ink-40)" }}
+                            aria-hidden
+                          >
+                            &#9662;
+                          </span>
                         </div>
                       </div>
                       <div>
-                        <label className={labelCls}>Target chain *</label>
+                        <label className={labelCls} style={labelStyle}>
+                          Target chain <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                        </label>
                         <div className="relative">
-                          <select className={selectCls} value={form.targetChain} onChange={(e) => set("targetChain", e.target.value)} required style={{ background: "#0d1422" }}>
+                          <select
+                            className={selectCls}
+                            style={{ ...inputStyle }}
+                            value={form.targetChain}
+                            onChange={(e) => set("targetChain", e.target.value)}
+                            required
+                          >
                             <option value="">Select...</option>
-                            {CHAINS.map((c) => <option key={c} value={c} style={{ background: "#0d1422" }}>{c}</option>)}
+                            {CHAINS.map((c) => (
+                              <option key={c} value={c}>{c}</option>
+                            ))}
                           </select>
-                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-white/30 text-xs">&#9662;</span>
+                          <span
+                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs"
+                            style={{ color: "var(--q-ink-40)" }}
+                            aria-hidden
+                          >
+                            &#9662;
+                          </span>
                         </div>
                       </div>
                       <div>
-                        <label className={labelCls}>Credit requested *</label>
+                        <label className={labelCls} style={labelStyle}>
+                          Credit requested <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                        </label>
                         <div className="relative">
-                          <select className={selectCls} value={form.requestedCredit} onChange={(e) => set("requestedCredit", e.target.value)} required style={{ background: "#0d1422" }}>
+                          <select
+                            className={selectCls}
+                            style={{ ...inputStyle }}
+                            value={form.requestedCredit}
+                            onChange={(e) => set("requestedCredit", e.target.value)}
+                            required
+                          >
                             <option value="">Select...</option>
-                            {CREDITS.map((c) => <option key={c} value={c} style={{ background: "#0d1422" }}>{c}</option>)}
+                            {CREDITS.map((c) => (
+                              <option key={c} value={c}>{c}</option>
+                            ))}
                           </select>
-                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-white/30 text-xs">&#9662;</span>
+                          <span
+                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs"
+                            style={{ color: "var(--q-ink-40)" }}
+                            aria-hidden
+                          >
+                            &#9662;
+                          </span>
                         </div>
                       </div>
                     </div>
 
+                    {/* Row 4: Expected monthly txs */}
                     <div>
-                      <label className={labelCls}>Expected monthly transactions *</label>
+                      <label className={labelCls} style={labelStyle}>
+                        Expected monthly transactions <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                      </label>
                       <div className="relative">
-                        <select className={selectCls} value={form.expectedMonthlyTx} onChange={(e) => set("expectedMonthlyTx", e.target.value)} required style={{ background: "#0d1422" }}>
+                        <select
+                          className={selectCls}
+                          style={{ ...inputStyle }}
+                          value={form.expectedMonthlyTx}
+                          onChange={(e) => set("expectedMonthlyTx", e.target.value)}
+                          required
+                        >
                           <option value="">Select...</option>
-                          {TX_RANGES.map((r) => <option key={r} value={r} style={{ background: "#0d1422" }}>{r}</option>)}
+                          {TX_RANGES.map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
                         </select>
-                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-white/30 text-xs">&#9662;</span>
+                        <span
+                          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs"
+                          style={{ color: "var(--q-ink-40)" }}
+                          aria-hidden
+                        >
+                          &#9662;
+                        </span>
                       </div>
                     </div>
 
+                    {/* Row 5: Use case (one-liner) */}
                     <div>
-                      <label className={labelCls}>How will you use gasless payments? *</label>
-                      <input className={inputCls} placeholder="e.g. let users mint NFTs without holding BNB" value={form.useCase} onChange={(e) => set("useCase", e.target.value)} required />
+                      <label className={labelCls} style={labelStyle}>
+                        How will you use gasless payments?{" "}
+                        <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                      </label>
+                      <input
+                        className={inputCls}
+                        style={inputStyle}
+                        placeholder="One line on the flow you want to make gasless"
+                        value={form.useCase}
+                        onChange={(e) => set("useCase", e.target.value)}
+                        required
+                      />
                     </div>
 
+                    {/* Row 6: Project description */}
                     <div>
-                      <label className={labelCls}>Tell us about your project *</label>
-                      <textarea className={`${inputCls} resize-none`} rows={4} placeholder="What are you building, who uses it, current traction..." value={form.description} onChange={(e) => set("description", e.target.value)} required />
+                      <label className={labelCls} style={labelStyle}>
+                        Tell us about your project{" "}
+                        <span style={{ color: "var(--q-ink-40)" }}>*</span>
+                      </label>
+                      <textarea
+                        className={`${inputCls} resize-none`}
+                        style={inputStyle}
+                        rows={4}
+                        placeholder="What are you building, and where are you today?"
+                        value={form.description}
+                        onChange={(e) => set("description", e.target.value)}
+                        required
+                      />
                     </div>
 
+                    {/* Error state */}
                     {status === "error" && (
-                      <div className="rounded-[4px] px-4 py-3 text-sm" style={{ background: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.25)", color: "#f87171" }}>{errorMsg}</div>
+                      <div
+                        className="rounded-[var(--q-radius-sm)] px-4 py-3 text-sm"
+                        style={{
+                          background: "rgba(180,35,24,0.06)",
+                          border: "1px solid rgba(180,35,24,0.22)",
+                          color: "var(--q-err)",
+                        }}
+                      >
+                        {errorMsg}
+                      </div>
                     )}
 
+                    {/* Submit */}
                     <button
                       type="submit"
                       disabled={status === "submitting"}
-                      className="w-full py-4 rounded-full font-semibold text-sm font-grotesk bg-yellow text-navy hover:bg-yellow-hover transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+                      className="w-full py-4 rounded-full font-semibold text-sm font-grotesk transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+                      style={{ background: "var(--q-navy)", color: "var(--q-white)" }}
                     >
                       {status === "submitting" ? (
                         <>
-                          <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden>
-                            <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeOpacity="0.2" />
-                            <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                          <svg
+                            className="animate-spin w-4 h-4"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            aria-hidden
+                          >
+                            <circle
+                              cx="12"
+                              cy="12"
+                              r="10"
+                              stroke="currentColor"
+                              strokeWidth="3"
+                              strokeOpacity="0.2"
+                            />
+                            <path
+                              d="M12 2a10 10 0 0 1 10 10"
+                              stroke="currentColor"
+                              strokeWidth="3"
+                              strokeLinecap="round"
+                            />
                           </svg>
                           Submitting...
                         </>
@@ -408,9 +725,18 @@ export default function GrantPage() {
                       )}
                     </button>
 
-                    <p className="text-center text-xs" style={{ color: MUT2 }}>
+                    <p
+                      className="text-center text-xs"
+                      style={{ color: "var(--q-ink-62)" }}
+                    >
                       Questions? Reach out at{" "}
-                      <a href="mailto:business@quackai.ai" className="transition-colors hover:text-white" style={{ color: MUT }}>business@quackai.ai</a>
+                      <a
+                        href="mailto:business@quackai.ai"
+                        className="transition-opacity hover:opacity-70"
+                        style={{ color: "var(--q-ink-80)" }}
+                      >
+                        business@quackai.ai
+                      </a>
                     </p>
                   </motion.form>
                 )}

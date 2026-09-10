@@ -3,16 +3,14 @@
  *
  * AC-B4: og:image URL resolves to 200 + image/png; image contains the address identifier.
  * Generated per-address at request time (force-dynamic).
+ * Direction-A style: navy bg, ledger-grid, ONE yellow element (horizontal bar accent).
  */
 
 import { ImageResponse } from "next/og";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { headers } from "next/headers";
 import { isAddress } from "viem";
 import { rateLimit } from "@/app/lib/ratelimit";
 
-// Node.js runtime — same constraint as app/opengraph-image.tsx (edge bundle > 1 MB)
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const alt = "Q402 Agent Trust Report";
@@ -23,17 +21,12 @@ export const contentType = "image/png";
 function fallbackImage() {
   return new ImageResponse(
     (
-      <div
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "#060c17",
-        }}
-      >
-        <span style={{ color: "#F5C518", fontSize: "72px", fontWeight: 700 }}>Q402</span>
+      <div style={{
+        width: "100%", height: "100%",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        background: "#0F1D35",
+      }}>
+        <span style={{ color: "#FFFFFF", fontSize: "72px", fontWeight: 700 }}>Q402</span>
       </div>
     ),
     { ...size },
@@ -47,10 +40,10 @@ export default async function Image({
 }) {
   const { address } = params;
 
-  // AC-B6: validate address before the expensive font load
+  // AC-B6: validate address before the rate limit check
   if (!isAddress(address)) return fallbackImage();
 
-  // Per-IP rate limit — 10 renders/min — fail-open so a KV outage doesn't break OG crawlers
+  // Per-IP rate limit — 10 renders/min — fail-open
   const headersList = await headers();
   const ip =
     headersList.get("x-real-ip") ??
@@ -59,14 +52,7 @@ export default async function Image({
   const allowed = await rateLimit(ip, "trust-og", 10, 60, true);
   if (!allowed) return fallbackImage();
 
-  const fontDir = join(process.cwd(), "app", "_fonts");
-  const [extraBold, bold, semiBold] = await Promise.all([
-    readFile(join(fontDir, "Poppins-ExtraBold.ttf")),
-    readFile(join(fontDir, "Poppins-Bold.ttf")),
-    readFile(join(fontDir, "Poppins-SemiBold.ttf")),
-  ]);
-
-  // Truncate address for display: show first 10 + ... + last 8 chars
+  // Truncate address for display
   const shortAddr =
     address.length > 20
       ? `${address.slice(0, 10)}…${address.slice(-8)}`
@@ -81,92 +67,94 @@ export default async function Image({
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: "78px 80px",
-          fontFamily: "Poppins",
-          background: "linear-gradient(140deg, #16345c 0%, #0b1729 50%, #060c17 100%)",
+          padding: "64px 72px",
+          background: "#0F1D35",
           position: "relative",
+          fontFamily: "system-ui, sans-serif",
+          overflow: "hidden",
         }}
       >
-        {/* Gold glow — brand accent */}
-        <div
-          style={{
-            position: "absolute",
-            top: "-180px",
-            right: "-140px",
-            width: "620px",
-            height: "620px",
-            borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(247,202,22,0.18) 0%, transparent 70%)",
-            display: "flex",
-          }}
-        />
+        {/* Ledger-grid texture */}
+        <div style={{ position: "absolute", inset: 0, display: "flex", opacity: 0.04 }}>
+          {[...Array(16)].map((_, i) => (
+            <div key={i} style={{
+              position: "absolute", top: 0, bottom: 0,
+              left: `${(i + 1) * (1200 / 17)}px`,
+              width: 1, background: "#FFFFFF", display: "flex",
+            }} />
+          ))}
+          {[...Array(9)].map((_, i) => (
+            <div key={i} style={{
+              position: "absolute", left: 0, right: 0,
+              top: `${(i + 1) * (630 / 10)}px`,
+              height: 1, background: "#FFFFFF", display: "flex",
+            }} />
+          ))}
+        </div>
 
-        {/* Top: Q402 brand lockup */}
-        <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-          <div
-            style={{
-              display: "flex",
-              width: "56px",
-              height: "56px",
-              borderRadius: "13px",
-              background: "#F5C518",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: "0 0 24px rgba(245,197,24,0.45)",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                width: "24px",
-                height: "24px",
-                borderRadius: "5px",
-                background: "rgba(7,16,31,0.9)",
-              }}
-            />
+        {/* Top: Q402 brand + Trust Report tag */}
+        <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+          <div style={{
+            display: "flex", width: "52px", height: "52px",
+            borderRadius: "13px", background: "#FFFFFF",
+            alignItems: "center", justifyContent: "center",
+          }}>
+            <span style={{ color: "#0F1D35", fontSize: "28px", fontWeight: 900, lineHeight: 1 }}>Q</span>
           </div>
-          <span style={{ color: "#F5C518", fontSize: "44px", fontWeight: 700, letterSpacing: "-1.5px" }}>
+          <span style={{ color: "#FFFFFF", fontSize: "42px", fontWeight: 700, letterSpacing: "-1.5px" }}>
             Q402
           </span>
-          <div style={{ display: "flex", width: "2px", height: "30px", borderRadius: "1px", background: "rgba(255,255,255,0.20)" }} />
-          <span style={{ color: "rgba(255,255,255,0.52)", fontSize: "25px", fontWeight: 600 }}>
-            by Quack AI
+          <div style={{ display: "flex", width: "2px", height: "28px", borderRadius: "1px", background: "rgba(255,255,255,0.20)" }} />
+          <span style={{
+            color: "rgba(255,255,255,0.65)", fontSize: "16px", fontWeight: 600,
+            letterSpacing: "2px", textTransform: "uppercase",
+          }}>
+            Trust Report
           </span>
         </div>
 
-        {/* Bottom: Trust Report label + address */}
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "22px" }}>
-            <div style={{ display: "flex", width: "32px", height: "4px", borderRadius: "2px", background: "#F5C518" }} />
-            <span style={{ color: "#F5C518", fontSize: "25px", fontWeight: 600, letterSpacing: "4px" }}>
-              AGENT TRUST REPORT
-            </span>
-          </div>
+        {/* Middle: ONE yellow element — horizontal bar accent + address + subtitle */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+          {/* Yellow bar accent = SINGLE focal */}
+          <div style={{
+            width: "52px",
+            height: "5px",
+            borderRadius: "3px",
+            background: "#FFDA00",
+            display: "flex",
+          }} />
+
           {/* AC-B4: image contains the address identifier */}
-          <span
-            style={{
-              color: "#ffffff",
-              fontSize: "36px",
-              fontWeight: 700,
-              letterSpacing: "-0.5px",
-              fontFamily: "monospace",
-            }}
-          >
+          <span style={{
+            color: "#FFFFFF",
+            fontSize: "38px",
+            fontWeight: 700,
+            letterSpacing: "-0.5px",
+            fontFamily: "monospace",
+          }}>
             {shortAddr}
           </span>
-          <span style={{ color: "rgba(255,255,255,0.45)", fontSize: "20px", fontWeight: 600, marginTop: "12px" }}>
+
+          <span style={{
+            color: "rgba(255,255,255,0.45)",
+            fontSize: "22px",
+            fontWeight: 600,
+          }}>
             ERC-8004 identity · on-chain activity · risk signals
+          </span>
+        </div>
+
+        {/* Bottom: URL */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{ fontSize: "14px", color: "rgba(255,255,255,0.35)" }}>
+            All data sourced from public blockchains — no synthetic scores
+          </span>
+          <span style={{ color: "rgba(255,255,255,0.40)", fontSize: "18px", fontWeight: 500 }}>
+            q402.quack.ai
           </span>
         </div>
       </div>
     ),
-    {
-      ...size,
-      fonts: [
-        { name: "Poppins", data: extraBold, weight: 800, style: "normal" },
-        { name: "Poppins", data: bold, weight: 700, style: "normal" },
-        { name: "Poppins", data: semiBold, weight: 600, style: "normal" },
-      ],
-    },
+    size,
   );
 }

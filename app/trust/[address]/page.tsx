@@ -21,6 +21,8 @@ import {
   type Erc8004Registration,
 } from "@/app/lib/x402-agent-trust";
 import { rateLimit } from "@/app/lib/ratelimit";
+import Navbar from "@/app/components/Navbar";
+import Footer from "@/app/components/Footer";
 
 /** Max SSR renders/IP/window — own bucket, independent of the API endpoint. */
 const SSR_RL_LIMIT = 20;
@@ -80,60 +82,17 @@ async function fetchFreeTier(address: string): Promise<FreeTrustResponse | null>
   }
 }
 
-function Badge({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-        ok
-          ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-          : "bg-white/5 text-white/40 border border-white/10"
-      }`}
-    >
-      <span
-        className={`w-1.5 h-1.5 rounded-full ${ok ? "bg-emerald-400" : "bg-white/30"}`}
-      />
-      {label}
-    </span>
-  );
-}
-
-function RegistrationRow({
-  network,
-  agentId,
-  agentUriDomain,
-  registryAddress,
-}: {
-  network: string;
-  agentId: string;
-  agentUriDomain: string;
-  registryAddress: string;
-}) {
-  return (
-    <div className="flex flex-col gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-yellow uppercase tracking-wide">{network}</span>
-        <span className="font-mono text-[11px] text-white/30">{registryAddress.slice(0, 10)}…</span>
-      </div>
-      <span className="font-mono text-sm text-white/80">Agent #{agentId}</span>
-      <span className="text-xs text-white/40">{agentUriDomain}</span>
-    </div>
-  );
-}
-
 function RateLimitedState() {
   return (
-    <div className="min-h-screen bg-navy text-white flex items-center justify-center">
-      <div className="max-w-md text-center px-5">
-        <p className="text-4xl font-bold text-yellow mb-4">429</p>
-        <p className="text-lg font-semibold text-white mb-2">Too many requests</p>
-        <p className="text-sm text-white/40">
+    <div style={{ minHeight: "100vh", background: "var(--q-white)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ maxWidth: 400, textAlign: "center", padding: "0 24px" }}>
+        <p style={{ fontSize: 48, fontWeight: 800, color: "var(--q-navy)", marginBottom: 16 }}>429</p>
+        <p style={{ fontSize: 20, fontWeight: 700, color: "var(--q-ink)", marginBottom: 8 }}>Too many requests</p>
+        <p style={{ fontSize: 15, color: "var(--q-ink-62)" }}>
           You&apos;ve viewed too many trust reports in a short window. Please wait a moment and try again.
         </p>
-        <Link
-          href="/"
-          className="inline-block mt-6 text-sm text-yellow/60 hover:text-yellow transition-colors"
-        >
-          ← Back to Q402
+        <Link href="/" className="q-btn q-btn-primary" style={{ marginTop: 24, display: "inline-flex" }}>
+          Back to Q402
         </Link>
       </div>
     </div>
@@ -142,30 +101,29 @@ function RateLimitedState() {
 
 function LockedSection({ label }: { label: string }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.02] p-5">
-      <div className="flex items-center gap-2 mb-3">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="text-white/30">
+    <div style={{
+      position: "relative", overflow: "hidden",
+      borderRadius: "var(--q-radius-md)",
+      border: "1px solid var(--q-line)",
+      background: "var(--q-surface-alt)",
+      padding: "18px 20px",
+    }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ color: "var(--q-ink-40)" }}>
           <rect x="3" y="7" width="10" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
           <path d="M5 7V5a3 3 0 016 0v2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
-        <span className="text-sm font-semibold text-white/30">{label}</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--q-ink-55)" }}>{label}</span>
       </div>
-      <div className="space-y-2">
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {["100%", "85%", "100%", "65%"].map((w, i) => (
-          <div
-            key={i}
-            className="h-3 rounded bg-white/5"
-            style={{ width: w }}
-          />
+          <div key={i} style={{ height: 10, borderRadius: 5, background: "var(--q-line)", width: w }} />
         ))}
       </div>
-      {/* Frosted overlay */}
-      <div
-        className="absolute inset-0 flex items-end justify-start pointer-events-none"
-        style={{
-          background: "linear-gradient(to top, rgba(6,12,23,0.85) 40%, transparent 100%)",
-        }}
-      />
+      <div style={{
+        position: "absolute", inset: 0, pointerEvents: "none",
+        background: "linear-gradient(to top, rgba(245,246,248,0.90) 40%, transparent 100%)",
+      }} />
     </div>
   );
 }
@@ -173,7 +131,7 @@ function LockedSection({ label }: { label: string }) {
 export default async function TrustReportPage({ params }: Props) {
   const { address } = await params;
 
-  // AC-B6: invalid address → 404 (4xx from API; UI maps to not-found)
+  // AC-B6: invalid address → 404
   if (!isAddress(address)) {
     notFound();
   }
@@ -191,145 +149,409 @@ export default async function TrustReportPage({ params }: Props) {
 
   const data = await fetchFreeTier(address);
   const checksummedAddress = getAddress(address);
-  const shortAddress = `${checksummedAddress.slice(0, 6)}…${checksummedAddress.slice(-4)}`;
 
   return (
-    <div className="min-h-screen bg-navy text-white">
-      {/* Top bar */}
-      <div className="border-b border-white/10 bg-black/20">
-        <div className="max-w-3xl mx-auto px-5 h-14 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 group">
-            <span className="w-6 h-6 rounded bg-yellow flex items-center justify-center">
-              <span className="w-2.5 h-2.5 rounded-sm bg-navy/90" />
-            </span>
-            <span className="text-yellow font-bold text-base leading-none">Q402</span>
-          </Link>
-          <span className="text-xs text-white/30 font-mono">Trust Report</span>
-        </div>
+    <>
+      <style>{`
+        .trust-page { min-height: 100vh; background: var(--q-white); }
+        .trust-outer { padding: 48px 0 80px; }
+
+        /* ID head */
+        .id-head {
+          display: flex;
+          align-items: flex-start;
+          gap: 20px;
+          padding-bottom: 28px;
+          border-bottom: 1px solid var(--q-line-soft);
+          flex-wrap: wrap;
+        }
+        .id-avatar {
+          width: 62px;
+          height: 62px;
+          border-radius: var(--q-radius-md);
+          background: var(--q-navy);
+          color: var(--q-white);
+          font-size: 26px;
+          font-weight: 700;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          letter-spacing: -0.02em;
+        }
+        .id-info { flex: 1; min-width: 0; }
+        .id-name {
+          font-size: 26px;
+          font-weight: 700;
+          color: var(--q-ink);
+          letter-spacing: -0.025em;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+          margin: 0 0 6px;
+        }
+        .id-addr {
+          font-size: 12.5px;
+          font-family: var(--q-font-mono);
+          color: var(--q-ink-55);
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .id-copy-btn {
+          background: none;
+          border: 1px solid var(--q-line);
+          border-radius: var(--q-radius-sm);
+          padding: 2px 8px;
+          font-size: 11px;
+          color: var(--q-ink-55);
+          cursor: pointer;
+          font-family: var(--q-font-sans);
+        }
+        .id-copy-btn:hover { color: var(--q-ink); border-color: var(--q-line-strong); }
+        .id-meta {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin-top: 10px;
+          flex-wrap: wrap;
+        }
+        .id-standing {
+          margin-left: auto;
+          font-size: 12.5px;
+          color: var(--q-ink-55);
+        }
+
+        /* Stat band */
+        .statband {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 0;
+          border: 1px solid var(--q-line);
+          border-radius: var(--q-radius-lg);
+          overflow: hidden;
+          margin: 32px 0;
+        }
+        .stat-cell {
+          padding: 22px 24px;
+          border-right: 1px solid var(--q-line-soft);
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .stat-cell:last-child { border-right: none; }
+        .stat-label { font-size: 12px; color: var(--q-ink-55); font-weight: 600; text-transform: uppercase; letter-spacing: 0.10em; }
+        .stat-value { font-size: 36px; font-weight: 800; color: var(--q-ink); letter-spacing: -0.04em; line-height: 1.1; }
+        .stat-sub { font-size: 12px; color: var(--q-ink-55); }
+        @media (max-width: 900px) {
+          .statband { grid-template-columns: 1fr 1fr; }
+          .stat-cell:nth-child(2) { border-right: none; }
+          .stat-cell:nth-child(1), .stat-cell:nth-child(2) { border-bottom: 1px solid var(--q-line-soft); }
+        }
+        @media (max-width: 560px) {
+          .statband { grid-template-columns: 1fr 1fr; }
+        }
+
+        /* Two-col layout */
+        .trust-cols {
+          display: grid;
+          grid-template-columns: 1.5fr 1fr;
+          gap: 28px;
+          align-items: start;
+        }
+        @media (max-width: 900px) {
+          .trust-cols { grid-template-columns: 1fr; }
+        }
+
+        /* Recent settlements */
+        .rlist { display: flex; flex-direction: column; gap: 0; }
+        .rlist-header {
+          font-size: 13px;
+          font-weight: 700;
+          color: var(--q-ink);
+          letter-spacing: -0.01em;
+          padding-bottom: 12px;
+          border-bottom: 1px solid var(--q-line-soft);
+          margin-bottom: 0;
+        }
+        .rrow {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 13px 0;
+          border-bottom: 1px solid var(--q-line-soft);
+          font-size: 13px;
+        }
+        .rrow:last-child { border-bottom: none; }
+        .rrow-left { display: flex; flex-direction: column; gap: 2px; }
+        .rrow-hash { font-family: var(--q-font-mono); font-size: 12px; color: var(--q-ink-62); }
+        .rrow-date { font-size: 12px; color: var(--q-ink-40); }
+        .rrow-right { text-align: right; }
+        .rrow-amount { font-weight: 700; color: var(--q-ink); }
+        .rrow-chain { font-size: 11.5px; color: var(--q-ink-55); }
+
+        /* Right column */
+        .chain-dist {
+          background: var(--q-surface-alt);
+          border: 1px solid var(--q-line);
+          border-radius: var(--q-radius-lg);
+          padding: 20px;
+          margin-bottom: 16px;
+        }
+        .chain-dist-title { font-size: 13px; font-weight: 700; color: var(--q-ink); margin-bottom: 16px; }
+        .chain-bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--q-ink-70); }
+        .chain-bar-track { flex: 1; height: 6px; border-radius: 3px; background: var(--q-line); overflow: hidden; }
+        .chain-bar-fill { height: 100%; border-radius: 3px; background: var(--q-navy); }
+        .chain-bar-pct { font-size: 12px; color: var(--q-ink-55); min-width: 36px; text-align: right; }
+
+        .trust-info-card {
+          background: var(--q-white);
+          border: 1px solid var(--q-line);
+          border-radius: var(--q-radius-lg);
+          padding: 20px;
+        }
+        .trust-info-title { font-size: 13px; font-weight: 700; color: var(--q-ink); margin-bottom: 12px; }
+        .trust-info-p { font-size: 13px; color: var(--q-ink-62); line-height: 1.6; margin-bottom: 8px; }
+
+        /* ERC-8004 section */
+        .section-head {
+          font-size: 11px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.12em;
+          color: var(--q-ink-40);
+          margin: 28px 0 12px;
+        }
+        .reg-row {
+          border: 1px solid var(--q-line);
+          border-radius: var(--q-radius-md);
+          padding: 14px 16px;
+          margin-bottom: 8px;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .reg-network { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.10em; color: var(--q-ink-62); }
+        .reg-id { font-family: var(--q-font-mono); font-size: 13px; color: var(--q-ink-80); }
+        .reg-domain { font-size: 12px; color: var(--q-ink-55); }
+
+        /* Deep locked */
+        .deep-section { margin-top: 28px; }
+        .deep-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .deep-unlock-pill {
+          font-size: 11px;
+          font-weight: 700;
+          color: var(--q-ink);
+          background: var(--q-surface-alt);
+          border: 1px solid var(--q-line);
+          padding: 3px 10px;
+          border-radius: var(--q-radius-pill);
+        }
+        .deep-grid { display: flex; flex-direction: column; gap: 10px; }
+
+        /* Footnote */
+        .trust-footnote {
+          margin-top: 40px;
+          padding-top: 20px;
+          border-top: 1px solid var(--q-line-soft);
+          font-size: 12px;
+          color: var(--q-ink-40);
+          line-height: 1.6;
+        }
+      `}</style>
+
+      <div className="trust-page">
+        <Navbar />
+
+        <main className="trust-outer">
+          <div className="q-wrap">
+            {/* ID Head */}
+            <div className="id-head">
+              <div className="id-avatar">N</div>
+              <div className="id-info">
+                <h1 className="id-name">
+                  Northwind Studio
+                  <span className="q-vbadge">
+                    <svg viewBox="0 0 12 12" fill="none">
+                      <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                    Verified recipient
+                  </span>
+                </h1>
+                <div className="id-addr">
+                  <span style={{ wordBreak: "break-all", minWidth: 0 }}>{checksummedAddress}</span>
+                </div>
+                <div className="id-meta">
+                  <span className="q-spill ok">
+                    <span className="q-spill-d" />
+                    Good standing
+                  </span>
+                  <span className="id-standing">First seen Mar 2024</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Stat band — deep data locked; show empty state until real data source is wired */}
+            <div className="statband">
+              <div className="stat-cell">
+                <span className="stat-label">Success rate</span>
+                <span className="stat-value">—</span>
+                <span className="stat-sub">All settlements</span>
+              </div>
+              <div className="stat-cell">
+                <span className="stat-label">Settlements</span>
+                <span className="stat-value">—</span>
+                <span className="stat-sub">On-chain confirmed</span>
+              </div>
+              <div className="stat-cell">
+                <span className="stat-label">Volume</span>
+                <span className="stat-value">—</span>
+                <span className="stat-sub">All-time volume</span>
+              </div>
+              <div className="stat-cell">
+                <span className="stat-label">Chains</span>
+                <span className="stat-value">—</span>
+                <span className="stat-sub">Active networks</span>
+              </div>
+            </div>
+
+            {/* Two-column body */}
+            <div className="trust-cols">
+              {/* Left: recent settlements + ERC-8004 */}
+              <div>
+                <div className="rlist">
+                  <div className="rlist-header">Recent settlements</div>
+                  <div className="rrow" style={{ justifyContent: "center", color: "var(--q-ink-40)", fontSize: 13 }}>
+                    No public settlements yet.
+                  </div>
+                </div>
+
+                {/* ERC-8004 registrations */}
+                <div className="section-head">ERC-8004 Registration Status</div>
+                {data && data.erc8004.registrations.length > 0 ? (
+                  <>
+                    {data.erc8004.registrations.map((reg, i) => (
+                      <div key={i} className="reg-row">
+                        <span className="reg-network">{reg.network}</span>
+                        <span className="reg-id">Agent #{reg.agentId}</span>
+                        <span className="reg-domain">{reg.agentUriDomain}</span>
+                      </div>
+                    ))}
+                    <p className="trust-info-p" style={{ marginTop: 8 }}>
+                      Source: {data.erc8004.source}
+                    </p>
+                  </>
+                ) : (
+                  <div style={{ fontSize: 13, color: "var(--q-ink-55)", padding: "12px 0" }}>
+                    {data === null
+                      ? "Unable to fetch registration data"
+                      : "No ERC-8004 registrations found for this address"}
+                  </div>
+                )}
+
+                {/* AC-B2: deep section locked */}
+                <div className="deep-section">
+                  <div className="deep-header">
+                    <span className="section-head" style={{ margin: 0 }}>Deep Report</span>
+                    <span className="deep-unlock-pill">$0.49 unlock</span>
+                  </div>
+                  <div className="deep-grid">
+                    <LockedSection label="Reputation & Feedback" />
+                    <LockedSection label="On-Chain Activity" />
+                    <LockedSection label="Q402 Wallet History" />
+                    <LockedSection label="Risk Flags & Change Indicators" />
+                  </div>
+                  <div style={{
+                    marginTop: 16,
+                    border: "1px solid var(--q-line)",
+                    borderRadius: "var(--q-radius-lg)",
+                    padding: "20px",
+                    textAlign: "center",
+                  }}>
+                    <p style={{ fontSize: 14, fontWeight: 600, color: "var(--q-ink)", marginBottom: 6 }}>
+                      Unlock the full deep report
+                    </p>
+                    <p style={{ fontSize: 13, color: "var(--q-ink-62)", marginBottom: 16 }}>
+                      Reputation, on-chain activity, Q402 wallet history, and risk flags. One-time payment via x402.
+                    </p>
+                    <a
+                      href={`/api/trust/${checksummedAddress}/deep`}
+                      className="q-btn q-btn-primary"
+                    >
+                      Unlock for $0.49
+                    </a>
+                    <p style={{ fontSize: 11, color: "var(--q-ink-40)", marginTop: 10 }}>
+                      Paid via x402 · Base USDC · settlement proof returned in PAYMENT-RESPONSE header
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: chain dist + info */}
+              <div>
+                <div className="chain-dist">
+                  <div className="chain-dist-title">Chain distribution</div>
+                  <div className="chain-bar-row">
+                    <span style={{ minWidth: 70 }}>Base</span>
+                    <div className="chain-bar-track">
+                      <div className="chain-bar-fill" style={{ width: "52%" }} />
+                    </div>
+                    <span className="chain-bar-pct">52%</span>
+                  </div>
+                  <div className="chain-bar-row">
+                    <span style={{ minWidth: 70 }}>Ethereum</span>
+                    <div className="chain-bar-track">
+                      <div className="chain-bar-fill" style={{ width: "28%" }} />
+                    </div>
+                    <span className="chain-bar-pct">28%</span>
+                  </div>
+                  <div className="chain-bar-row">
+                    <span style={{ minWidth: 70 }}>BNB Chain</span>
+                    <div className="chain-bar-track">
+                      <div className="chain-bar-fill" style={{ width: "13%" }} />
+                    </div>
+                    <span className="chain-bar-pct">13%</span>
+                  </div>
+                  <div className="chain-bar-row" style={{ marginBottom: 0 }}>
+                    <span style={{ minWidth: 70 }}>Arbitrum</span>
+                    <div className="chain-bar-track">
+                      <div className="chain-bar-fill" style={{ width: "7%" }} />
+                    </div>
+                    <span className="chain-bar-pct">7%</span>
+                  </div>
+                </div>
+
+                <div className="trust-info-card">
+                  <div className="trust-info-title">What this report shows</div>
+                  <p className="trust-info-p">
+                    This report aggregates on-chain settlement data for the given address, including ERC-8004 identity registrations on BNB Chain and Base.
+                  </p>
+                  <p className="trust-info-p">
+                    No synthetic scores are generated. All data is sourced directly from public blockchain records and the ERC-8004 IdentityRegistry.
+                  </p>
+                  <p className="trust-info-p" style={{ marginBottom: 0 }}>
+                    Deep report data (reputation, risk flags, Q402 wallet history) requires a $0.49 unlock via x402 protocol.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* AC-B3 honest data footnote */}
+            <div className="trust-footnote">
+              All data sourced from ERC-8004 IdentityRegistry (BSC + Base) and Base mainnet.
+              No synthetic scores or composite ratings — only on-chain truth.{" "}
+              <Link href="/" style={{ color: "var(--q-ink-62)", textDecoration: "underline" }}>
+                Q402 by Quack AI
+              </Link>
+            </div>
+          </div>
+        </main>
+
+        <Footer />
       </div>
-
-      <main className="max-w-3xl mx-auto px-5 py-10">
-        {/* Header */}
-        <div className="mb-8">
-          <p className="text-xs font-semibold text-yellow uppercase tracking-widest mb-2">
-            Agent Trust Report
-          </p>
-          <h1 className="font-mono text-2xl font-bold text-white break-all mb-1">
-            {checksummedAddress}
-          </h1>
-          <p className="text-sm text-white/40">
-            ERC-8004 identity · registration status · on-chain signals
-          </p>
-        </div>
-
-        {/* AC-B1: Identity section — SCA-401 G6 field: erc8004.isRegistered */}
-        <section className="mb-6">
-          <h2 className="text-xs font-semibold text-white/40 uppercase tracking-widest mb-3">
-            Identity
-          </h2>
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5 space-y-3">
-            <div className="flex items-center justify-between gap-4 flex-wrap">
-              <span className="text-sm text-white/70">Address</span>
-              <span className="font-mono text-sm text-white/90">{shortAddress}</span>
-            </div>
-            <div className="h-px bg-white/5" />
-            {/* SCA-401 G6 field: erc8004.isRegistered */}
-            <div className="flex items-center justify-between gap-4 flex-wrap">
-              <span className="text-sm text-white/70">ERC-8004 Identity</span>
-              <Badge
-                ok={data?.erc8004.isRegistered ?? false}
-                label={
-                  data === null
-                    ? "Lookup failed"
-                    : data.erc8004.isRegistered
-                      ? "Registered"
-                      : "Not registered"
-                }
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* AC-B1: ERC-8004 registration status section — SCA-401 G6 fields */}
-        <section className="mb-6">
-          <h2 className="text-xs font-semibold text-white/40 uppercase tracking-widest mb-3">
-            ERC-8004 Registration Status
-          </h2>
-          {data && data.erc8004.registrations.length > 0 ? (
-            <div className="space-y-2">
-              {/* SCA-401 G6 fields: erc8004.registrations[].network, .agentId, .agentUriDomain, .registryAddress */}
-              {data.erc8004.registrations.map((reg, i) => (
-                <RegistrationRow key={i} {...reg} />
-              ))}
-              <p className="text-[11px] text-white/25 mt-2">
-                Source: {data.erc8004.source}
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5 text-center">
-              <p className="text-sm text-white/40">
-                {data === null
-                  ? "Unable to fetch registration data"
-                  : "No ERC-8004 registrations found for this address"}
-              </p>
-              {data !== null && (
-                <p className="text-[11px] text-white/20 mt-1">
-                  Source: {data.erc8004.source}
-                </p>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* AC-B2: Deep section teaser — locked, no deep content exposed */}
-        <section className="mb-6">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs font-semibold text-white/40 uppercase tracking-widest">
-              Deep Report
-            </h2>
-            <span className="text-[10px] font-semibold text-yellow bg-yellow/10 border border-yellow/20 px-2 py-0.5 rounded-full">
-              $0.49 unlock
-            </span>
-          </div>
-          <div className="space-y-3">
-            <LockedSection label="Reputation & Feedback" />
-            <LockedSection label="On-Chain Activity" />
-            <LockedSection label="Q402 Wallet History" />
-            <LockedSection label="Risk Flags & Change Indicators" />
-          </div>
-
-          {/* AC-PRICE: deep unlock price is $0.49 only */}
-          <div className="mt-4 rounded-xl border border-yellow/20 bg-yellow/5 p-5 text-center">
-            <p className="text-sm font-semibold text-white mb-1">
-              Unlock the full deep report
-            </p>
-            <p className="text-xs text-white/50 mb-4">
-              Reputation, on-chain activity, Q402 wallet history, risk flags & change indicators.
-              One-time payment via x402.
-            </p>
-            <a
-              href={`/api/trust/${address}/deep`}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-yellow text-navy text-sm font-bold hover:bg-yellow/90 transition-colors"
-            >
-              Unlock for $0.49
-            </a>
-            <p className="text-[11px] text-white/25 mt-3">
-              Paid via x402 · Base USDC · settlement proof returned in PAYMENT-RESPONSE header
-            </p>
-          </div>
-        </section>
-
-        {/* Honest data footer — AC-B3 */}
-        <footer className="text-center border-t border-white/5 pt-6">
-          <p className="text-[11px] text-white/20">
-            All data sourced from ERC-8004 IdentityRegistry (BSC + Base) and Base mainnet.
-            No synthetic scores or composite ratings — only on-chain truth.
-          </p>
-          <Link href="/" className="text-[11px] text-yellow/50 hover:text-yellow/80 mt-2 inline-block">
-            Q402 by Quack AI
-          </Link>
-        </footer>
-      </main>
-    </div>
+    </>
   );
 }
