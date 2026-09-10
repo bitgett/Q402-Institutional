@@ -8,8 +8,8 @@
  * Cursor / Cline are first-class equals.
  *
  * Shares the /agents design language (flat technical datasheet, Space Grotesk,
- * sticky numbered index gutter, hairline section rules, navy + #F5C518 + #5BC8FA
- * only) so the two product pages read as one family. But the composition is its
+ * sticky numbered index gutter, hairline section rules, white base, navy ink,
+ * yellow swipe accent) so the two product pages read as one family. But the composition is its
  * own: this is the hands-on page, so it leads with an interactive multi-client
  * install (Claude, Codex, Cursor, Cline, Copilot, Hermes), a wallet-mode
  * picker, a live q402_quote ranking, and the 46-tool
@@ -25,13 +25,12 @@ import { MCP_VERSION } from "@/app/lib/version";
 import { MCP_INSTALL, MCP_CLIENTS } from "@/app/lib/mcp-clients";
 import { getTrialChainSentence } from "@/app/lib/trial-chain-label";
 
-const INK = "#E6EAF2";
-const MUT = "rgba(230,234,242,0.60)";
-const MUT2 = "rgba(230,234,242,0.40)";
-const LINE = "rgba(255,255,255,0.11)";
-const HAIR = "rgba(255,255,255,0.07)";
-const YELLOW = "#F5C518";
-const CYAN = "#5BC8FA";
+const INK = "#0F1D35";
+const MUT = "rgba(15,29,53,0.65)";
+const MUT2 = "rgba(15,29,53,0.40)";
+const LINE = "rgba(15,29,53,0.12)";
+const HAIR = "rgba(15,29,53,0.07)";
+const YELLOW = "#FFDA00";
 
 // ── chains for the live q402_quote ranking (all 12 EVM chains) ──────────────
 interface ChainRow {
@@ -71,7 +70,7 @@ const MODES: { tag: string; title: string; desc: React.ReactNode; env: string[];
   {
     tag: "Mode C",
     title: "Server signs for you",
-    desc: <><span style={{ color: YELLOW }}>No PK in env.</span> No MetaMask popup. Best for AI agents. Free-trial keys work here too ({getTrialChainSentence()}).</>,
+    desc: <><strong style={{ color: INK }}>No PK in env.</strong> No MetaMask popup. Best for AI agents. Free-trial keys work here too ({getTrialChainSentence()}).</>,
     // Q402_ENABLE_REAL_PAYMENTS=1 is NOT optional: without it every q402_pay
     // returns a sandbox hash and no funds move. Free-trial users hold a
     // q402_live_ TRIAL key, which belongs in its own slot — pasting it into the
@@ -92,7 +91,7 @@ const MODES: { tag: string; title: string; desc: React.ReactNode; env: string[];
   {
     tag: "Mode A",
     title: "Your MetaMask EOA signs",
-    desc: <>Signs directly via EIP-7702 (shows &quot;Smart account&quot;, reversible). <span style={{ color: YELLOW }}>Use a fresh wallet.</span></>,
+    desc: <>Signs directly via EIP-7702 (shows &quot;Smart account&quot;, reversible). <strong style={{ color: INK }}>Use a fresh wallet.</strong></>,
     env: ["Q402_PRIVATE_KEY=0x...", "Q402_MULTICHAIN_API_KEY=q402_live_...", "Q402_ENABLE_REAL_PAYMENTS=1"],
   },
 ];
@@ -203,10 +202,7 @@ const TOOL_GROUPS: { label: string; tools: { name: string; auth: string; note: s
     ],
   },
 ];
-const TOOL_COUNT = TOOL_GROUPS.reduce((n, g) => n + g.tools.length, 0); // 43
-
 const rise = {
-  initial: { opacity: 0, y: 10 },
   whileInView: { opacity: 1, y: 0 },
   viewport: { amount: 0.2, once: true } as const,
   transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const },
@@ -239,7 +235,7 @@ function CopyButton({ value, label = "Copy" }: { value: string; label?: string }
         }
       }}
       className="font-mono text-[11px] uppercase tracking-[0.12em] px-2.5 py-1 rounded-[4px] border transition-colors"
-      style={{ borderColor: LINE, color: copied ? CYAN : MUT }}
+      style={{ borderColor: LINE, color: copied ? "#1C7C54" : MUT }}
     >
       {copied ? "copied" : label}
     </button>
@@ -251,7 +247,6 @@ function Section({
   label,
   title,
   sub,
-  accent = YELLOW,
   id,
   children,
 }: {
@@ -259,7 +254,6 @@ function Section({
   label: string;
   title: React.ReactNode;
   sub?: React.ReactNode;
-  accent?: string;
   id?: string;
   children: React.ReactNode;
 }) {
@@ -267,13 +261,13 @@ function Section({
     <section id={id} className="border-t py-11 lg:py-14 scroll-mt-20" style={{ borderColor: HAIR }}>
       <div className="grid lg:grid-cols-[92px_1fr] gap-7 lg:gap-12">
         <div className="hidden lg:block">
-          <div className="sticky top-24 font-grotesk font-semibold text-2xl" style={{ color: "rgba(255,255,255,0.18)" }}>
+          <div className="sticky top-24 font-grotesk font-semibold text-2xl" style={{ color: "rgba(15,29,53,0.18)" }}>
             {index}
           </div>
         </div>
-        <div>
+        <div className="min-w-0">
           <motion.div {...rise} className="mb-6">
-            <div className="font-mono text-[11px] uppercase tracking-[0.3em] mb-5" style={{ color: accent }}>
+            <div className="font-mono text-[11px] uppercase tracking-[0.3em] mb-5" style={{ color: "rgba(15,29,53,0.55)" }}>
               [ {label} ]
             </div>
             <h2 className="font-grotesk font-semibold tracking-[-0.03em] leading-[1.05] text-[clamp(1.85rem,3.8vw,2.8rem)] max-w-[24ch]" style={{ color: INK }}>
@@ -309,41 +303,42 @@ export default function ClaudePage() {
   return (
     <>
       <Navbar />
-      <main className="font-poppins" style={{ background: "linear-gradient(180deg, #070B14 0%, #0A0F1C 100%)", color: INK }}>
+      <main className="font-poppins" style={{ background: "var(--q-white, #FFFFFF)", color: INK }}>
         <div className="max-w-[1240px] mx-auto px-6 sm:px-8">
 
           {/* ── HERO ─────────────────────────────────────────────────────── */}
           <section className="pt-24 lg:pt-28 pb-6 lg:pb-8">
-            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
+            <div>
               <div className="flex items-center justify-between gap-4 mb-7">
                 <div className="font-mono text-[11px] uppercase tracking-[0.34em]" style={{ color: MUT2 }}>
                   [ MCP / @quackai/q402-mcp ]
                 </div>
-                <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border font-mono text-[12px] shrink-0" style={{ borderColor: "rgba(91,200,250,0.3)", color: CYAN }}>
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: CYAN, boxShadow: `0 0 6px ${CYAN}` }} />
-                  v{MCP_VERSION} <span style={{ color: "rgba(91,200,250,0.6)" }}>live</span>
+                <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border font-mono text-[12px] shrink-0" style={{ borderColor: LINE, color: INK }}>
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#1C7C54" }} />
+                  v{MCP_VERSION} <span style={{ color: MUT }}>live</span>
                 </span>
               </div>
               <h1 className="font-grotesk font-semibold tracking-[-0.035em] leading-[0.98] text-[clamp(2.6rem,7vw,5.2rem)] max-w-[15ch]" style={{ color: INK }}>
                 Your agent gets a{" "}
-                <span style={{ color: YELLOW }}>checking account.</span>
+                <span className="q-swipe">checking&nbsp;account.</span>
               </h1>
               <p className="text-lg leading-relaxed mt-6 max-w-[40rem]" style={{ color: MUT }}>
                 Gasless stablecoin payments across 12 EVM chains, from any MCP client. One install,
-                then ask your AI to set it up. {TOOL_COUNT} tools, one package.
+                then ask your AI to set it up.
               </p>
               <div className="flex flex-wrap gap-3 mt-7">
                 <Link
                   href="#install"
-                  className="group inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold font-grotesk text-navy bg-yellow hover:bg-yellow-hover transition-colors"
+                  className="group inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold font-grotesk text-white transition-colors hover:bg-[var(--q-hover-navy)]"
+                  style={{ background: "var(--q-navy)", color: "var(--q-white)" }}
                 >
                   Install
                   <span className="inline-block transition-transform group-hover:translate-y-0.5" aria-hidden>&darr;</span>
                 </Link>
                 <Link
                   href="/dashboard"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium font-grotesk border transition-colors hover:border-white/30"
-                  style={{ borderColor: LINE, color: "rgba(230,234,242,0.9)" }}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium font-grotesk border transition-colors hover:border-[rgba(15,29,53,0.3)]"
+                  style={{ borderColor: LINE, color: INK }}
                 >
                   Open dashboard
                 </Link>
@@ -359,36 +354,33 @@ export default function ClaudePage() {
                     "Bridge 10 USDT to Mantle, then earn yield on it.",
                   ].map((p) => (
                     <span key={p} className="inline-flex items-start gap-2 px-3.5 py-2.5 rounded-lg border font-mono text-[12.5px] leading-snug" style={{ borderColor: HAIR, color: MUT }}>
-                      <span className="mt-px shrink-0" style={{ color: CYAN }} aria-hidden>&rsaquo;</span>
+                      <span className="mt-px shrink-0" style={{ color: MUT2 }} aria-hidden>&rsaquo;</span>
                       {p}
                     </span>
                   ))}
                 </div>
               </div>
-            </motion.div>
+            </div>
 
             {/* meta row: version + npm + github + works-with */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.5, delay: 0.15 }}
+            <div
               className="mt-8 pt-6 border-t flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6"
               style={{ borderColor: HAIR }}
             >
               <div className="flex flex-wrap items-center gap-2.5 font-mono text-[13px]">
-                <a href="https://www.npmjs.com/package/@quackai/q402-mcp" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-white/10 text-white/65 hover:text-white hover:border-white/25 transition-colors">
+                <a href="https://www.npmjs.com/package/@quackai/q402-mcp" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors" style={{ borderColor: LINE, color: MUT }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/logos/npm.webp" alt="npm" className="w-4 h-4 object-contain" /> npm <span className="text-[11px] opacity-70" aria-hidden>&#8599;</span>
                 </a>
-                <a href="https://github.com/quackai-org/q402-mcp" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-white/10 text-white/65 hover:text-white hover:border-white/25 transition-colors">
+                <a href="https://github.com/quackai-org/q402-mcp" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors" style={{ borderColor: LINE, color: MUT }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/logos/github.svg" alt="GitHub" className="w-4 h-4 object-contain invert opacity-90" /> GitHub <span className="text-[11px] opacity-70" aria-hidden>&#8599;</span>
+                  <img src="/logos/github.svg" alt="GitHub" className="w-4 h-4 object-contain opacity-60" /> GitHub <span className="text-[11px] opacity-70" aria-hidden>&#8599;</span>
                 </a>
-                <Link href="/docs#claude-mcp" className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-white/10 text-white/65 hover:text-white hover:border-white/25 transition-colors">
+                <Link href="/docs#claude-mcp" className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors" style={{ borderColor: LINE, color: MUT }}>
                   <IconDoc /> Docs
                 </Link>
               </div>
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
                 <span className="text-[10px] uppercase tracking-[0.24em] font-mono" style={{ color: MUT2 }}>Works with</span>
                 <div className="flex items-center gap-2">
                   {WORKS_WITH.map((c) => (
@@ -400,7 +392,7 @@ export default function ClaudePage() {
                   <span className="text-[12px] font-mono ml-1" style={{ color: MUT2 }}>+ any</span>
                 </div>
               </div>
-            </motion.div>
+            </div>
           </section>
 
           {/* ── 01 INSTALL ───────────────────────────────────────────────── */}
@@ -423,7 +415,7 @@ export default function ClaudePage() {
                     className="flex items-center gap-2 px-4 py-2 rounded-[4px] text-[13px] font-medium font-grotesk border transition-colors"
                     style={
                       isActive
-                        ? { borderColor: "rgba(245,197,24,0.5)", background: "rgba(245,197,24,0.08)", color: YELLOW }
+                        ? { borderColor: "rgba(255,218,0,0.5)", background: "rgba(255,218,0,0.08)", color: INK }
                         : { borderColor: LINE, color: MUT }
                     }
                   >
@@ -438,8 +430,8 @@ export default function ClaudePage() {
             </div>
 
             {/* snippet box - flat, single thin top rule */}
-            <div className="border rounded-[4px] p-5 md:p-6 font-mono text-[13px] min-h-[116px] flex flex-col" style={{ borderColor: LINE, background: "rgba(255,255,255,0.015)" }}>
-              <div className="h-px -mx-5 md:-mx-6 -mt-5 md:-mt-6 mb-5" style={{ background: "rgba(91,200,250,0.4)" }} />
+            <div className="border rounded-[4px] p-5 md:p-6 font-mono text-[13px] min-h-[116px] flex flex-col" style={{ borderColor: LINE, background: "rgba(15,29,53,0.03)" }}>
+              <div className="h-px -mx-5 md:-mx-6 -mt-5 md:-mt-6 mb-5" style={{ background: YELLOW }} />
               {current.kind === "cli" ? (
                 <div className="flex flex-col gap-3 flex-1">
                   <div className="flex items-center gap-3">
@@ -455,7 +447,7 @@ export default function ClaudePage() {
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col flex-1">
+                <div className="flex flex-col flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[10px] uppercase tracking-[0.2em]" style={{ color: MUT2 }}>paste as {current.kind === "yaml" ? "YAML" : "JSON"}</span>
                     <CopyButton value={current.snippet} />
@@ -463,14 +455,14 @@ export default function ClaudePage() {
                   <pre className="text-[12.5px] whitespace-pre overflow-x-auto leading-relaxed" style={{ color: INK }}>{current.snippet}</pre>
                   {current.innerSnippet && (
                     <details className="mt-3 group">
-                      <summary className="text-[11.5px] cursor-pointer select-none list-none flex items-center gap-1.5" style={{ color: CYAN }}>
+                      <summary className="text-[11.5px] cursor-pointer select-none list-none flex items-center gap-1.5" style={{ color: MUT }}>
                         <span className="inline-block transition-transform group-open:rotate-90" style={{ color: MUT2 }}>&#9656;</span>
                         Already have <code style={{ color: MUT }}>{current.configPath}</code> with other servers?
                       </summary>
                       <div className="mt-2 text-[11.5px] leading-relaxed pl-4" style={{ color: MUT }}>
                         Paste this <strong style={{ color: INK }}>inside</strong> the existing <code style={{ color: INK }}>{current.wrapperKey}</code> object (do not replace the file):
                         <div className="mt-2 flex items-center gap-2">
-                          <pre className="flex-1 text-[11.5px] whitespace-pre overflow-x-auto leading-relaxed" style={{ color: INK }}>{current.innerSnippet}</pre>
+                          <pre className="flex-1 min-w-0 text-[11.5px] whitespace-pre overflow-x-auto leading-relaxed" style={{ color: INK }}>{current.innerSnippet}</pre>
                           <CopyButton value={current.innerSnippet} label="Copy entry" />
                         </div>
                       </div>
@@ -478,18 +470,18 @@ export default function ClaudePage() {
                   )}
                   {current.createFile && (
                     <details className="mt-2 group">
-                      <summary className="text-[11.5px] cursor-pointer select-none list-none flex items-center gap-1.5" style={{ color: CYAN }}>
+                      <summary className="text-[11.5px] cursor-pointer select-none list-none flex items-center gap-1.5" style={{ color: MUT }}>
                         <span className="inline-block transition-transform group-open:rotate-90" style={{ color: MUT2 }}>&#9656;</span>
                         Need to create the file?
                       </summary>
                       <div className="mt-2 text-[11.5px] leading-relaxed pl-4 space-y-2" style={{ color: MUT }}>
                         <div>
                           <div className="text-[10px] uppercase tracking-[0.16em] mb-1" style={{ color: MUT2 }}>macOS / Linux</div>
-                          <pre className="text-[11px] whitespace-pre overflow-x-auto rounded-[3px] px-2 py-1.5" style={{ color: INK, background: "rgba(7,11,20,0.6)" }}>{current.createFile.unix}</pre>
+                          <pre className="text-[11px] whitespace-pre overflow-x-auto rounded-[3px] px-2 py-1.5" style={{ color: "rgba(230,234,242,0.9)", background: "rgba(7,11,20,0.6)" }}>{current.createFile.unix}</pre>
                         </div>
                         <div>
                           <div className="text-[10px] uppercase tracking-[0.16em] mb-1" style={{ color: MUT2 }}>Windows (PowerShell)</div>
-                          <pre className="text-[11px] whitespace-pre overflow-x-auto rounded-[3px] px-2 py-1.5" style={{ color: INK, background: "rgba(7,11,20,0.6)" }}>{current.createFile.win}</pre>
+                          <pre className="text-[11px] whitespace-pre overflow-x-auto rounded-[3px] px-2 py-1.5" style={{ color: "rgba(230,234,242,0.9)", background: "rgba(7,11,20,0.6)" }}>{current.createFile.win}</pre>
                         </div>
                         <div style={{ color: MUT2 }}>Paste, save, then reload the client. {current.key === "hermes" ? "In Hermes, run /reload-mcp." : "In VS Code, reload the window."}</div>
                       </div>
@@ -502,9 +494,9 @@ export default function ClaudePage() {
             <p className="text-[11.5px] mt-3 leading-relaxed" style={{ color: MUT2 }}>{current.hint}</p>
 
             {/* doctor-first CTA */}
-            <div className="mt-4 border rounded-[4px] p-4 flex items-start gap-3" style={{ borderColor: "rgba(245,197,24,0.22)", background: "rgba(245,197,24,0.04)" }}>
+            <div className="mt-4 border rounded-[4px] p-4 flex items-start gap-3" style={{ borderColor: "rgba(255,218,0,0.35)", background: "rgba(255,218,0,0.06)" }}>
               <span className="font-mono text-xs mt-0.5" style={{ color: YELLOW }}>&rarr;</span>
-              <p className="text-sm leading-relaxed" style={{ color: "rgba(230,234,242,0.85)" }}>
+              <p className="text-sm leading-relaxed" style={{ color: MUT }}>
                 Restart, then ask <span className="font-semibold" style={{ color: INK }}>&ldquo;Set up Q402&rdquo;</span>. It runs{" "}
                 <code className="font-mono text-xs" style={{ color: YELLOW }}>q402_doctor</code>, creates{" "}
                 <code className="font-mono text-xs" style={{ color: YELLOW }}>~/.q402/mcp.env</code>, and walks you through pasting keys in your editor, never in chat.
@@ -517,20 +509,20 @@ export default function ClaudePage() {
             index="02"
             label="Wallet mode"
             title="Do I need a private key?"
-            sub={<>Two modes use a local private key; one lets Q402 sign server-side. Most users want <span style={{ color: YELLOW }}>Mode C</span>, no PK, just an API key.</>}
+            sub={<>Two modes use a local private key; one lets Q402 sign server-side. Most users want <strong style={{ color: INK }}>Mode C</strong>, no PK, just an API key.</>}
           >
             <div className="border rounded-[4px] overflow-hidden" style={{ borderColor: LINE }}>
               {MODES.map((m) => (
                 <div
                   key={m.tag}
                   className="grid md:grid-cols-[210px_1fr_minmax(0,300px)] gap-x-6 gap-y-3 items-start px-5 py-5 border-b last:border-0"
-                  style={{ borderColor: HAIR, background: m.rec ? "rgba(245,197,24,0.045)" : "transparent" }}
+                  style={{ borderColor: HAIR, background: m.rec ? "rgba(255,218,0,0.05)" : "transparent" }}
                 >
                   <div>
                     <div className="flex items-center gap-2 mb-1.5">
                       <span className="font-mono text-[10px] uppercase tracking-[0.18em]" style={{ color: m.rec ? YELLOW : MUT2 }}>{m.tag}</span>
                       {m.rec && (
-                        <span className="text-[8.5px] uppercase tracking-[0.12em] font-bold px-1.5 py-0.5 rounded-full" style={{ background: YELLOW, color: "#0A0F1C" }}>Recommended</span>
+                        <span className="text-[8.5px] uppercase tracking-[0.12em] font-bold px-1.5 py-0.5 rounded-full" style={{ background: "var(--q-navy)", color: "var(--q-white)" }}>Recommended</span>
                       )}
                     </div>
                     <div className="font-grotesk font-semibold text-[15px] leading-snug" style={{ color: INK }}>{m.title}</div>
@@ -538,7 +530,7 @@ export default function ClaudePage() {
                   <p className="text-[13px] leading-relaxed" style={{ color: MUT }}>{m.desc}</p>
                   <div>
                     <div className="font-mono text-[9.5px] uppercase tracking-[0.14em] mb-1.5" style={{ color: MUT2 }}>~/.q402/mcp.env</div>
-                    <pre className="text-[10.5px] font-mono rounded-[3px] px-2.5 py-1.5 leading-relaxed whitespace-pre overflow-x-auto border" style={{ color: YELLOW, background: "rgba(7,11,20,0.55)", borderColor: HAIR }}>{m.env.join("\n")}</pre>
+                    <pre className="text-[10.5px] font-mono rounded-[3px] px-2.5 py-1.5 leading-relaxed whitespace-pre overflow-x-auto border" style={{ color: YELLOW, background: "rgba(7,11,20,0.55)", borderColor: "rgba(255,255,255,0.10)" }}>{m.env.join("\n")}</pre>
                   </div>
                 </div>
               ))}
@@ -553,14 +545,13 @@ export default function ClaudePage() {
             index="03"
             label="Live demo"
             title="The exact tool your agent calls."
-            accent={CYAN}
             sub="Change the amount or token. The table re-ranks all 12 chains by gas, the same q402_quote the MCP server returns to the agent."
           >
             {/* controls */}
             <div className="flex flex-wrap items-center gap-3 mb-5">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] uppercase tracking-[0.16em] font-mono" style={{ color: MUT2 }}>Amount</span>
-                <div className="flex items-center gap-1.5 px-3 py-2 rounded-[4px] font-mono text-sm border" style={{ background: "rgba(255,255,255,0.02)", borderColor: LINE }}>
+                <div className="flex items-center gap-1.5 px-3 py-2 rounded-[4px] font-mono text-sm border" style={{ background: "rgba(15,29,53,0.03)", borderColor: LINE }}>
                   <span style={{ color: MUT2 }}>$</span>
                   <input
                     type="text"
@@ -574,14 +565,14 @@ export default function ClaudePage() {
                   />
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 ml-auto">
+              <div className="flex flex-wrap items-center gap-1.5 ml-auto min-w-0">
                 {(["ANY", "USDC", "USDT", "RLUSD", "USDG"] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setTokenFilter(t)}
                     className="px-3 py-1.5 rounded-[4px] text-[11px] font-mono uppercase tracking-[0.1em] border transition-colors"
-                    style={tokenFilter === t ? { borderColor: "rgba(245,197,24,0.5)", background: "rgba(245,197,24,0.08)", color: YELLOW } : { borderColor: LINE, color: MUT2 }}
+                    style={tokenFilter === t ? { borderColor: "rgba(255,218,0,0.5)", background: "rgba(255,218,0,0.08)", color: INK } : { borderColor: LINE, color: MUT2 }}
                   >
                     {t === "ANY" ? "All tokens" : t}
                   </button>
@@ -593,7 +584,7 @@ export default function ClaudePage() {
             <div className="border rounded-[4px] overflow-hidden" style={{ borderColor: LINE }}>
               <div className="px-5 py-3 flex items-center gap-3 border-b text-[10px] uppercase tracking-[0.18em] font-mono" style={{ borderColor: HAIR, color: MUT2 }}>
                 <span className="w-6">#</span>
-                <span className="flex-1">Chain</span>
+                <span className="flex-1 min-w-0">Chain</span>
                 <span className="w-20 text-right max-sm:hidden">Gas token</span>
                 <span className="w-28 text-right">Approx gas</span>
                 <span className="w-16 text-right max-sm:hidden">Sender</span>
@@ -619,7 +610,7 @@ export default function ClaudePage() {
                       </span>
                       <span className="w-20 text-right font-mono text-xs max-sm:hidden" style={{ color: MUT }}>{c.gas}</span>
                       <span className="w-28 text-right font-mono text-xs font-semibold" style={{ color: i === 0 ? YELLOW : MUT }}>${c.approxGasCostUsd.toFixed(c.approxGasCostUsd >= 1 ? 2 : 4)}</span>
-                      <span className="w-16 text-right font-mono font-bold text-xs max-sm:hidden" style={{ color: CYAN }}>$0.00</span>
+                      <span className="w-16 text-right font-mono font-bold text-xs max-sm:hidden" style={{ color: INK }}>$0.00</span>
                     </motion.li>
                   ))}
                 </AnimatePresence>
@@ -633,7 +624,7 @@ export default function ClaudePage() {
           {/* ── 04 TOOLS ─────────────────────────────────────────────────── */}
           <Section
             index="04"
-            label={`${TOOL_COUNT} tools`}
+            label="Tools"
             title="Only what an agent should reach for."
             sub="No hidden admin endpoints. Nothing moves funds outside the confirm-and-sign flow. Grouped by what they do, with the auth each one needs."
           >
@@ -649,7 +640,7 @@ export default function ClaudePage() {
                       <li key={t.name}>
                         <div className="flex items-baseline gap-2 flex-wrap">
                           <code className="font-mono text-[12.5px] font-medium" style={{ color: INK }}>{t.name}</code>
-                          <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] px-1.5 py-0.5 rounded-[3px] border" style={{ borderColor: "rgba(91,200,250,0.26)", color: "rgba(91,200,250,0.85)" }}>{t.auth}</span>
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] px-1.5 py-0.5 rounded-[3px] border" style={{ borderColor: LINE, color: MUT2 }}>{t.auth}</span>
                         </div>
                         <div className="text-[12.5px] leading-snug mt-1" style={{ color: MUT }}>{t.note}</div>
                       </li>
@@ -661,9 +652,9 @@ export default function ClaudePage() {
 
             <p className="text-[12px] mt-8" style={{ color: MUT2 }}>
               Full reference, EIP-7702 details, Trust Receipt + safety guards:{" "}
-              <Link href="/docs#claude-mcp" className="underline-offset-2 hover:underline" style={{ color: CYAN }}>/docs, MCP for AI Clients</Link>
+              <Link href="/docs#claude-mcp" className="underline-offset-2 hover:underline" style={{ color: INK }}>/docs, MCP for AI Clients</Link>
               {" · "}
-              <Link href="/agents" className="underline-offset-2 hover:underline" style={{ color: CYAN }}>what the Agent Wallet does</Link>
+              <Link href="/agents" className="underline-offset-2 hover:underline" style={{ color: INK }}>what the Agent Wallet does</Link>
             </p>
           </Section>
 

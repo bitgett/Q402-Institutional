@@ -47,9 +47,11 @@ export default function Navbar() {
         .q-nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
         .q-btn-login { font-size: 14.5px; font-weight: 600; color: #fff; padding: 9px 18px; border-radius: 999px; border: 1.5px solid var(--q-on-navy-line); background: rgba(255,255,255,0.02); }
         .q-btn-login:hover { background: rgba(255,255,255,0.08); }
-        .q-event-pill { font-size: 13px; font-weight: 700; color: var(--q-navy); background: var(--q-yellow); padding: 7px 14px; border-radius: 999px; margin-right: 4px; }
+        .q-event-pill { font-size: 13px; font-weight: 700; color: #fff; background: rgba(255,255,255,0.02); padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--q-on-navy-line); margin-right: 4px; }
+        .q-event-pill:hover { background: rgba(255,255,255,0.08); }
         @media (max-width: 900px) { .q-nav-links { display: none !important; } }
         @media (max-width: 560px) { .q-nav-shell { padding: 0 18px; } }
+        @media (max-width: 360px) { .q-btn-login { display: none; } }
       `}</style>
 
       <div className="q-nav-shell">

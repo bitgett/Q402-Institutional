@@ -441,3 +441,258 @@ img { display: block; max-width: 100%; }
   .v2-topbar > div > a:first-child > span:last-child { display: none !important; }
   .v2-topbar > div > div:last-child { gap: 6px !important; min-width: 0; flex-shrink: 1; }
 }
+
+/* ── Redesign shared utilities (Direction A "Ledger") ── */
+
+/* Yellow marker-underline swipe — single focal element per screen.
+   Band sits at 78%–95% of the glyph body so ink is always on top (AC-3). */
+.q-swipe {
+  background-image: linear-gradient(
+    180deg,
+    transparent 78%,
+    var(--q-yellow) 78%,
+    var(--q-yellow) 95%,
+    transparent 95%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  position: relative;
+  z-index: 0;
+}
+.q-swipe > * { position: relative; z-index: 1; }
+
+/* Chain/token chip — for static chain strip and token row */
+.q-mchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-pill);
+  background: var(--q-white);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--q-ink-80);
+  white-space: nowrap;
+  transition: border-color 0.15s ease;
+}
+.q-mchip:hover { border-color: var(--q-line-strong); }
+.q-mchip img { width: 20px; height: 20px; object-fit: contain; border-radius: 50%; }
+
+/* Backed-by investor marquee */
+.q-marquee-wrap { overflow: hidden; position: relative; }
+.q-marquee-track { display: flex; gap: 24px; width: max-content; }
+.q-marquee-track { animation: marquee 28s linear infinite; }
+.q-marquee-wrap:hover .q-marquee-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .q-marquee-track { animation: none !important; flex-wrap: wrap; width: auto; }
+}
+
+/* Edge-fade masks on marquee container */
+.q-marquee-fade {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 8%, black 92%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, black 8%, black 92%, transparent 100%);
+}
+
+/* Eyebrow / kicker label */
+.q-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--q-fs-overline);
+  font-weight: var(--q-fw-bold);
+  letter-spacing: var(--q-ls-overline);
+  text-transform: uppercase;
+  color: var(--q-ink-62);
+}
+.q-eyebrow .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--q-navy);
+  flex-shrink: 0;
+}
+
+/* Section wrapper rhythm */
+.q-section {
+  padding-top: var(--q-space-9);
+  padding-bottom: var(--q-space-9);
+}
+.q-section-alt { background: var(--q-surface-alt); }
+
+/* Proof/separator dots */
+.q-proof {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  font-size: 13px;
+  color: var(--q-ink-62);
+}
+.q-proof .sep {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--q-ink-40);
+  flex-shrink: 0;
+}
+
+/* Stat card (live metrics) */
+.q-stat-card {
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-md);
+  padding: 20px 24px;
+  background: var(--q-white);
+  box-shadow: 0 1px 2px rgba(15,29,53,0.06);
+}
+
+/* Investor chip (backed-by strip) */
+.q-inv-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 18px;
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-md);
+  background: var(--q-white);
+  flex-shrink: 0;
+}
+.q-inv-chip img { height: 22px; width: auto; object-fit: contain; }
+.q-inv-chip img.tall { height: 28px; }
+
+/* Page section container max-width */
+.q-wrap {
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: var(--q-gutter);
+  padding-right: var(--q-gutter);
+}
+
+/* Redesign nav override — floating navy pill */
+.q-nav {
+  position: sticky;
+  top: 14px;
+  z-index: 60;
+  max-width: 1200px;
+  margin: 0 auto;
+  background: var(--q-navy);
+  color: var(--q-on-navy);
+  border-radius: 18px;
+  box-shadow: 0 4px 32px rgba(15,29,53,0.22);
+  display: flex;
+  align-items: center;
+  padding: 12px 14px 12px 18px;
+  gap: 8px;
+}
+
+/* Redesign page hero */
+.q-hero { padding: 80px 0 24px; }
+
+/* Marketing page hero (white bg, navy ink, yellow swipe) */
+.q-page-hero {
+  background: var(--q-white);
+  color: var(--q-ink);
+  padding-top: 88px;
+  padding-bottom: 0;
+}
+
+/* Specs / cap grid cards */
+.q-card {
+  border: 1px solid var(--q-line);
+  border-radius: var(--q-radius-md);
+  padding: 24px;
+  background: var(--q-white);
+  box-shadow: 0 1px 2px rgba(15,29,53,0.05), 0 4px 12px rgba(15,29,53,0.04);
+}
+
+/* ── Dead-class recovery: live-token equivalents for removed Tailwind color keys ──
+   tailwind.config.ts no longer defines yellow / navy / card color keys, so any
+   utility class that references them emits zero CSS. These rules give them live
+   definitions via var(--q-*) tokens so existing JSX does not need to change
+   (except where an interactive inline style is required for jsdom verifiability).
+   ─────────────────────────────────────────────────────────────────────────────── */
+
+/* ── Yellow (#FFDA00 / var(--q-yellow)) ── */
+.bg-yellow   { background-color: var(--q-yellow); }
+.text-yellow { color: var(--q-yellow); }
+.border-yellow { border-color: var(--q-yellow); }
+
+/* Yellow at opacity */
+.bg-yellow\/5  { background-color: rgba(255,218,0,0.05); }
+.bg-yellow\/6  { background-color: rgba(255,218,0,0.06); }
+.bg-yellow\/8  { background-color: rgba(255,218,0,0.08); }
+.bg-yellow\/10 { background-color: rgba(255,218,0,0.10); }
+.bg-yellow\/15 { background-color: rgba(255,218,0,0.15); }
+.bg-yellow\/20 { background-color: rgba(255,218,0,0.20); }
+.bg-yellow\/50 { background-color: rgba(255,218,0,0.50); }
+.bg-yellow\/90 { background-color: rgba(255,218,0,0.90); }
+
+.text-yellow\/40 { color: rgba(255,218,0,0.40); }
+.text-yellow\/50 { color: rgba(255,218,0,0.50); }
+.text-yellow\/60 { color: rgba(255,218,0,0.60); }
+.text-yellow\/70 { color: rgba(255,218,0,0.70); }
+.text-yellow\/75 { color: rgba(255,218,0,0.75); }
+.text-yellow\/80 { color: rgba(255,218,0,0.80); }
+.text-yellow\/85 { color: rgba(255,218,0,0.85); }
+.text-yellow\/90 { color: rgba(255,218,0,0.90); }
+
+.border-yellow\/10 { border-color: rgba(255,218,0,0.10); }
+.border-yellow\/15 { border-color: rgba(255,218,0,0.15); }
+.border-yellow\/20 { border-color: rgba(255,218,0,0.20); }
+.border-yellow\/25 { border-color: rgba(255,218,0,0.25); }
+.border-yellow\/30 { border-color: rgba(255,218,0,0.30); }
+.border-yellow\/40 { border-color: rgba(255,218,0,0.40); }
+.border-yellow\/50 { border-color: rgba(255,218,0,0.50); }
+.border-yellow\/60 { border-color: rgba(255,218,0,0.60); }
+
+/* Directional border variants — only add rules for patterns actually used in app/ */
+.border-t-yellow { border-top-color: var(--q-yellow); }
+
+/* ── Navy (#0F1D35 / var(--q-navy)) ── */
+.bg-navy   { background-color: var(--q-navy); }
+.text-navy { color: var(--q-navy); }
+
+/* Navy at opacity */
+.bg-navy\/90 { background-color: rgba(15,29,53,0.90); }
+
+/* ── Card surface (subtle raised surface on navy backgrounds) ── */
+.bg-card { background-color: rgba(255,255,255,0.04); }
+
+/* ── Yellow hover shade (≈ 90% opacity yellow = perceptually slightly dimmer) ── */
+.bg-yellow-hover { background-color: rgba(255,218,0,0.90); }
+.text-yellow-hover { color: rgba(255,218,0,0.85); }
+
+/* ── Tailwind hover: prefix equivalents ── */
+.hover\:bg-yellow-hover:hover  { background-color: rgba(255,218,0,0.90); }
+.hover\:bg-yellow\/10:hover    { background-color: rgba(255,218,0,0.10); }
+.hover\:bg-yellow\/15:hover    { background-color: rgba(255,218,0,0.15); }
+.hover\:bg-yellow\/20:hover    { background-color: rgba(255,218,0,0.20); }
+.hover\:bg-yellow\/90:hover    { background-color: rgba(255,218,0,0.90); }
+.hover\:border-yellow\/30:hover { border-color: rgba(255,218,0,0.30); }
+.hover\:text-yellow:hover      { color: var(--q-yellow); }
+.hover\:text-yellow\/80:hover  { color: rgba(255,218,0,0.80); }
+.hover\:text-yellow-hover:hover { color: rgba(255,218,0,0.85); }
+
+/* ── Yellow text-400 shade (severity/status indicator) ── */
+.text-yellow-400 { color: #FACC15; }
+
+/* ── Shadow color modifier (Tailwind --tw-shadow-color mechanism) ──
+   shadow-{color} sets --tw-shadow-color and redirects --tw-shadow to the
+   colored variant; shadow-md / shadow-lg / shadow-xl must also be present
+   (they define --tw-shadow-colored). */
+.shadow-yellow\/10 { --tw-shadow-color: rgba(255,218,0,0.10); --tw-shadow: var(--tw-shadow-colored); }
+.shadow-yellow\/15 { --tw-shadow-color: rgba(255,218,0,0.15); --tw-shadow: var(--tw-shadow-colored); }
+.shadow-yellow\/20 { --tw-shadow-color: rgba(255,218,0,0.20); --tw-shadow: var(--tw-shadow-colored); }
+.shadow-yellow\/30 { --tw-shadow-color: rgba(255,218,0,0.30); --tw-shadow: var(--tw-shadow-colored); }
+
+/* ── Gradient color stops (Tailwind gradient-from / via mechanism) ── */
+.from-yellow\/10 {
+  --tw-gradient-from: rgba(255,218,0,0.10) var(--tw-gradient-from-position, );
+  --tw-gradient-to:   rgba(255,218,0,0)    var(--tw-gradient-to-position, );
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.via-yellow\/\[0\.04\] {
+  --tw-gradient-to:    rgba(255,218,0,0) var(--tw-gradient-to-position, );
+  --tw-gradient-stops: var(--tw-gradient-from), rgba(255,218,0,0.04) var(--tw-gradient-via-position, ), var(--tw-gradient-to);
+}

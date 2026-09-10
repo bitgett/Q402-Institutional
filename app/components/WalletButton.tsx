@@ -90,7 +90,10 @@ export default function WalletButton() {
       <>
         <button
           onClick={() => setShowConnectModal(true)}
-          className="bg-yellow text-navy font-semibold text-sm px-5 py-2 rounded-full hover:bg-yellow-hover transition-colors"
+          className="font-semibold text-sm px-5 py-2 rounded-full"
+          style={{ background: "var(--q-yellow)", color: "var(--q-navy)" }}
+          onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,218,0,0.9)")}
+          onMouseLeave={(e) => (e.currentTarget.style.background = "var(--q-yellow)")}
         >
           Connect
         </button>
