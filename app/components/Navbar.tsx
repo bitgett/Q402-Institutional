@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import WalletButton from "./WalletButton";
 import NavDropdown, { type NavDropdownItem } from "./NavDropdown";
@@ -32,6 +33,21 @@ const LINKS = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/me", { credentials: "include" })
+      .then(r => r.json())
+      .then(d => {
+        if (cancelled) return;
+        if (d.authenticated && typeof d.email === "string") {
+          setAuthEmail(d.email);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   return (
     <>
@@ -47,11 +63,13 @@ export default function Navbar() {
         .q-nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
         .q-btn-login { font-size: 14.5px; font-weight: 600; color: #fff; padding: 9px 18px; border-radius: 999px; border: 1.5px solid var(--q-on-navy-line); background: rgba(255,255,255,0.02); }
         .q-btn-login:hover { background: rgba(255,255,255,0.08); }
+        .q-nav-account { display: inline-flex; align-items: center; max-width: 160px; font-size: 13px; font-weight: 500; color: var(--q-on-navy); padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--q-on-navy-line); background: rgba(255,255,255,0.04); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .q-nav-account:hover { background: rgba(255,255,255,0.08); }
         .q-event-pill { font-size: 13px; font-weight: 700; color: #fff; background: rgba(255,255,255,0.02); padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--q-on-navy-line); margin-right: 4px; }
         .q-event-pill:hover { background: rgba(255,255,255,0.08); }
         @media (max-width: 900px) { .q-nav-links { display: none !important; } }
         @media (max-width: 560px) { .q-nav-shell { padding: 0 18px; } }
-        @media (max-width: 360px) { .q-btn-login { display: none; } }
+        @media (max-width: 360px) { .q-btn-login, .q-nav-account { display: none; } }
       `}</style>
 
       <div className="q-nav-shell">
@@ -86,7 +104,13 @@ export default function Navbar() {
 
           {/* Right */}
           <div className="q-nav-right">
-            <Link href="/dashboard" className="q-btn-login">Login</Link>
+            {authEmail ? (
+              <Link href="/dashboard" className="q-nav-account" title={authEmail}>
+                {authEmail}
+              </Link>
+            ) : (
+              <Link href="/dashboard" className="q-btn-login">Login</Link>
+            )}
             <WalletButton />
             <MobileMenu groups={GROUPS} links={LINKS} eventMode={EVENT_MODE} />
           </div>
