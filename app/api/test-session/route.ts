@@ -17,11 +17,17 @@
  *   - Wrong/missing secret → 401, no cookie set.
  *   - Guard disabled → 404, no cookie set.
  *   - Session minted for a zero-fund, sandbox-only, Trial-tier synthetic identity.
- *   - Synthetic identity cannot be bound to a real wallet (session.address is
- *     pre-set to SYNTHETIC_MARKER_WALLET; wallet-bind returns 409 for any other
- *     address, and signing with the marker wallet is impossible — no private key).
- *   - No durable state: the synthetic sandbox key KV record TTL = SESSION_TTL_SEC,
- *     so it expires with the session (AC-11).
+ *   - Pure email-custodial session: no address bound. custodialReady gate
+ *     (requires !emailSession.address) is satisfiable, routing the synthetic
+ *     user to DashboardV2. SYNTHETIC_MARKER_WALLET is still exported and
+ *     referenced in the sandbox API-key KV record but is NOT bound to the
+ *     session itself — strictly fewer capabilities than a wallet-bound session.
+ *   - Sandbox trial key provisioned at mint time: kv.set("session_trial_key:...")
+ *     registers SYNTHETIC_SANDBOX_KEY as the trial API key for the synthetic
+ *     email. email-sandbox reads this key in its synthetic fast path and returns
+ *     it as apiKey, unblocking the custodial ensure effect (page.tsx:307).
+ *   - No durable state: ALL synthetic KV records (apikey:, session_trial_key:)
+ *     use TTL = SESSION_TTL_SEC, so they expire with the session (AC-11).
  *
  * Usage:
  *   Local:  GET http://localhost:3000/api/test-session?secret=<secret>
@@ -89,12 +95,10 @@ export async function GET(req: NextRequest) {
   // ── 3. Mint synthetic session (AC-6) ─────────────────────────────────────
   // createSession() reuses the standard KV-backed session store with the
   // existing SESSION_COOKIE ("q402_sid") and SESSION_TTL_SEC (30d).
-  // address pre-set to SYNTHETIC_MARKER_WALLET so wallet-bind returns
-  // 409 WALLET_ALREADY_BOUND for any real wallet (AC-11: no bind).
-  const sid = await createSession(
-    SYNTHETIC_EMAIL,
-    SYNTHETIC_MARKER_WALLET.toLowerCase(),
-  );
+  // No address argument: pure email-custodial session so custodialReady
+  // (requires !emailSession.address) is satisfiable and the synthetic user
+  // routes into DashboardV2 like any custodial email user (AC-11: no bind).
+  const sid = await createSession(SYNTHETIC_EMAIL);
 
   // ── 4. Register synthetic sandbox key (AC-7, AC-9) ───────────────────────
   // The relay route reads keyRecord.isSandbox from KV (app/api/relay/route.ts:470).
@@ -111,6 +115,43 @@ export async function GET(req: NextRequest) {
       plan: TRIAL_PLAN_NAME,
       isSandbox: true,
     },
+    { ex: SESSION_TTL_SEC },
+  );
+
+  // ── 4b. Provision trial key pointer for the custodial ensure gate ─────────
+  // The dashboard ensure effect (page.tsx:307) fires only when
+  // sessionTrial.apiKey is non-null. sessionTrial is populated from
+  // /api/keys/email-sandbox, whose synthetic fast path reads this KV entry.
+  // Writing it here (at mint time, under previewGuard) ensures the key
+  // is present exactly when a test session is active — and expires with it.
+  // isSandbox=true on the apikey: record guarantees no on-chain execution.
+  await kv.set(
+    `session_trial_key:${SYNTHETIC_EMAIL}`,
+    SYNTHETIC_SANDBOX_KEY,
+    { ex: SESSION_TTL_SEC },
+  );
+
+  // ── 4c. Seed synthetic provisioning state so agentic/ensure returns 200 ─────
+  // POST /api/wallet/agentic/ensure reads email_to_addr:{email} from KV; null →
+  // 404 "Account not provisioned". Seeding this + the matching aw:default and
+  // aw:{owner}:{walletId} indices lets ensure find the synthetic identity and
+  // return 200 with created:false — no CDP call, no signing key, no new spend
+  // capability. The marker address has no known private key (SCA-711); seeding
+  // it here creates display-state only. Writes are inside the previewGuard path
+  // so production sees the same 404 as today (constraint d). TTL = SESSION_TTL_SEC
+  // so all state expires with the session (AC-11, constraint b). Only address +
+  // createdAt are seeded — the minimal fields project() inside ensure actually
+  // reads; no encryptedPK or ownerAddr (constraint a: no CDP, no signing material).
+  const markerOwner = SYNTHETIC_MARKER_WALLET.toLowerCase();
+  await kv.set(
+    `email_to_addr:${SYNTHETIC_EMAIL}`,
+    markerOwner,
+    { ex: SESSION_TTL_SEC },
+  );
+  await kv.set(`aw:default:${markerOwner}`, markerOwner, { ex: SESSION_TTL_SEC });
+  await kv.set(
+    `aw:${markerOwner}:${markerOwner}`,
+    { address: SYNTHETIC_MARKER_WALLET, createdAt: Date.now() },
     { ex: SESSION_TTL_SEC },
   );
 

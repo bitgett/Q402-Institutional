@@ -45,8 +45,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { explorerTxUrl, explorerLabel } from "@/app/lib/eip7702";
 import type { ChainKey } from "@/app/lib/relayer";
-import { Surface, Eyebrow, V2AccentScope, displayFont, shortAddr } from "../primitives";
-import { v2, fs, V2_ACCENT_SOFT, V2_ACCENT_LINE, V2_ACCENT_FILL } from "../theme";
+import { V2AccentScope, displayFont, shortAddr } from "../primitives";
+import { v2, fs } from "../theme";
 import type { Scope } from "../theme";
 import type { DashboardCustodial } from "../identity-context";
 import { RequestsList } from "./RequestsList";
@@ -837,7 +837,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
   const totalInView = showBridge ? visibleBridges.length : visibleTxs.length;
 
   return (
-    <V2AccentScope style={{ paddingTop: 17 }}>
+    <V2AccentScope style={{ paddingTop: 8 }}>
       <div
         className="v2-view-shell"
         style={{
@@ -848,8 +848,8 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
         }}
       >
         {/* ── Col 1 · context rail ─────────────────────────────────── */}
-        <Surface className="v2-context" style={{ padding: 14, position: "sticky", top: 84 }}>
-          <Eyebrow style={{ marginBottom: 10 }}>Activity</Eyebrow>
+        <div className="card v2-context" style={{ padding: 14, position: "sticky", top: 78 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 10, padding: "0 2px" }}>Activity</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             {RAIL.map((r) => {
               const active = r.id === tab;
@@ -860,10 +860,10 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
                   onClick={() => selectTab(r.id)}
                   style={{
                     textAlign: "left",
-                    border: active ? `1px solid ${v2.line}` : "1px solid transparent",
-                    background: active ? V2_ACCENT_FILL : "transparent",
-                    borderRadius: 10,
-                    padding: "11px 13px",
+                    border: "none",
+                    background: active ? "rgba(15,29,53,0.05)" : "transparent",
+                    borderRadius: 8,
+                    padding: "9px 11px",
                     cursor: "pointer",
                   }}
                 >
@@ -871,12 +871,12 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
                     style={{
                       fontSize: fs.body,
                       fontWeight: active ? 700 : 500,
-                      color: active ? v2.yellow : v2.text,
+                      color: active ? "var(--ink)" : "var(--ink-70)",
                     }}
                   >
                     {r.label}
                   </div>
-                  <div style={{ fontSize: fs.label, color: v2.muted2, marginTop: 2 }}>{r.hint}</div>
+                  <div style={{ fontSize: fs.label, color: "var(--ink-55)", marginTop: 2 }}>{r.hint}</div>
                 </button>
               );
             })}
@@ -886,21 +886,21 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
             style={{
               marginTop: 14,
               paddingTop: 12,
-              borderTop: `1px solid ${v2.line}`,
+              borderTop: "1px solid var(--line)",
               fontSize: fs.label,
-              color: v2.muted2,
+              color: "var(--ink-62)",
               lineHeight: 1.6,
             }}
           >
-            Scope <span style={{ color: v2.yellow }}>{demoMode ? "preview" : scope}</span> ·{" "}
-            <span style={{ color: v2.muted }}>{scopedTxs.length}</span> settlements
+            Scope <span style={{ fontWeight: 600, color: "var(--ink)" }}>{demoMode ? "preview" : scope}</span> ·{" "}
+            <span style={{ color: "var(--ink-70)" }}>{scopedTxs.length}</span> settlements
             {srcBridges.length > 0 && (
               <>
-                {" "}· <span style={{ color: v2.muted }}>{srcBridges.length}</span> bridges
+                {" "}· <span style={{ color: "var(--ink-70)" }}>{srcBridges.length}</span> bridges
               </>
             )}
           </div>
-        </Surface>
+        </div>
 
         {/* ── Col 2 · stats strip + view-main ──────────────────────── */}
         <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
@@ -914,7 +914,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
             dailyLabels={dailyLabels}
           />
 
-          <Surface style={{ padding: 21 }}>
+          <div className="card" style={{ padding: 21 }}>
           <div
             style={{
               display: "flex",
@@ -947,7 +947,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
                 ) : (
                   <>
                     Manual, scheduled, and cross-chain execution. Filtered to the{" "}
-                    <span style={{ color: v2.yellow }}>{scope}</span> key scope.
+                    <span style={{ color: v2.text, fontWeight: 600 }}>{scope}</span> key scope.
                   </>
                 )}
               </div>
@@ -1024,7 +1024,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
               <SettlementTable txs={visibleTxs} emptyFor={tab} ownedAddrs={ownedAddrs} />
             )}
           </div>
-          </Surface>
+          </div>
         </div>
       </div>
     </V2AccentScope>
@@ -1074,7 +1074,7 @@ function ActivityStatsStrip({
   }
 
   return (
-    <Surface style={{ padding: 21 }}>
+    <div className="card" style={{ padding: 21 }}>
       {/* Headline stat mini-cards. */}
       <div
         style={{
@@ -1088,7 +1088,7 @@ function ActivityStatsStrip({
             key={s.label}
             style={{
               border: `1px solid ${v2.line}`,
-              background: "rgba(255,255,255,.02)",
+              background: "var(--surface-alt)",
               borderRadius: 13,
               padding: "13px 15px",
             }}
@@ -1148,14 +1148,14 @@ function ActivityStatsStrip({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span
-                style={{ width: 8, height: 8, borderRadius: 2, background: V2_ACCENT_LINE }}
+                style={{ width: 8, height: 8, borderRadius: 2, background: v2.line }}
                 aria-hidden
               />
               Previous
             </span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span
-                style={{ width: 8, height: 8, borderRadius: 2, background: v2.yellow }}
+                style={{ width: 8, height: 8, borderRadius: 2, background: v2.mint }}
                 aria-hidden
               />
               Today
@@ -1164,7 +1164,7 @@ function ActivityStatsStrip({
         </div>
         <DailyLineChart data={dailyData} labels={dailyLabels} />
       </div>
-    </Surface>
+    </div>
   );
 }
 
@@ -1205,15 +1205,15 @@ function DailyLineChart({ data, labels }: { data: number[]; labels: string[] }) 
         >
           <defs>
             <linearGradient id="dailyLineFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={v2.yellow} stopOpacity={0.16} />
-              <stop offset="100%" stopColor={v2.yellow} stopOpacity={0} />
+              <stop offset="0%" stopColor={v2.mint} stopOpacity={0.16} />
+              <stop offset="100%" stopColor={v2.mint} stopOpacity={0} />
             </linearGradient>
           </defs>
           <path d={areaPath} fill="url(#dailyLineFill)" />
           <path
             d={linePath}
             fill="none"
-            stroke={v2.yellow}
+            stroke={v2.mint}
             strokeWidth={1.5}
             strokeLinejoin="round"
             strokeLinecap="round"
@@ -1236,8 +1236,8 @@ function DailyLineChart({ data, labels }: { data: number[]; labels: string[] }) 
                 marginLeft: -sz / 2,
                 marginTop: -sz / 2,
                 borderRadius: "50%",
-                background: active || isToday ? v2.yellow : V2_ACCENT_LINE,
-                boxShadow: active || isToday ? `0 0 6px ${v2.yellow}` : "none",
+                background: active || isToday ? v2.mint : "rgba(28,124,84,.30)",
+                boxShadow: active || isToday ? `0 0 6px ${v2.mint}` : "none",
                 transition: "width .08s ease, height .08s ease",
               }}
             />
@@ -1275,7 +1275,7 @@ function DailyLineChart({ data, labels }: { data: number[]; labels: string[] }) 
           >
             {tip.label}
             {"  "}
-            <span style={{ fontWeight: 700, color: v2.yellow }}>{fmtNum(tip.count)}</span> tx
+            <span style={{ fontWeight: 700, color: v2.text }}>{fmtNum(tip.count)}</span> tx
           </div>
         )}
       </div>
@@ -1323,9 +1323,9 @@ function FilterChip({
         display: "inline-flex",
         alignItems: "center",
         gap: 6,
-        border: `1px solid ${active ? V2_ACCENT_LINE : v2.line}`,
-        background: active ? V2_ACCENT_SOFT : "rgba(255,255,255,.02)",
-        color: active ? v2.yellow : v2.muted,
+        border: `1px solid ${active ? "rgba(15,29,53,.30)" : v2.line}`,
+        background: active ? "rgba(15,29,53,.06)" : "var(--surface-alt)",
+        color: active ? v2.text : v2.muted,
         fontSize: fs.label,
         fontWeight: active ? 700 : 500,
         padding: "7px 11px",
@@ -1421,7 +1421,7 @@ function SettlementTable({ txs, emptyFor, ownedAddrs }: { txs: RelayedTx[]; empt
                         rel="noopener noreferrer"
                         title={`Open on ${explorerLabel(tx.chain as ChainKey)}`}
                         style={{
-                          color: v2.yellow,
+                          color: v2.cyan,
                           fontFamily: displayFont,
                           textDecoration: "none",
                         }}
@@ -1532,7 +1532,7 @@ function BridgeTable({ bridges }: { bridges: BridgeRecord[] }) {
                         rel="noopener noreferrer"
                         title={`Open on ${explorerLabel(b.src as ChainKey)}`}
                         style={{
-                          color: v2.yellow,
+                          color: v2.cyan,
                           fontFamily: displayFont,
                           textDecoration: "none",
                         }}
@@ -1595,7 +1595,7 @@ function BridgeTable({ bridges }: { bridges: BridgeRecord[] }) {
 // ── Table primitives ─────────────────────────────────────────────────────────
 function Tr({ children, head }: { children: React.ReactNode; head?: boolean }) {
   return (
-    <tr style={{ borderBottom: `1px solid ${head ? v2.line : "rgba(255,255,255,.05)"}` }}>
+    <tr style={{ borderBottom: `1px solid ${head ? v2.line : "rgba(15,29,53,.06)"}` }}>
       {children}
     </tr>
   );
@@ -1628,7 +1628,7 @@ function Td({
 }
 
 function StatusPill({ kind, label }: { kind: "success" | "pending" | "failed"; label: string }) {
-  const color = kind === "success" ? v2.mint : kind === "failed" ? v2.red : v2.yellow;
+  const color = kind === "success" ? v2.mint : kind === "failed" ? v2.red : v2.muted;
   return (
     <span
       style={{
@@ -1665,15 +1665,15 @@ function PreviewChip({ connected }: { connected: boolean }) {
         fontSize: fs.label,
         fontWeight: 700,
         letterSpacing: ".02em",
-        color: v2.yellow,
-        background: V2_ACCENT_SOFT,
-        border: `1px solid ${V2_ACCENT_LINE}`,
+        color: v2.muted,
+        background: "var(--surface-alt)",
+        border: `1px solid ${v2.line}`,
         padding: "5px 10px",
         borderRadius: 999,
         whiteSpace: "nowrap",
       }}
     >
-      <span style={{ width: 5, height: 5, borderRadius: 999, background: v2.yellow }} />
+      <span style={{ width: 5, height: 5, borderRadius: 999, background: v2.muted2 }} />
       {connected
         ? "Preview · example data until your first settlement"
         : "Preview · connect your wallet for live data"}
@@ -1698,8 +1698,8 @@ function ScopeChip({ label }: { label: string }) {
         fontSize: fs.label,
         fontWeight: 600,
         letterSpacing: ".01em",
-        color: "#adb7c7",
-        background: "rgba(255,255,255,.02)",
+        color: v2.muted,
+        background: "var(--surface-alt)",
         border: `1px solid ${v2.line}`,
         padding: "5px 10px",
         borderRadius: 999,

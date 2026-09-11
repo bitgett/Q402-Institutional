@@ -45,7 +45,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Surface,
   V2AccentScope,
   Eyebrow,
   SectionHead,
@@ -379,7 +378,7 @@ function CopyButton({
         marginTop: 15,
         border: 0,
         background: "none",
-        color: copied ? v2.mint : v2.yellow,
+        color: copied ? v2.mint : v2.cyan,
         fontSize: fs.label,
         fontWeight: 600,
         cursor: isOff ? (disabledTooltip ? "help" : "default") : "pointer",
@@ -436,7 +435,7 @@ function MetaLabel({
 }
 
 /** Dashed border treatment marking a block as a read-only code/config artifact. */
-const CODE_BLOCK_BORDER = "1px dashed rgba(255,255,255,.10)";
+const CODE_BLOCK_BORDER = "1px dashed rgba(15,29,53,.18)";
 
 /** Inline copy control for code-block flex headers (icon + label, scale feedback). */
 function InlineCopy({
@@ -466,8 +465,8 @@ function InlineCopy({
       }}
       style={{
         border: 0,
-        background: copied ? "rgba(245,197,24,.10)" : "rgba(255,255,255,.05)",
-        color: copied ? v2.yellow : v2.muted,
+        background: copied ? "rgba(28,124,84,.10)" : "var(--surface-alt)",
+        color: copied ? v2.mint : v2.muted,
         fontSize: fs.micro,
         fontWeight: 700,
         letterSpacing: ".08em",
@@ -514,8 +513,8 @@ function ContextRail({
   onSelect: (id: SectionId) => void;
 }) {
   return (
-    <aside className="v2-context" style={{ ...glass(19), padding: 15, height: "fit-content" }}>
-      <Eyebrow style={{ margin: "2px 9px 11px" }}>Developer</Eyebrow>
+    <aside className="card v2-context" style={{ padding: 15, height: "fit-content" }}>
+      <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", margin: "2px 9px 11px" }}>Developer</div>
       {SECTIONS.map((s) => {
         const isActive = s.id === active;
         return (
@@ -526,18 +525,18 @@ function ContextRail({
             onClick={() => onSelect(s.id)}
             style={{
               width: "100%",
-              border: isActive ? `1px solid ${v2.line}` : "1px solid transparent",
-              background: isActive ? "rgba(247,202,22,.07)" : "none",
+              border: "none",
+              background: isActive ? "rgba(15,29,53,0.05)" : "none",
               textAlign: "left",
-              padding: "10px 13px",
-              borderRadius: 10,
+              padding: "9px 11px",
+              borderRadius: 8,
               cursor: "pointer",
             }}
           >
-            <div style={{ fontSize: fs.body, fontWeight: isActive ? 700 : 500, color: isActive ? v2.yellow : v2.text }}>
+            <div style={{ fontSize: fs.body, fontWeight: isActive ? 700 : 500, color: isActive ? "var(--ink)" : "var(--ink-70)" }}>
               {s.label}
             </div>
-            <div style={{ fontSize: fs.label, color: v2.muted2, marginTop: 2 }}>{s.hint}</div>
+            <div style={{ fontSize: fs.label, color: "var(--ink-55)", marginTop: 2 }}>{s.hint}</div>
           </button>
         );
       })}
@@ -564,7 +563,7 @@ function TrialGauge({
   const clampedPct = Math.max(0, Math.min(100, pct));
   const left = Math.max(0, total - used);
   // Low-headroom → warn color. Keeps the "running low" cue without green.
-  const fill = clampedPct >= 90 ? v2.red : clampedPct >= 80 ? "#f0a35e" : v2.yellow;
+  const fill = clampedPct >= 90 ? v2.red : clampedPct >= 80 ? "#f0a35e" : v2.mint;
 
   return (
     <div style={{ marginTop: 13 }}>
@@ -591,14 +590,14 @@ function TrialGauge({
               fontSize: fs.micro,
               fontWeight: 700,
               letterSpacing: ".06em",
-              color: daysLeft <= 3 ? "#f0a35e" : v2.yellow,
-              background: daysLeft <= 3 ? "rgba(240,163,94,.10)" : "rgba(245,202,22,.10)",
-              border: `1px solid ${daysLeft <= 3 ? "rgba(240,163,94,.28)" : "rgba(245,202,22,.26)"}`,
+              color: daysLeft <= 3 ? "#f0a35e" : v2.muted,
+              background: daysLeft <= 3 ? "rgba(240,163,94,.10)" : "var(--surface-alt)",
+              border: `1px solid ${daysLeft <= 3 ? "rgba(240,163,94,.28)" : v2.line}`,
               borderRadius: 7,
               padding: "3px 8px",
             }}
           >
-            <TimerIcon size={12} color={daysLeft <= 3 ? "#f0a35e" : v2.yellow} />
+            <TimerIcon size={12} color={daysLeft <= 3 ? "#f0a35e" : v2.muted} />
             {daysLeft === 1 ? "1 day left" : `${daysLeft} days left`}
           </span>
         )}
@@ -609,7 +608,7 @@ function TrialGauge({
           height: 8,
           borderRadius: 999,
           overflow: "hidden",
-          background: "rgba(255,255,255,.07)",
+          background: "rgba(15,29,53,.10)",
         }}
       >
         <div
@@ -656,7 +655,7 @@ function UsageAlertsRow({ onOpen }: { onOpen: () => void }) {
       }}
     >
       <span style={{ display: "inline-flex", alignItems: "center", gap: 9, minWidth: 0, flex: 1 }}>
-        <TimerIcon size={16} color={v2.yellow} />
+        <TimerIcon size={16} color={v2.muted} />
         <span style={{ minWidth: 0 }}>
           <span style={{ display: "block", font: `600 ${fs.base}px ${displayFont}`, color: v2.text }}>
             Usage alerts
@@ -672,9 +671,9 @@ function UsageAlertsRow({ onOpen }: { onOpen: () => void }) {
         onClick={onOpen}
         style={{
           flexShrink: 0,
-          border: `1px solid rgba(245,202,22,.30)`,
-          background: "rgba(245,202,22,.10)",
-          color: v2.yellow,
+          border: `1px solid ${v2.line}`,
+          background: "var(--surface-alt)",
+          color: v2.text,
           borderRadius: 9,
           padding: "8px 15px",
           fontSize: fs.label,
@@ -763,11 +762,11 @@ function KeyCard({
         display: "flex",
         flexDirection: "column",
         opacity: isActiveScope ? 1 : 0.72,
-        borderColor: isActiveScope ? "rgba(245,202,22,.45)" : v2.line,
+        borderColor: isActiveScope ? "rgba(255,218,0,.45)" : v2.line,
         // Layered glow on the active scope's key - yellow ring + soft halo +
         // deep drop so it reads as the hero of the surface.
         boxShadow: isActiveScope
-          ? "0 0 0 2px rgba(245,202,22,.45), 0 0 24px rgba(245,202,22,.15), 0 24px 80px rgba(0,0,0,.34)"
+          ? "0 0 0 2px rgba(255,218,0,.45), 0 0 24px rgba(255,218,0,.10), 0 24px 80px rgba(0,0,0,.34)"
           : glass(15).boxShadow,
       }}
     >
@@ -780,8 +779,8 @@ function KeyCard({
               letterSpacing: ".14em",
               textTransform: "uppercase",
               fontWeight: 700,
-              color: v2.actionText,
-              background: v2.yellow,
+              color: "#FFFFFF",
+              background: "var(--navy)",
               borderRadius: 6,
               padding: "3px 8px",
             }}
@@ -851,7 +850,7 @@ function KeyCard({
           <div
             style={{
               font: `500 ${fs.body}px ${displayFont}`,
-              color: "#cbd3dd",
+              color: v2.text,
               wordBreak: "break-all",
               marginTop: 6,
             }}
@@ -954,9 +953,9 @@ function KeyCard({
                 onClick={doRotate}
                 disabled={rotating}
                 style={{
-                  border: `1px solid rgba(245,202,22,.30)`,
-                  background: "rgba(245,202,22,.10)",
-                  color: v2.yellow,
+                  border: `1px solid ${v2.line}`,
+                  background: "var(--surface-alt)",
+                  color: v2.text,
                   borderRadius: 8,
                   padding: "6px 12px",
                   fontSize: fs.label,
@@ -1045,7 +1044,7 @@ function WebhookStatusRow({
           marginLeft: "auto",
           border: 0,
           background: "none",
-          color: v2.yellow,
+          color: v2.cyan,
           fontSize: fs.label,
           fontWeight: 600,
           cursor: "pointer",
@@ -1173,7 +1172,7 @@ function McpSetupCard({
         <div style={blockHeader}>
           <MetaLabel
             accent={
-              <span style={{ color: "rgba(245,202,22,.8)", textTransform: "none", letterSpacing: 0, fontWeight: 600 }}>
+              <span style={{ color: v2.muted, textTransform: "none", letterSpacing: 0, fontWeight: 600 }}>
                 - sandbox key
               </span>
             }
@@ -1319,28 +1318,27 @@ function WebhookConfig({
   const saved = !!webhookUrl;
   const unsaved = !!urlInput && urlInput !== webhookUrl;
   const zoneBorder = unsaved
-    ? "rgba(245,202,22,.45)"
+    ? "rgba(255,218,0,.45)"
     : v2.line;
   const zoneShadow = unsaved
-    ? "0 0 22px rgba(245,202,22,.10), 0 24px 80px rgba(0,0,0,.23)"
+    ? "0 0 12px rgba(255,218,0,.12), 0 1px 4px rgba(15,29,53,.08)"
     : glass(15).boxShadow;
 
   return (
-    <Surface
-      className="v2-trans"
+    <div
+      className="card v2-trans"
       style={{
         padding: 19,
         marginTop: 12,
         borderColor: zoneBorder,
         boxShadow: zoneShadow,
       }}
-      radius={15}
     >
       <SectionHead
         title="Webhook"
         meta={
           <span style={{ color: v2.muted }}>
-            Header <code style={{ color: "#cbd3dd" }}>X-Q402-Signature</code>
+            Header <code style={{ color: v2.cyan }}>X-Q402-Signature</code>
           </span>
         }
       />
@@ -1356,12 +1354,12 @@ function WebhookConfig({
       >
         Signed POST after every relay.
         {saved && (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: v2.yellow }}>
-            · <CheckIcon size={12} color={v2.yellow} /> Active
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: v2.mint }}>
+            · <CheckIcon size={12} color={v2.mint} /> Active
           </span>
         )}
         {unsaved && !saved && (
-          <span style={{ color: v2.yellow }}>· Unsaved changes</span>
+          <span style={{ color: v2.muted }}>· Unsaved changes</span>
         )}
       </div>
       <div style={{ display: "flex", gap: 8 }}>
@@ -1377,9 +1375,9 @@ function WebhookConfig({
           onClick={saveWebhook}
           disabled={saving || !urlInput}
           style={{
-            border: `1px solid rgba(245,202,22,.30)`,
-            background: "rgba(245,202,22,.10)",
-            color: v2.yellow,
+            border: 0,
+            background: "var(--navy)",
+            color: "#FFFFFF",
             borderRadius: 10,
             padding: "0 18px",
             fontSize: fs.body,
@@ -1397,8 +1395,6 @@ function WebhookConfig({
           style={{
             marginTop: 12,
             ...subCard(11, 0.0),
-            background: "rgba(247,202,22,.05)",
-            borderColor: "rgba(247,202,22,.20)",
             padding: "10px 11px",
           }}
         >
@@ -1408,7 +1404,7 @@ function WebhookConfig({
               letterSpacing: ".12em",
               textTransform: "uppercase",
               fontWeight: 700,
-              color: "rgba(247,202,22,.75)",
+              color: v2.muted,
             }}
           >
             Signing Secret - save this now
@@ -1416,7 +1412,7 @@ function WebhookConfig({
           <div
             style={{
               font: `500 ${fs.body}px ${displayFont}`,
-              color: "#cbd3dd",
+              color: v2.text,
               wordBreak: "break-all",
               marginTop: 6,
             }}
@@ -1508,7 +1504,7 @@ function WebhookConfig({
           )}
         </div>
       )}
-    </Surface>
+    </div>
   );
 }
 
@@ -1596,7 +1592,7 @@ function Playground({
   };
 
   return (
-    <Surface className="v2-lift" style={{ padding: 19, marginTop: 12 }} radius={15}>
+    <div className="card v2-lift" style={{ padding: 19, marginTop: 12 }}>
       <SectionHead
         title="API playground"
         meta={
@@ -1728,15 +1724,15 @@ function Playground({
           marginTop: 14,
           minHeight: 44,
           border: 0,
-          background: v2.yellow,
-          color: v2.actionText,
+          background: "var(--navy)",
+          color: "#FFFFFF",
           fontWeight: 700,
           fontSize: fs.body,
           padding: "0 22px",
           borderRadius: 11,
           cursor: loading ? "default" : "pointer",
           opacity: loading ? 0.6 : 1,
-          boxShadow: loading ? "none" : "0 0 24px rgba(245,202,22,.2)",
+          boxShadow: "none",
           display: "inline-flex",
           alignItems: "center",
           gap: 8,
@@ -1746,7 +1742,7 @@ function Playground({
           "Sending…"
         ) : (
           <>
-            <PlayGlyph size={12} color={v2.actionText} /> Run simulation
+            <PlayGlyph size={12} color="#FFFFFF" /> Run simulation
           </>
         )}
       </button>
@@ -1779,7 +1775,7 @@ function Playground({
           </div>
           <div style={{ color: v2.muted }}>
             gas by user:{" "}
-            <span style={{ color: v2.yellow, fontWeight: 700 }}>$0.000000</span>
+            <span style={{ color: v2.text, fontWeight: 700 }}>$0.000000</span>
           </div>
           <div style={{ color: v2.muted }}>
             {token} sent: <span style={{ color: v2.mint }}>${amount}.00</span>
@@ -1821,7 +1817,7 @@ function Playground({
             style={{
               border: 0,
               background: "none",
-              color: keyCopied ? v2.yellow : v2.muted,
+              color: keyCopied ? v2.mint : v2.muted,
               fontSize: fs.label,
               fontWeight: 600,
               letterSpacing: ".12em",
@@ -1844,7 +1840,7 @@ function Playground({
           </button>
         </div>
       </div>
-    </Surface>
+    </div>
   );
 }
 
@@ -1873,7 +1869,7 @@ function IntegrationGuide() {
   };
 
   return (
-    <Surface className="v2-lift" style={{ padding: 19, marginTop: 12 }} radius={15}>
+    <div className="card v2-lift" style={{ padding: 19, marginTop: 12 }}>
       <SectionHead
         title="Integration guide"
         action={
@@ -1901,9 +1897,9 @@ function IntegrationGuide() {
                     height: 24,
                     borderRadius: 7,
                     flexShrink: 0,
-                    background: "rgba(245,202,22,.10)",
-                    border: "1px solid rgba(245,202,22,.22)",
-                    color: v2.yellow,
+                    background: "rgba(15,29,53,.06)",
+                    border: `1px solid ${v2.line}`,
+                    color: v2.text,
                     fontSize: fs.micro,
                     fontWeight: 800,
                     display: "grid",
@@ -1925,7 +1921,7 @@ function IntegrationGuide() {
           </div>
         ))}
       </div>
-    </Surface>
+    </div>
   );
 }
 
@@ -1959,11 +1955,11 @@ function McpToolGrid() {
   };
 
   return (
-    <Surface className="v2-lift" style={{ padding: 19, marginTop: 12 }} radius={15}>
+    <div className="card v2-lift" style={{ padding: 19, marginTop: 12 }}>
       <SectionHead
         title={
           <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
-            <SparkIcon size={16} color={v2.yellow} /> MCP tool reference
+            <SparkIcon size={16} color={v2.cyan} /> MCP tool reference
           </span>
         }
         action={
@@ -2001,7 +1997,7 @@ function McpToolGrid() {
                   letterSpacing: ".14em",
                   textTransform: "uppercase",
                   fontWeight: 800,
-                  color: v2.yellow,
+                  color: v2.text,
                 }}
               >
                 {group}
@@ -2028,7 +2024,7 @@ function McpToolGrid() {
                 >
                   <code
                     style={{
-                      color: v2.yellow,
+                      color: v2.cyan,
                       fontSize: fs.body,
                       fontWeight: 700,
                       fontFamily: displayFont,
@@ -2046,14 +2042,14 @@ function McpToolGrid() {
           </div>
         ))}
       </div>
-    </Surface>
+    </div>
   );
 }
 
 // ── Documentation card ───────────────────────────────────────────────────────
 function DocsCard() {
   return (
-    <Surface className="v2-lift" style={{ padding: 19, marginTop: 12 }} radius={15}>
+    <div className="card v2-lift" style={{ padding: 19, marginTop: 12 }}>
       <SectionHead
         title="Documentation"
         action={
@@ -2078,7 +2074,7 @@ function DocsCard() {
         </a>
         .
       </div>
-    </Surface>
+    </div>
   );
 }
 
@@ -2191,7 +2187,7 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
   });
 
   return (
-    <V2AccentScope className="v2-view-enter" style={{ paddingTop: 17 }}>
+    <V2AccentScope className="v2-view-enter" style={{ paddingTop: 8 }}>
       <div
         className="v2-view-shell"
         style={{
@@ -2202,7 +2198,7 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
       >
         <ContextRail active={activeSection} onSelect={scrollTo} />
 
-        <main className="v2-view-main" style={{ ...glass(19), padding: 21 }}>
+        <main className="card v2-view-main" style={{ padding: 21 }}>
           <div style={{ font: `600 ${fs.h2}px ${displayFont}`, letterSpacing: "-.04em" }}>
             Developer access
           </div>
@@ -2219,34 +2215,22 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
               them toward connecting a wallet they don't need. */}
           {demoMode && !custodialActive && (
             <div
-              className="animate-glow"
-              style={{
-                marginTop: 16,
-                display: "flex",
-                alignItems: "center",
-                gap: 13,
-                flexWrap: "wrap",
-                padding: "13px 16px",
-                borderRadius: 13,
-                border: "1px solid rgba(245,202,22,.30)",
-                background:
-                  "linear-gradient(100deg, rgba(245,202,22,.10), rgba(245,202,22,.03))",
-              }}
+              className="banner info"
+              style={{ marginTop: 16 }}
             >
               <span
                 style={{
                   width: 8,
                   height: 8,
                   borderRadius: "50%",
-                  background: v2.yellow,
-                  boxShadow: `0 0 10px ${v2.yellow}`,
+                  background: v2.muted2,
                   flexShrink: 0,
                 }}
               />
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div
                   style={{
-                    color: v2.yellow,
+                    color: v2.text,
                     fontWeight: 700,
                     fontSize: fs.base,
                     letterSpacing: "-.01em",
@@ -2268,14 +2252,13 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
                 style={{
                   flexShrink: 0,
                   border: 0,
-                  background: v2.yellow,
-                  color: v2.actionText,
+                  background: "var(--navy)",
+                  color: "#FFFFFF",
                   fontWeight: 700,
                   fontSize: fs.label,
                   padding: "9px 16px",
                   borderRadius: 9,
                   cursor: "pointer",
-                  boxShadow: "0 0 20px rgba(245,202,22,.22)",
                 }}
               >
                 Connect your wallet →
@@ -2313,7 +2296,7 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
                 eyebrow="Trial API Key"
                 apiKey={trialCardKey}
                 tag={getTrialChainLabel()}
-                tagColor={v2.yellow}
+                tagColor={v2.mint}
                 sub={
                   custodialActive
                     ? `${TRIAL_CREDITS.toLocaleString()} sponsored TX · 30-day trial · ${getTrialChainLabel()}`

@@ -37,9 +37,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Surface,
   V2AccentScope,
-  Eyebrow,
   SectionHead,
   LinkButton,
   displayFont,
@@ -143,7 +141,7 @@ const CHAIN_LABEL: Record<string, string> = {
 };
 
 // Allocation-bar segment colours, in prototype order (yellow / cyan / violet …).
-const SEG_COLORS = [v2.yellow, v2.cyan, v2.chartViolet, v2.mint, "#c98bff", "#ff9d6b"];
+const SEG_COLORS = [v2.cyan, v2.chartViolet, v2.mint, "#c98bff", "#ff9d6b", "#f0a35e"];
 
 // Brand-logo primitives (chains + tokens) — shared with the other v2 views.
 
@@ -983,11 +981,11 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   const vmDaily = demoMode ? DEMO.guardrails.dailyLimitUsd : activeWallet?.dailyLimitUsd ?? null;
 
   return (
-    <V2AccentScope style={{ paddingTop: 17 }}>
+    <V2AccentScope style={{ paddingTop: 8 }}>
       <div className="v2-workspace" style={styles.workspace}>
         {/* ── Col 1 · Wallet rail ─────────────────────────────────────── */}
-        <Surface className="v2-wallet-rail" style={styles.rail}>
-          <Eyebrow>Agent wallets</Eyebrow>
+        <div className="card v2-wallet-rail" style={styles.rail}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 10 }}>Agent wallets</div>
 
           <div className="v2-wallet-cards">
           {railWallets.length === 0 ? (
@@ -1013,14 +1011,14 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   key={w.walletId}
                   type="button"
                   onClick={() => !demoMode && setActiveId(w.walletId)}
-                  {...hoverBg("rgba(255,255,255,.03)", "rgba(255,255,255,.10)", () => isActive)}
+                  {...hoverBg("rgba(15,29,53,.03)", "rgba(15,29,53,.06)", () => isActive)}
                   style={{ ...styles.walletItem, ...(isActive ? styles.walletItemActive : null) }}
                   title={w.address}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                      {isActive && <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fff", boxShadow: "0 0 7px rgba(255,255,255,.7)", flexShrink: 0 }} />}
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: isActive ? 700 : 600, fontSize: 13, color: isActive ? "#ffffff" : "#9aa4b2" }}>
+                      {isActive && <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--navy)", flexShrink: 0 }} />}
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: isActive ? 700 : 600, fontSize: 13, color: isActive ? "var(--ink)" : "var(--ink-62)" }}>
                         {w.label ?? `Agent Wallet ${w.num}`}
                       </span>
                       {w.archived && <span style={styles.archBadge}>Archived</span>}
@@ -1031,7 +1029,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         letterSpacing: "-.02em",
                         flexShrink: 0,
                         ...((w.balanceUsd ?? 0) > 0
-                          ? { color: "#f9d64a", background: "rgba(247,202,22,.12)", border: "1px solid rgba(247,202,22,.30)", borderRadius: 7, padding: "2px 8px" }
+                          ? { color: "var(--ink)", background: "rgba(15,29,53,.06)", border: "1px solid rgba(15,29,53,.14)", borderRadius: 7, padding: "2px 8px" }
                           : { color: v2.muted2 }),
                       }}
                     >
@@ -1070,7 +1068,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 
           <div style={styles.railFoot}>
             <div style={styles.mode}>
-              <strong style={{ display: "block", color: v2.yellow, fontSize: fs.body }}>
+              <strong style={{ display: "block", color: v2.text, fontSize: fs.body }}>
                 Mode C · Managed
               </strong>
               <span style={{ display: "block", color: v2.muted, fontSize: fs.label, lineHeight: 1.5, marginTop: 5 }}>
@@ -1079,10 +1077,10 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
               </span>
             </div>
           </div>
-        </Surface>
+        </div>
 
         {/* ── Col 2 · Console ─────────────────────────────────────────── */}
-        <Surface className="v2-console" style={styles.console}>
+        <div className="card v2-console" style={styles.console}>
           {error && (
             <div style={styles.errorBanner}>{error}</div>
           )}
@@ -1099,7 +1097,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
               <div style={styles.firstRunHead}>
                 <Q402Mark size={30} />
                 <div style={{ minWidth: 0 }}>
-                  <Eyebrow>Agent Wallet · not created yet</Eyebrow>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 4 }}>Agent Wallet · not created yet</div>
                   <h1 style={styles.firstRunH1}>Create your first Agent Wallet</h1>
                 </div>
               </div>
@@ -1176,7 +1174,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 <button
                   type="button"
                   onClick={identity.openTrialActivation}
-                  {...hoverBg("rgba(247,202,22,.07)", "rgba(247,202,22,.34)")}
+                  {...hoverBg("rgba(15,29,53,.03)", "rgba(15,29,53,.08)")}
                   style={styles.trialCta}
                 >
                   <SparkIcon size={17} />
@@ -1220,7 +1218,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   <span style={{ color: v2.muted }}>
                     Sending is disabled, so don&apos;t deposit into this wallet — a
                     balance here can&apos;t be moved. Each account gets one trial;{" "}
-                    <a href="/payment" style={{ color: v2.yellow }}>upgrade</a> to keep
+                    <a href="/payment" style={{ color: v2.cyan }}>upgrade</a> to keep
                     sending.
                   </span>
                 </div>
@@ -1239,7 +1237,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 
                 <div style={{ ...styles.identity, flexDirection: isMobile ? "column" : "row" }}>
                   <div style={{ minWidth: 0 }}>
-                    <Eyebrow>Agent Wallet</Eyebrow>
+                    <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 4 }}>Agent Wallet</div>
                     <h1 style={styles.heroH1}>{vmLabel}</h1>
                     <button
                       type="button"
@@ -1249,7 +1247,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                     >
                       <span style={{ overflowWrap: "anywhere" }}>{isMobile ? shortAddr(vmAddress) : vmAddress}</span>
                       {!demoMode && (
-                        <span style={{ color: copied ? v2.mint : v2.yellow, marginLeft: 6 }}>{copied ? "Copied!" : "copy"}</span>
+                        <span style={{ color: copied ? v2.mint : v2.cyan, marginLeft: 6 }}>{copied ? "Copied!" : "copy"}</span>
                       )}
                     </button>
                     {/* Owner line — the EOA that controls this Agent Wallet.
@@ -1295,9 +1293,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                             display: "inline-flex",
                             alignItems: "center",
                             gap: 5,
-                            border: `1px solid ${v2.yellow}`,
-                            color: v2.yellow,
-                            background: "transparent",
+                            border: `1px solid ${v2.line}`,
+                            color: v2.text,
+                            background: "var(--surface-alt)",
                             cursor: "pointer",
                             fontFamily: "inherit",
                             lineHeight: 1,
@@ -1515,9 +1513,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 {/* MCP command bar */}
                 <div
                   style={styles.command}
-                  {...hoverBg("rgba(247,202,22,.04)", "rgba(247,202,22,.34)")}
+                  {...hoverBg("rgba(15,29,53,.03)", "rgba(15,29,53,.08)")}
                 >
-                  <div style={{ color: v2.yellow, display: "grid", placeItems: "center" }}>
+                  <div style={{ color: v2.cyan, display: "grid", placeItems: "center" }}>
                     <SparkIcon size={19} />
                   </div>
                   <div style={{ minWidth: 0 }}>
@@ -1542,7 +1540,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   <button
                     type="button"
                     onClick={identity.openTrialActivation}
-                    {...hoverBg("rgba(247,202,22,.07)", "rgba(247,202,22,.34)")}
+                    {...hoverBg("rgba(15,29,53,.03)", "rgba(15,29,53,.08)")}
                     style={styles.trialCta}
                   >
                     <SparkIcon size={17} />
@@ -1668,7 +1666,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   <div style={{ ...subCard(13), padding: 14, marginTop: 11 }}>
                     <div style={styles.assetTop}>
                       <div style={styles.token}>
-                        <span style={{ ...styles.coin, background: gasTankCoinGradient, color: v2.yellow }}>
+                        <span style={{ ...styles.coin, background: gasTankCoinGradient, color: v2.mint }}>
                           <GasTankIcon size={16} />
                         </span>
                         <div>
@@ -1718,7 +1716,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                   <div style={styles.rows}>
                     {demoMode ? (
                       DEMO.activity.map((t) => (
-                        <div key={t.id} style={styles.row} {...hoverBg("rgba(255,255,255,.03)")}>
+                        <div key={t.id} style={styles.row} {...hoverBg("rgba(15,29,53,.03)")}>
                           <div style={styles.rowIcon}>{t.direction === "out" ? "↗" : "↓"}</div>
                           <div style={{ minWidth: 0 }}>
                             <strong style={{ fontSize: fs.base }}>{t.title}</strong>
@@ -1743,7 +1741,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         const amt = Number(t.tokenAmount);
                         const counter = out ? t.toUser : t.fromUser;
                         return (
-                          <div key={t.relayTxHash} style={styles.row} {...hoverBg("rgba(255,255,255,.03)")}>
+                          <div key={t.relayTxHash} style={styles.row} {...hoverBg("rgba(15,29,53,.03)")}>
                             <div style={styles.rowIcon}>{out ? "↗" : "↓"}</div>
                             <div style={{ minWidth: 0 }}>
                               <strong style={{ fontSize: fs.base }}>
@@ -1834,7 +1832,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
               Connect your wallet to manage / export / archive this wallet.
             </div>
           )}
-        </Surface>
+        </div>
 
         {/* ── Col 3 · Right rail ──────────────────────────────────────── */}
         <aside className="v2-right" style={styles.right}>
@@ -1845,8 +1843,8 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           <div style={custodialActive ? { opacity: 0.5, pointerEvents: "none", filter: "grayscale(0.35)" } : undefined}>
           {/* Payment requests — compact create card. The invoice list lives in
               Activity → Requests; this card is just the "bill someone" action. */}
-          <Surface style={styles.sideCard}>
-            <Eyebrow>Receive · invoices</Eyebrow>
+          <div className="card" style={styles.sideCard}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 4 }}>Receive · invoices</div>
             <div style={{ font: `600 ${fs.cardTitle}px ${displayFont}`, color: v2.text, marginTop: 6 }}>
               Payment requests
             </div>
@@ -1858,9 +1856,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
               style={{
                 marginTop: 13,
                 width: "100%",
-                background: `${v2.yellow}14`,
-                border: `1px solid ${v2.yellow}40`,
-                color: v2.yellow,
+                background: "rgba(15,29,53,.06)",
+                border: "1px solid rgba(15,29,53,.18)",
+                color: "var(--ink)",
                 borderRadius: 9,
                 padding: "9px 14px",
                 fontSize: fs.body,
@@ -1870,12 +1868,12 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
             >
               New request
             </button>
-          </Surface>
+          </div>
           {firstRun ? (
             // First-run: no wallet to configure yet — surface what the rail
             // will hold once a wallet exists, no demo data.
-            <Surface style={styles.sideCard}>
-              <Eyebrow>After you create</Eyebrow>
+            <div className="card" style={styles.sideCard}>
+              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 4 }}>After you create</div>
               <div style={styles.firstRunRailList}>
                 {[
                   "Payment policy — compliance, spend approval & allowlists",
@@ -1891,11 +1889,11 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
               <span style={{ display: "block", color: v2.muted2, fontSize: fs.label, lineHeight: 1.6, marginTop: 13 }}>
                 These unlock the moment your first Agent Wallet exists.
               </span>
-            </Surface>
+            </div>
           ) : (
           <>
           {/* Payment policy — real Hooks config (or DEMO.policy in demo mode) */}
-          <Surface style={styles.sideCard}>
+          <div className="card" style={styles.sideCard}>
             <SectionHead
               title="Payment policy"
               action={
@@ -1928,7 +1926,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 key={p.key}
                 type="button"
                 onClick={() => activeWallet && !archived && setHooksOpen(true)}
-                {...hoverBg("rgba(255,255,255,.03)")}
+                {...hoverBg("rgba(15,29,53,.03)")}
                 style={styles.policy}
                 title={demoMode ? "Connect your wallet" : "Edit policies in Hooks"}
               >
@@ -1941,11 +1939,11 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 </span>
               </button>
             ))}
-          </Surface>
+          </div>
 
           {/* Automation — reuse the shipped Recurring section (real rules +
               its own create / pause / cancel modal). Wrapped in a side card. */}
-          <Surface style={styles.sideCard}>
+          <div className="card" style={styles.sideCard}>
             <SectionHead title="Automation" meta="Recurring & conditional" />
             {/* V2 owns the section chrome: the reused Recurring section renders
                 content-only (no outer card / top-margin), so the parent wraps
@@ -1994,10 +1992,10 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 />
               </div>
             )}
-          </Surface>
+          </div>
 
           {/* Spending guardrails — native per-tx / daily caps → Limits modal */}
-          <Surface style={{ ...styles.sideCard, ...styles.limitsCard }}>
+          <div className="card" style={{ ...styles.sideCard, ...styles.limitsCard }}>
             <SectionHead
               title="Spending guardrails"
               action={
@@ -2020,7 +2018,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 </b>
               </div>
             </div>
-          </Surface>
+          </div>
           </>
           )}
           </div>
@@ -2239,7 +2237,7 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 7,
     padding: "11px 12px",
     border: "1px solid transparent",
-    borderRadius: 11,
+    borderRadius: 10,
     cursor: "pointer",
     textAlign: "left",
     background: "none",
@@ -2249,8 +2247,8 @@ const styles: Record<string, React.CSSProperties> = {
     transition: "background-color .15s ease, border-color .16s ease",
   },
   walletItemActive: {
-    borderColor: "rgba(255,255,255,.22)",
-    background: "rgba(255,255,255,.055)",
+    borderColor: "rgba(15,29,53,.18)",
+    background: "rgba(15,29,53,.05)",
   },
   walletName: {
     display: "flex",
@@ -2269,14 +2267,13 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     letterSpacing: ".07em",
     textTransform: "uppercase",
-    color: v2.yellow,
+    color: v2.muted,
   },
   viewDot: {
     width: 6,
     height: 6,
     borderRadius: "50%",
-    background: v2.yellow,
-    boxShadow: `0 0 8px ${v2.yellow}`,
+    background: v2.mint,
     flexShrink: 0,
   },
   archBadge: {
@@ -2292,28 +2289,28 @@ const styles: Record<string, React.CSSProperties> = {
   walletNote: { color: v2.muted2, fontSize: fs.label, marginTop: 3 },
   newWallet: {
     marginTop: 10,
-    border: "1px dashed rgba(255,255,255,.14)",
+    border: "1px dashed rgba(15,29,53,.20)",
     background: "none",
     color: v2.muted,
     padding: 12,
-    borderRadius: 11,
+    borderRadius: 10,
     cursor: "pointer",
     fontSize: fs.body,
   },
   railFoot: { marginTop: "auto", paddingTop: 18 },
   mode: {
-    border: "1px solid rgba(247,202,22,.30)",
-    background: "rgba(247,202,22,.08)",
+    border: "1px solid rgba(15,29,53,.12)",
+    background: "rgba(15,29,53,.03)",
     padding: 12,
-    borderRadius: 13,
+    borderRadius: 10,
   },
   // First-run rail nudge (connected · zero wallets).
   railFirstRun: {
     marginTop: 14,
     padding: 13,
-    border: "1px solid rgba(247,202,22,.22)",
-    background: "rgba(247,202,22,.05)",
-    borderRadius: 13,
+    border: "1px solid rgba(15,29,53,.12)",
+    background: "rgba(15,29,53,.03)",
+    borderRadius: 10,
   },
   railFirstRunMark: { marginBottom: 9 },
 
@@ -2322,10 +2319,10 @@ const styles: Record<string, React.CSSProperties> = {
   errorBanner: {
     margin: 14,
     padding: "10px 12px",
-    borderRadius: 11,
-    border: "1px solid rgba(255,119,119,.3)",
-    background: "rgba(255,119,119,.06)",
-    color: "#ffb4b4",
+    borderRadius: 10,
+    border: "1px solid rgba(180,35,24,.25)",
+    background: "rgba(180,35,24,.06)",
+    color: "#B42318",
     fontSize: fs.body,
   },
   // ── First-run console (connected · zero wallets) ─────────────────────────
@@ -2363,9 +2360,9 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    color: v2.yellow,
-    border: "1px solid rgba(247,202,22,.28)",
-    background: "rgba(247,202,22,.07)",
+    color: "var(--navy)",
+    border: "1px solid rgba(15,29,53,.18)",
+    background: "rgba(15,29,53,.06)",
   },
   firstRunBenefitBody: {
     display: "block",
@@ -2385,8 +2382,8 @@ const styles: Record<string, React.CSSProperties> = {
   },
   firstRunCta: {
     border: 0,
-    background: v2.yellow,
-    color: v2.actionText,
+    background: "var(--navy)",
+    color: "#FFFFFF",
     fontWeight: 700,
     fontSize: fs.base,
     borderRadius: 10,
@@ -2409,10 +2406,10 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     marginTop: 18,
     padding: "12px 14px",
-    borderRadius: 12,
-    border: "1px solid rgba(247,202,22,.19)",
-    background: "linear-gradient(90deg, rgba(247,202,22,.05), rgba(255,255,255,.012))",
-    color: v2.yellow,
+    borderRadius: 10,
+    border: "1px solid rgba(15,29,53,.15)",
+    background: "rgba(15,29,53,.03)",
+    color: v2.text,
     cursor: "pointer",
     textAlign: "left",
     transition: "background-color .15s ease, border-color .16s ease",
@@ -2420,7 +2417,7 @@ const styles: Record<string, React.CSSProperties> = {
   trialCtaArrow: {
     marginLeft: "auto",
     flexShrink: 0,
-    color: v2.yellow,
+    color: v2.muted,
     fontSize: fs.label,
     fontWeight: 700,
   },
@@ -2438,7 +2435,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: 6,
     height: 6,
     borderRadius: "50%",
-    background: v2.yellow,
+    background: v2.mint,
     flexShrink: 0,
     marginTop: 6,
   },
@@ -2456,9 +2453,9 @@ const styles: Record<string, React.CSSProperties> = {
     marginBottom: 14,
     padding: "5px 10px",
     borderRadius: 99,
-    border: "1px solid rgba(247,202,22,.3)",
-    background: "rgba(247,202,22,.08)",
-    color: v2.yellow,
+    border: "1px solid rgba(15,29,53,.15)",
+    background: "rgba(15,29,53,.04)",
+    color: v2.muted,
     fontSize: fs.label,
     fontWeight: 600,
     letterSpacing: ".01em",
@@ -2467,8 +2464,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: 6,
     height: 6,
     borderRadius: "50%",
-    background: v2.yellow,
-    boxShadow: `0 0 8px ${v2.yellow}`,
+    background: "var(--ok)",
     flexShrink: 0,
   },
   heroGlow: {
@@ -2478,7 +2474,7 @@ const styles: Record<string, React.CSSProperties> = {
     right: -50,
     top: -95,
     borderRadius: "50%",
-    background: "radial-gradient(circle, rgba(247,202,22,.12), transparent 67%)",
+    background: "none",
     pointerEvents: "none",
   },
   identity: {
@@ -2507,20 +2503,20 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "5px 9px",
     border: `1px solid ${v2.line}`,
     borderRadius: 99,
-    color: "#adb7c7",
+    color: v2.muted,
     fontSize: fs.micro,
     whiteSpace: "nowrap",
   },
   badgeGreen: {
-    color: v2.yellow,
-    borderColor: "rgba(247,202,22,.30)",
-    background: "rgba(247,202,22,.08)",
+    color: "var(--ok)",
+    borderColor: "rgba(28,124,84,.25)",
+    background: "rgba(28,124,84,.07)",
   },
   badgePlan: {
-    color: v2.yellow,
+    color: v2.text,
     fontWeight: 700,
-    borderColor: "rgba(247,202,22,.35)",
-    background: "rgba(247,202,22,.10)",
+    borderColor: "rgba(15,29,53,.22)",
+    background: "rgba(15,29,53,.06)",
   },
   heroBal: { textAlign: "right", zIndex: 1, flexShrink: 0 },
   heroBalLabel: {
@@ -2548,7 +2544,7 @@ const styles: Record<string, React.CSSProperties> = {
     position: "relative",
     zIndex: 1,
   },
-  // Send hero — gold, icon + label INLINE (horizontal); the primary action.
+  // Send hero — yellow, icon + label INLINE (horizontal); the primary focal action (AC-3/5).
   actionHero: {
     display: "flex",
     alignItems: "center",
@@ -2556,9 +2552,9 @@ const styles: Record<string, React.CSSProperties> = {
     minHeight: 60,
     padding: "10px 16px",
     borderRadius: 13,
-    border: `1px solid ${v2.yellow}`,
-    background: "linear-gradient(135deg, #ffd941, #f5c518 62%)",
-    color: v2.actionText,
+    border: "1.5px solid #FFDA00",
+    background: "#FFDA00",
+    color: "#0F1D35",
     textAlign: "left",
     cursor: "pointer",
   },
@@ -2570,12 +2566,12 @@ const styles: Record<string, React.CSSProperties> = {
     flexShrink: 0,
     display: "grid",
     placeItems: "center",
-    background: "rgba(7,16,31,.16)",
-    color: v2.actionText,
+    background: "rgba(15,29,53,.14)",
+    color: "#0F1D35",
   },
   heroTitle: { fontSize: fs.cardTitle, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.12, whiteSpace: "nowrap" },
   heroSub: { fontSize: fs.label, fontWeight: 600, opacity: 0.6, whiteSpace: "nowrap" },
-  // Utility tile cluster — 5 compact dark tiles (icon top, label, sub).
+  // Utility tile cluster — 5 compact white tiles (icon top, label, sub).
   utilGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(5, minmax(0,1fr))",
@@ -2590,14 +2586,14 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 4,
     minHeight: 60,
     padding: "9px 10px",
-    borderRadius: 11,
-    border: `1px solid ${v2.line}`,
-    background: "rgba(255,255,255,.025)",
+    borderRadius: 10,
+    border: "1px solid rgba(15,29,53,.12)",
+    background: "var(--surface)",
     color: v2.text,
     textAlign: "center",
     cursor: "pointer",
   },
-  tileDisabled: { opacity: 0.45, cursor: "not-allowed", background: "rgba(255,255,255,.012)" },
+  tileDisabled: { opacity: 0.45, cursor: "not-allowed", background: "var(--surface-alt)" },
   tileIcon: {
     width: 24,
     height: 24,
@@ -2605,7 +2601,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexShrink: 0,
     display: "grid",
     placeItems: "center",
-    background: "rgba(255,255,255,.05)",
+    background: "rgba(15,29,53,.06)",
   },
   tileLabel: { fontSize: fs.body, fontWeight: 600, color: v2.text, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   tileSub: { fontSize: 10, color: v2.muted2, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
@@ -2617,9 +2613,9 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     letterSpacing: "0.04em",
     textTransform: "uppercase",
-    color: "#f4d98a",
-    background: "rgba(247,202,22,.12)",
-    border: "1px solid rgba(247,202,22,.3)",
+    color: "var(--ink-62)",
+    background: "rgba(15,29,53,.06)",
+    border: "1px solid rgba(15,29,53,.14)",
     borderRadius: 5,
     padding: "1px 5px",
   },
@@ -2631,11 +2627,10 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 800,
     letterSpacing: "0.06em",
     textTransform: "uppercase",
-    color: "#0b1729",
-    background: "linear-gradient(135deg,#7ad4f7,#58c7f4)",
+    color: "#FFFFFF",
+    background: "var(--navy)",
     borderRadius: 5,
     padding: "1px 5px",
-    boxShadow: "0 0 0 1px rgba(88,199,244,.25)",
   },
   command: {
     marginTop: 11,
@@ -2644,17 +2639,17 @@ const styles: Record<string, React.CSSProperties> = {
     gridTemplateColumns: "auto 1fr auto",
     gap: 10,
     alignItems: "center",
-    border: "1px solid rgba(247,202,22,.19)",
-    borderRadius: 11,
-    background: "linear-gradient(90deg, rgba(247,202,22,.055), rgba(255,255,255,.015))",
+    border: "1px solid rgba(15,29,53,.12)",
+    borderRadius: 10,
+    background: "var(--surface-alt)",
     position: "relative",
     zIndex: 1,
     transition: "background-color .15s ease, border-color .16s ease",
   },
   commandBtn: {
-    border: "1px solid rgba(247,202,22,.3)",
-    background: "rgba(247,202,22,.06)",
-    color: v2.yellow,
+    border: "1px solid rgba(15,29,53,.18)",
+    background: "var(--surface)",
+    color: v2.text,
     fontSize: fs.label,
     fontWeight: 700,
     borderRadius: 8,
@@ -2684,7 +2679,7 @@ const styles: Record<string, React.CSSProperties> = {
     height: 5,
     borderRadius: 8,
     overflow: "hidden",
-    background: "#172438",
+    background: "var(--line)",
     marginTop: 13,
   },
   chains: { display: "flex", gap: 10, color: v2.muted, fontSize: fs.label, marginTop: 10, flexWrap: "wrap" },
@@ -2697,7 +2692,7 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     padding: "11px 8px",
     margin: "0 -8px",
-    borderBottom: "1px solid rgba(255,255,255,.05)",
+    borderBottom: "1px solid rgba(15,29,53,.06)",
     borderRadius: 8,
     transition: "background-color .15s ease",
   },
@@ -2705,10 +2700,10 @@ const styles: Record<string, React.CSSProperties> = {
     width: 31,
     height: 31,
     borderRadius: 9,
-    background: "rgba(255,255,255,.04)",
+    background: "rgba(15,29,53,.06)",
     display: "grid",
     placeItems: "center",
-    color: v2.mint,
+    color: "var(--ok)",
     fontSize: fs.base,
   },
   rowSpan: { display: "block", color: v2.muted, fontSize: fs.label, marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
@@ -2732,7 +2727,7 @@ const styles: Record<string, React.CSSProperties> = {
     position: "absolute",
     inset: 5,
     borderRadius: "50%",
-    background: v2.ringInner,
+    background: "var(--surface)",
   },
   ringNum: { position: "relative", font: `600 ${fs.body}px ${displayFont}` },
   policy: {
@@ -2744,11 +2739,10 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     background: "none",
     // Reset the button's default border, then re-draw only the top rule
-    // (longhand after the `border` reset so it isn't cleared).
     border: 0,
     borderTopWidth: 1,
     borderTopStyle: "solid",
-    borderTopColor: "rgba(255,255,255,.055)",
+    borderTopColor: "rgba(15,29,53,.08)",
     color: v2.text,
     cursor: "pointer",
     transition: "background-color .15s ease",
@@ -2759,20 +2753,20 @@ const styles: Record<string, React.CSSProperties> = {
     height: 17,
     padding: 3,
     borderRadius: 99,
-    background: v2.toggleOff,
+    background: "rgba(15,29,53,.14)",
     flexShrink: 0,
     display: "block",
   },
-  toggleOn: { background: "rgba(247,202,22,.27)" },
+  toggleOn: { background: "var(--ok)" },
   toggleKnob: {
     display: "block",
     width: 11,
     height: 11,
     borderRadius: "50%",
-    background: v2.toggleKnob,
+    background: "rgba(15,29,53,.40)",
     transition: "transform .2s ease",
   },
-  toggleKnobOn: { transform: "translateX(13px)", background: v2.yellow },
+  toggleKnobOn: { transform: "translateX(13px)", background: "#FFFFFF" },
   autoBadge: {
     padding: "4px 8px",
     borderRadius: 99,
@@ -2784,19 +2778,19 @@ const styles: Record<string, React.CSSProperties> = {
     flexShrink: 0,
   },
   autoBadgeActive: {
-    color: v2.yellow,
-    borderColor: "rgba(247,202,22,.30)",
-    background: "rgba(247,202,22,.08)",
+    color: "var(--ok)",
+    borderColor: "rgba(28,124,84,.25)",
+    background: "rgba(28,124,84,.07)",
   },
-  limitsCard: { borderColor: "rgba(247,202,22,.18)", background: "rgba(247,202,22,.03)" },
+  limitsCard: { borderColor: "rgba(15,29,53,.12)", background: "rgba(15,29,53,.02)" },
   limitGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginTop: 11 },
-  limit: { padding: 9, borderRadius: 9, background: "rgba(0,0,0,.14)" },
+  limit: { padding: 9, borderRadius: 9, background: "rgba(15,29,53,.04)" },
   limitVal: { display: "block", font: `600 ${fs.cardTitle}px ${displayFont}`, marginTop: 4 },
   agentLink: {
     marginTop: 14,
     border: 0,
     background: "none",
-    color: v2.yellow,
+    color: v2.cyan,
     fontSize: fs.label,
     cursor: "pointer",
     padding: 0,
@@ -2832,9 +2826,9 @@ const styles: Record<string, React.CSSProperties> = {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    color: v2.yellow,
-    background: "rgba(245,197,24,.10)",
-    border: "1px solid rgba(245,197,24,.28)",
+    color: v2.muted,
+    background: "rgba(15,29,53,.06)",
+    border: "1px solid rgba(15,29,53,.12)",
   },
   // Danger zone wrapper — small top margin so the reused (red) DangerZone
   // sits inside the disclosure without bleeding into the summary above.

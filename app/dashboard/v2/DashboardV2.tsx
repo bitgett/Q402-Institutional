@@ -3,30 +3,28 @@
 /**
  * DashboardV2 — the v2 dashboard shell.
  *
- * Single-page app with a sticky top bar (brand + 4-view TopNav + ScopeChip
- * + OwnerChip) and a client-side view router rendering one of four task
- * views over the grid + radial-glow background. Direct port of the
- * prototype's `.app` shell (dashboard-v2.html §5).
+ * Console layout: 248px sticky navy sidebar + fluid main column.
+ * Sidebar carries: brand mark, scope env switcher, view nav, account chip.
+ * Topbar carries: breadcrumb + wallet button.
  *
  * State owned here:
- *   - `view`  : which of the 4 task views is showing (default "wallets").
+ *   - `view`  : which of the 5 task views is showing (default "wallets").
  *   - `scope` : "trial" | "multichain" — KEY IA DECISION. This is NOT two
- *               dashboards; it's a top-bar toggle that only changes which
+ *               dashboards; it's a sidebar toggle that only changes which
  *               API key is active + which chains are selectable. Threaded
  *               into every view via props.
  *
  * Wallet identity comes from useWallet() (shared WalletContext). The owner
- * address + signMessage are passed down so the views' (next-phase) data
- * layers can auth via getAuthCreds.
+ * address + signMessage are passed down so the views' data layers can auth
+ * via getAuthCreds.
  */
 
 import { useCallback, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@/app/context/WalletContext";
-import Link from "next/link";
-import { BrandMark, ScopeChip, TopNav, bodyFont } from "./primitives";
+import { shortAddr } from "./primitives";
 import WalletButton from "@/app/components/WalletButton";
-import { v2, type Scope, type V2ViewId } from "./theme";
+import { type Scope, type V2ViewId } from "./theme";
 import { WalletsView } from "./views/WalletsView";
 import { ActivityView } from "./views/ActivityView";
 import { TreasuryView } from "./views/TreasuryView";
@@ -34,6 +32,24 @@ import { DeveloperView } from "./views/DeveloperView";
 import { EscrowView } from "./views/EscrowView";
 import DashboardBanners from "./DashboardBanners";
 import { useDashboardIdentity } from "./identity-context";
+import "../console.css";
+
+// Nav items for the sidebar
+const NAV_ITEMS: { id: V2ViewId; label: string; Icon: () => React.ReactNode }[] = [
+  { id: "wallets",   label: "Wallets",   Icon: IconWallets },
+  { id: "activity",  label: "Activity",  Icon: IconActivity },
+  { id: "treasury",  label: "Treasury",  Icon: IconTreasury },
+  { id: "developer", label: "Developer", Icon: IconDeveloper },
+  { id: "escrow",    label: "Escrow",    Icon: IconEscrow },
+];
+
+const VIEW_LABELS: Record<V2ViewId, string> = {
+  wallets:   "Wallets",
+  activity:  "Activity",
+  treasury:  "Treasury",
+  developer: "Developer",
+  escrow:    "Escrow",
+};
 
 export default function DashboardV2({
   onScopeChange,
@@ -159,183 +175,173 @@ export default function DashboardV2({
     filter: "grayscale(0.35)",
   };
 
+  // Shortened address for account chip
+  const shortAddress = address ? shortAddr(address) : null;
+
   return (
-    <div
-      className="v2-app"
-      style={{
-        minHeight: "100vh",
-        maxWidth: "100%",
-        overflowX: "hidden",
-        background: v2.bg,
-        color: v2.text,
-        fontFamily: bodyFont,
-        // Radial glows (body background-image in the prototype).
-        backgroundImage:
-          "radial-gradient(circle at 82% 2%, rgba(54,130,157,.14), transparent 29rem), radial-gradient(circle at 7% 100%, rgba(247,202,22,.055), transparent 31rem)",
-        position: "relative",
-      }}
-    >
-      {/* Grid overlay (body:before). Fixed, non-interactive, fades to bottom. */}
-      <div
-        aria-hidden
-        style={{
-          position: "fixed",
-          inset: 0,
-          pointerEvents: "none",
-          opacity: 0.18,
-          backgroundImage:
-            "linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px)",
-          backgroundSize: "40px 40px",
-          maskImage: "linear-gradient(to bottom, black, transparent 84%)",
-          WebkitMaskImage: "linear-gradient(to bottom, black, transparent 84%)",
-          zIndex: 0,
-        }}
-      />
+    <div className="console">
+      {/* ── Sidebar ── */}
+      <aside className="side">
+        {/* Brand */}
+        <div className="brand">
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span
+              aria-hidden
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 6,
+                background: "#FFDA00",
+                display: "grid",
+                placeItems: "center",
+                flexShrink: 0,
+              }}
+            >
+              <span style={{ width: 12, height: 12, borderRadius: 2, background: "var(--navy)" }} />
+            </span>
+            <span className="word" style={{ fontWeight: 700, fontSize: 17, letterSpacing: "-0.025em" }}>Q402</span>
+          </span>
+        </div>
 
-      {/* ── Top bar — full-bleed (direct child of .v2-app) so the bar
-          background spans the whole viewport width; the inner wrapper keeps
-          content aligned to the 1500px column. Constraining the bar to the
-          content column left the page background + top-right glow showing past
-          the bar's right edge, which read as a seam beside the wallet button. */}
-      <header
-        className="v2-topbar"
-        style={{
-          position: "sticky",
-          top: 0,
-          zIndex: 20,
-          background: v2.topbarFill,
-          borderBottom: `1px solid ${v2.line}`,
-        }}
-      >
-        <div
-          style={{
-            maxWidth: 1500,
-            margin: "auto",
-            padding: "0 22px",
-            height: 68,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          {/* Brand — exact copy of the landing navbar (Poppins Bold, the
-              navbar mark, "by Quack AI" tagline) so the dashboard reads as
-              the same product. Clicking it returns to the landing page. */}
-          <Link
-            href="/"
-            aria-label="Q402 — back to home"
-            style={{ display: "flex", alignItems: "center", gap: 8, textDecoration: "none" }}
+        {/* Scope / Env switcher */}
+        <div className="env">
+          <button
+            type="button"
+            aria-pressed={effectiveScope === "trial"}
+            onClick={() => custodialActive ? void connect() : selectScope("trial")}
           >
-            <BrandMark />
-            <span
-              style={{
-                fontFamily: "var(--font-poppins)",
-                color: v2.yellow,
-                fontWeight: 700,
-                fontSize: 18,
-                letterSpacing: "-0.025em",
-                lineHeight: 1,
-              }}
-            >
-              Q402
-            </span>
-            <span
-              style={{
-                fontFamily: "var(--font-poppins)",
-                color: "rgba(255,255,255,0.3)",
-                fontSize: 12,
-                fontWeight: 300,
-                lineHeight: 1,
-              }}
-            >
-              by Quack AI
-            </span>
-          </Link>
+            Trial
+          </button>
+          <button
+            type="button"
+            aria-pressed={effectiveScope === "multichain"}
+            onClick={() => custodialActive ? void connect() : selectScope("multichain")}
+          >
+            Multichain
+          </button>
+        </div>
 
-          <TopNav active={effectiveView} onChange={selectView} />
+        {/* Nav */}
+        <div className="nlabel">Navigation</div>
+        <nav>
+          {NAV_ITEMS.map((item) => (
+            <a
+              key={item.id}
+              href="#"
+              role="button"
+              aria-current={effectiveView === item.id ? "page" : undefined}
+              className={effectiveView === item.id ? "active" : undefined}
+              onClick={(e) => { e.preventDefault(); selectView(item.id); }}
+            >
+              <item.Icon />
+              {item.label}
+            </a>
+          ))}
+        </nav>
 
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {/* Scope chip stays visible for custodial too; Multichain needs an
-                EOA, so tapping it routes to wallet-connect instead of switching. */}
-            <ScopeChip
-              scope={effectiveScope}
-              onChange={custodialActive ? () => { void connect(); } : selectScope}
-            />
-            {/* Real connect flow (MetaMask / OKX modal) — same component the
-                landing nav uses, so disconnected users can actually connect. */}
-            <WalletButton />
+        {/* Account chip */}
+        <div className="acct">
+          <div className="av">
+            {shortAddress ? shortAddress.slice(2, 4).toUpperCase() : "—"}
+          </div>
+          <div className="who">
+            <div className="n">{shortAddress ?? "Not connected"}</div>
+            <div className="e">Agent Wallet</div>
           </div>
         </div>
-      </header>
+      </aside>
 
-      <div
-        style={{
-          maxWidth: 1500,
-          margin: "auto",
-          padding: "0 22px 28px",
-          position: "relative",
-          zIndex: 1,
-        }}
-      >
+      {/* ── Main column ── */}
+      <div className="console-main">
+        {/* Topbar */}
+        <header className="topbar">
+          <div className="crumbs">
+            <span className="root">Q402</span>
+            <span className="sep">/</span>
+            <span className="cur">{VIEW_LABELS[effectiveView]}</span>
+          </div>
+          <div className="tb-right">
+            <WalletButton />
+          </div>
+        </header>
 
-        {/* Banners slot — top-of-shell mount point for the expiry / quota /
-            plan lifecycle banners, driven by the dashboard identity context
-            (useDashboardIdentity → isExpired, daysLeft, quota, plan). Renders
-            ABOVE the view router without disturbing the sticky topbar; the
-            component itself returns null when there's nothing to warn about,
-            so the slot adds no empty bar. */}
-        <DashboardBanners />
+        {/* Content */}
+        <div className="content" style={{ maxWidth: "var(--q-content-max)" }}>
+          {/* Banners slot — top-of-shell mount point for the expiry / quota /
+              plan lifecycle banners, driven by the dashboard identity context
+              (useDashboardIdentity → isExpired, daysLeft, quota, plan). Renders
+              ABOVE the view router without disturbing the sticky topbar; the
+              component itself returns null when there's nothing to warn about,
+              so the slot adds no empty bar. */}
+          <DashboardBanners />
 
-        {/* View router. key re-mounts on switch so the enter animation replays.
-            Custodial users see every view: Wallets is the live apiKey console
-            (its own dim treatment inside); the other four render in full but
-            dimmed + click-disabled, behind a Connect-wallet CTA. EOA users are
-            byte-for-byte unchanged. */}
-        <div key={effectiveView} className="v2-view-enter">
-          {effectiveView === "wallets" && (
-            <WalletsView {...viewProps} custodial={custodial} onNavigate={selectView} />
-          )}
-          {/* Developer + Activity are usable without a self-custody wallet:
-              Developer hosts the live Free Trial API key (its normal home),
-              Activity is read-only history. Rendered normally for custodial. */}
-          {effectiveView === "developer" && <DeveloperView {...viewProps} custodial={custodial} />}
-          {effectiveView === "activity" && <ActivityView {...viewProps} custodial={custodial} />}
-          {/* Treasury (gas tank) + Escrow are self-custody-wallet actions: shown
-              in full but dimmed + click-disabled for custodial, behind a
-              Connect-wallet CTA. */}
-          {(effectiveView === "treasury" || effectiveView === "escrow") && (
-            <>
-              {custodialActive && (
-                <button
-                  type="button"
-                  onClick={() => { void connect(); }}
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    marginBottom: 14,
-                    background: "rgba(255,255,255,.03)",
-                    border: `1px solid ${v2.line}`,
-                    borderRadius: 12,
-                    padding: "12px 16px",
-                    color: v2.text,
-                    cursor: "pointer",
-                    fontFamily: bodyFont,
-                  }}
-                >
-                  <span style={{ fontWeight: 600 }}>Connect a wallet to unlock this view ↗</span>
-                  <span style={{ color: v2.muted, marginLeft: 8, fontSize: 13 }}>
-                    Preview — the gas tank and escrow are managed with a self-custody wallet.
-                  </span>
-                </button>
-              )}
-              <div style={custodialActive ? custodialDim : undefined}>
-                {effectiveView === "treasury" && <TreasuryView {...viewProps} />}
-                {effectiveView === "escrow" && <EscrowView {...viewProps} />}
-              </div>
-            </>
-          )}
+          {/* View router. key re-mounts on switch so the enter animation replays.
+              Custodial users see every view: Wallets is the live apiKey console
+              (its own dim treatment inside); the other four render in full but
+              dimmed + click-disabled, behind a Connect-wallet CTA. EOA users are
+              byte-for-byte unchanged. */}
+          <div key={effectiveView} className="v2-view-enter">
+            {effectiveView === "wallets" && (
+              <WalletsView {...viewProps} custodial={custodial} onNavigate={selectView} />
+            )}
+            {/* Developer + Activity are usable without a self-custody wallet:
+                Developer hosts the live Free Trial API key (its normal home),
+                Activity is read-only history. Rendered normally for custodial. */}
+            {effectiveView === "developer" && <DeveloperView {...viewProps} custodial={custodial} />}
+            {effectiveView === "activity" && <ActivityView {...viewProps} custodial={custodial} />}
+            {/* Treasury (gas tank) + Escrow are self-custody-wallet actions: shown
+                in full but dimmed + click-disabled for custodial, behind a
+                Connect-wallet CTA. */}
+            {(effectiveView === "treasury" || effectiveView === "escrow") && (
+              <>
+                {custodialActive && (
+                  <button
+                    type="button"
+                    onClick={() => { void connect(); }}
+                    className="banner info"
+                    style={{ width: "100%", textAlign: "left", cursor: "pointer", marginBottom: 14 }}
+                  >
+                    <div className="bb">
+                      <div className="t">Connect a wallet to unlock this view</div>
+                      <div className="d">
+                        Preview — the gas tank and escrow are managed with a self-custody wallet.
+                      </div>
+                    </div>
+                  </button>
+                )}
+                <div style={custodialActive ? custodialDim : undefined}>
+                  {effectiveView === "treasury" && <TreasuryView {...viewProps} />}
+                  {effectiveView === "escrow" && <EscrowView {...viewProps} />}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
   );
+}
+
+// ── Nav icons (24-viewBox, currentColor, 1.7 stroke) ──────────────────────────
+function svgBase(children: React.ReactNode) {
+  return (
+    <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {children}
+    </svg>
+  );
+}
+function IconWallets() {
+  return svgBase(<><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 3H8a2 2 0 0 0-2 2v2h12V5a2 2 0 0 0-2-2z"/><circle cx="17" cy="14" r="1.2" fill="currentColor" stroke="none"/></>);
+}
+function IconActivity() {
+  return svgBase(<><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></>);
+}
+function IconTreasury() {
+  return svgBase(<><path d="M3 9h18M9 21V9M15 21V9M21 9V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v3"/><rect x="3" y="9" width="18" height="12" rx="1"/></>);
+}
+function IconDeveloper() {
+  return svgBase(<><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></>);
+}
+function IconEscrow() {
+  return svgBase(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></>);
 }

@@ -403,7 +403,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
   const connectHint = "Connect your wallet";
 
   return (
-    <V2AccentScope style={{ paddingTop: 17 }}>
+    <V2AccentScope style={{ paddingTop: 8 }}>
       <div
         className="treasury-wide-view v2-view-shell"
         style={{
@@ -414,8 +414,8 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
         }}
       >
         {/* ── Col 1 · context rail ─────────────────────────────────────── */}
-        <Surface className="v2-context" style={{ padding: 15, position: "sticky", top: 84 }}>
-          <Eyebrow style={{ marginBottom: 11, paddingLeft: 3, fontSize: fs.label }}>Capital</Eyebrow>
+        <div className="card v2-context" style={{ padding: 15, position: "sticky", top: 78 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 11, paddingLeft: 3 }}>Capital</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             {SECTIONS.map((s) => {
               const on = s.id === activeSection;
@@ -428,17 +428,17 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                   style={{
                     width: "100%",
                     textAlign: "left",
-                    border: on ? `1px solid ${v2.line}` : "1px solid transparent",
-                    background: on ? "rgba(247,202,22,.07)" : "transparent",
-                    borderRadius: 10,
-                    padding: "10px 13px",
+                    border: "none",
+                    background: on ? "rgba(15,29,53,0.05)" : "transparent",
+                    borderRadius: 8,
+                    padding: "9px 11px",
                     cursor: "pointer",
                   }}
                 >
-                  <div style={{ fontSize: fs.body, fontWeight: on ? 700 : 500, color: on ? v2.yellow : v2.text }}>
+                  <div style={{ fontSize: fs.body, fontWeight: on ? 700 : 500, color: on ? "var(--ink)" : "var(--ink-70)" }}>
                     {s.label}
                   </div>
-                  <div style={{ fontSize: fs.label, color: v2.muted2, marginTop: 2 }}>{s.hint}</div>
+                  <div style={{ fontSize: fs.label, color: "var(--ink-55)", marginTop: 2 }}>{s.hint}</div>
                 </button>
               );
             })}
@@ -446,19 +446,19 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
 
           <div
             style={{
-              ...subCard(11),
+              ...subCard(8),
               marginTop: 15,
               padding: 13,
             }}
           >
-            <Eyebrow style={{ marginBottom: 5, fontSize: fs.label }}>Custody</Eyebrow>
-            <div style={{ color: v2.text, fontSize: fs.body, fontWeight: 600 }}>Cold Gas Tank</div>
-            <div style={{ color: v2.muted2, fontSize: fs.micro, marginTop: 4, lineHeight: 1.55 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-62)", marginBottom: 5 }}>Custody</div>
+            <div style={{ color: "var(--ink)", fontSize: fs.body, fontWeight: 600 }}>Cold Gas Tank</div>
+            <div style={{ color: "var(--ink-62)", fontSize: fs.micro, marginTop: 4, lineHeight: 1.55 }}>
               Deposits sit in a cold wallet; the hot relayer sponsors gas on every
               settlement.
             </div>
           </div>
-        </Surface>
+        </div>
 
         {/* ── Col 2 · view-main ────────────────────────────────────────── */}
         <div ref={mainRef} style={{ minWidth: 0 }}>
@@ -500,13 +500,13 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                     gap: 6,
                   }}
                 >
-                  <GasTankIcon size={14} color={v2.yellow} />
+                  <GasTankIcon size={14} color={v2.mint} />
                   Gas Tank
                 </Eyebrow>
                 <div
                   style={{
                     font: `600 ${fs.hero}px ${displayFont}`,
-                    color: v2.yellow,
+                    color: v2.text,
                     letterSpacing: "-.04em",
                     marginTop: 10,
                   }}
@@ -534,7 +534,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                     style={{
                       height: "100%",
                       width: `${networkCountDisplay > 0 ? (fundedCountDisplay / networkCountDisplay) * 100 : 0}%`,
-                      background: v2.yellow,
+                      background: v2.mint,
                       borderRadius: 3,
                       transition: "width .4s",
                     }}
@@ -549,9 +549,9 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                   style={{
                     marginTop: 15,
                     width: "100%",
-                    border: `1px solid var(--v2-accent-line)`,
-                    background: "var(--v2-accent-fill)",
-                    color: v2.yellow,
+                    border: `1px solid ${v2.line}`,
+                    background: "var(--surface-alt)",
+                    color: v2.text,
                     padding: "10px 0",
                     borderRadius: 9,
                     fontSize: fs.body,
@@ -623,7 +623,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                         width: "100%",
                         textAlign: "center",
                         border: `1px solid ${v2.line}`,
-                        background: "rgba(255,255,255,.03)",
+                        background: "var(--surface-alt)",
                         color: v2.muted2,
                         padding: "10px 0",
                         borderRadius: 9,
@@ -708,7 +708,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                     style={{
                       flex: 1,
                       border: `1px solid ${v2.line}`,
-                      background: "rgba(255,255,255,.03)",
+                      background: "var(--surface-alt)",
                       color: actionsDisabled ? v2.muted2 : v2.text,
                       padding: "10px 0",
                       borderRadius: 9,
@@ -736,9 +736,9 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                       flex: 1,
                       border: 0,
                       background:
-                        !actionsDisabled && isMultichain && agentWallet ? v2.yellow : "rgba(255,255,255,.05)",
+                        !actionsDisabled && isMultichain && agentWallet ? "var(--navy)" : "var(--surface-alt)",
                       color:
-                        !actionsDisabled && isMultichain && agentWallet ? v2.actionText : v2.muted2,
+                        !actionsDisabled && isMultichain && agentWallet ? "#FFFFFF" : v2.muted2,
                       padding: "10px 0",
                       borderRadius: 9,
                       fontSize: fs.body,
@@ -847,11 +847,11 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                               letterSpacing: ".04em",
                               padding: "4px 8px",
                               borderRadius: 6,
-                              color: funded ? v2.yellow : v2.muted2,
+                              color: funded ? v2.mint : v2.muted2,
                               border: funded
-                                ? "1px solid rgba(247,202,22,.30)"
+                                ? "1px solid rgba(28,124,84,.25)"
                                 : "1px solid transparent",
-                              background: funded ? "rgba(247,202,22,.08)" : "rgba(255,255,255,.04)",
+                              background: funded ? "rgba(28,124,84,.08)" : "var(--surface-alt)",
                             }}
                           >
                             {demo ? "READY" : funded ? "FUNDED" : "EMPTY"}
@@ -866,10 +866,9 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                             disabled={actionsDisabled}
                             title={actionsDisabled ? connectHint : undefined}
                             style={{
-                              border: `1px solid ${funded && !actionsDisabled ? "var(--v2-accent-line)" : v2.line}`,
-                              background:
-                                funded && !actionsDisabled ? "var(--v2-accent-fill)" : "rgba(255,255,255,.03)",
-                              color: funded && !actionsDisabled ? v2.yellow : v2.muted,
+                              border: `1px solid ${v2.line}`,
+                              background: "var(--surface-alt)",
+                              color: v2.text,
                               padding: "7px 13px",
                               borderRadius: 8,
                               fontSize: fs.body,
@@ -1014,15 +1013,15 @@ function PreviewChip() {
         fontSize: fs.label,
         fontWeight: 700,
         letterSpacing: ".02em",
-        color: v2.yellow,
-        background: "rgba(247,202,22,.10)",
-        border: "1px solid rgba(247,202,22,.30)",
+        color: v2.muted,
+        background: "var(--surface-alt)",
+        border: `1px solid ${v2.line}`,
         padding: "5px 10px",
         borderRadius: 999,
         whiteSpace: "nowrap",
       }}
     >
-      <span aria-hidden style={{ width: 5, height: 5, borderRadius: 999, background: v2.yellow }} />
+      <span aria-hidden style={{ width: 5, height: 5, borderRadius: 999, background: v2.muted2 }} />
       Preview · connect your wallet for live data
     </span>
   );
@@ -1040,7 +1039,7 @@ function ScopeChipBadge({ isMultichain }: { isMultichain: boolean }) {
         fontWeight: 600,
         letterSpacing: ".02em",
         color: v2.muted,
-        background: "rgba(255,255,255,.04)",
+        background: "var(--surface-alt)",
         border: `1px solid ${v2.line}`,
         padding: "5px 10px",
         borderRadius: 999,
@@ -1149,7 +1148,7 @@ function V2DepositModal({
     {phase === "main" && (
       <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
         <div style={{ color: v2.muted, fontSize: fs.body }}>
-          Top up the Gas Tank with <span style={{ color: v2.yellow }}>{chain.token}</span>.
+          Top up the Gas Tank with <span style={{ color: v2.text, fontWeight: 600 }}>{chain.token}</span>.
         </div>
         <div>
           <Eyebrow style={{ marginBottom: 7, fontSize: fs.label }}>Amount to deposit</Eyebrow>
@@ -1182,8 +1181,8 @@ function V2DepositModal({
           disabled={!amount.trim()}
           style={{
             border: 0,
-            background: v2.yellow,
-            color: v2.actionText,
+            background: "var(--navy)",
+            color: "#FFFFFF",
             padding: "13px 0",
             borderRadius: 11,
             fontWeight: 700,
@@ -1246,7 +1245,7 @@ function V2DepositModal({
                 justifyContent: "space-between",
                 fontSize: fs.body,
                 color: v2.muted,
-                background: "rgba(255,255,255,.03)",
+                background: "var(--surface-alt)",
                 padding: "9px 12px",
                 borderRadius: 9,
               }}
@@ -1262,8 +1261,8 @@ function V2DepositModal({
           onClick={onClose}
           style={{
             border: 0,
-            background: v2.yellow,
-            color: v2.actionText,
+            background: "var(--navy)",
+            color: "#FFFFFF",
             padding: "12px 0",
             borderRadius: 11,
             fontWeight: 700,
@@ -1297,9 +1296,9 @@ function V2DepositModal({
             setPhase("main");
           }}
           style={{
-            border: `1px solid var(--v2-accent-line)`,
-            background: "var(--v2-accent-fill)",
-            color: v2.yellow,
+            border: `1px solid ${v2.line}`,
+            background: "var(--surface-alt)",
+            color: v2.text,
             padding: "11px 0",
             borderRadius: 11,
             fontWeight: 600,
@@ -1355,14 +1354,14 @@ function V2LinkDepositModal({
               onClick={() => setChain(k)}
               style={{
                 textAlign: "left",
-                border: `1px solid ${on ? "var(--v2-accent-line)" : v2.line}`,
-                background: on ? "var(--v2-accent-fill)" : "rgba(255,255,255,.02)",
+                border: `1px solid ${on ? "rgba(15,29,53,.30)" : v2.line}`,
+                background: on ? "rgba(15,29,53,.06)" : "var(--surface-alt)",
                 borderRadius: 11,
                 padding: "9px 10px",
                 cursor: "pointer",
               }}
             >
-              <div style={{ color: on ? v2.yellow : v2.muted, fontSize: fs.body, fontWeight: 600 }}>
+              <div style={{ color: on ? v2.text : v2.muted, fontSize: fs.body, fontWeight: 600 }}>
                 {LINK_TOKEN[k].label}
               </div>
               <div style={{ font: `500 ${fs.cardTitle}px ${displayFont}`, color: on ? v2.text : v2.muted }}>
@@ -1421,7 +1420,7 @@ function CopyRow({
         padding: 11,
       }}
     >
-      <Eyebrow style={{ marginBottom: 7, color: accent ? v2.yellow : v2.muted, fontSize: fs.label }}>{label}</Eyebrow>
+      <Eyebrow style={{ marginBottom: 7, color: accent ? v2.text : v2.muted, fontSize: fs.label }}>{label}</Eyebrow>
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <code style={{ flex: 1, minWidth: 0, fontSize: fs.body, color: v2.text, wordBreak: "break-all" }}>
           {value}
@@ -1435,7 +1434,7 @@ function CopyRow({
             alignItems: "center",
             gap: 5,
             border: `1px solid ${v2.line}`,
-            background: "rgba(255,255,255,.04)",
+            background: "var(--surface-alt)",
             color: copied ? v2.mint : v2.muted,
             padding: "6px 10px",
             borderRadius: 7,

@@ -1,11 +1,9 @@
 /**
  * Q402 Dashboard V2 — design tokens.
  *
- * Mirrors the `:root` CSS variables from the reference prototype
- * (`q402-agentic-wallet-concept/dashboard-v2.html`). The whole v2 surface
- * (primitives + views + the re-skinned agentic modals) reads from here so
- * the palette has a single source of truth and a future re-theme is a
- * one-file change.
+ * White-console restyle: tokens mapped to the Direction-A "Ledger" palette
+ * (globals.css section 12) so all views that reference v2.* pick up
+ * white-base, navy ink values automatically.
  *
  * IMPORTANT — accent re-skin contract:
  *   The reused agentic-wallet modals (app/dashboard/components/Agentic*.tsx)
@@ -21,36 +19,35 @@
  */
 
 export const v2 = {
-  // Core surfaces / text (verbatim from the prototype :root block).
-  bg: "#07101f",
-  panel: "#0b1729",
-  panel2: "#101e32",
-  line: "rgba(255,255,255,.085)",
-  text: "#f2f0e8",
-  muted: "#9BA8BD", // lightened from #8993a6 for WCAG AA on glass surfaces
-  muted2: "#616d81", // low-contrast — ONLY use at >=16px (fails AA below that)
-  yellow: "#F5C518", // canonical Q402 brand gold (matches Q402-logo.svg + landing nav)
-  mint: "#55e6a5",
-  cyan: "#58c7f4",
-  red: "#ff7777",
+  // Core surfaces / text — white console palette (Direction A).
+  bg: "#F5F6F8",          // surface-alt (page background)
+  panel: "#FFFFFF",       // surface (card background)
+  panel2: "#F5F6F8",      // surface-alt (inner sub-cards)
+  line: "rgba(15,29,53,.12)",  // --line (navy at 12% alpha)
+  text: "#0F1D35",        // --ink (navy, full opacity)
+  muted: "rgba(15,29,53,.62)", // --ink-62
+  muted2: "rgba(15,29,53,.55)", // --ink-55
+  yellow: "#FFDA00",      // --yellow (Direction A brand gold, single focal)
+  mint: "#1C7C54",        // --ok (green for ok/positive state)
+  cyan: "#2563EB",        // blue accent (links, info)
+  red: "#B42318",         // --err
 
-  // One-off literals the prototype uses inline — surfaced so views don't
-  // re-discover them.
-  surfaceFill: "rgba(9,20,36,.78)", // .surface background
-  topbarFill: "#07101f", // sticky topbar — opaque AND exactly the page bg (v2.bg) so the bar has zero colour difference vs the background and the top-right teal glow can't tint one end; the 1px bottom border is the only delineation
-  modalFill: "#0c1829", // .modal background
-  inputFill: "#07111f", // .field input / .keybox / .code background
-  ringTrack: "#19273b",
-  ringInner: "#0c1829",
-  coinUsdt: "#1f2b40", // stablecoin coin chip — neutral glass navy (the USDT logo already carries Tether green; chip is just the backing circle)
-  chartViolet: "#747fff", // chainbar 3rd segment
-  toggleOff: "#1a293c",
-  toggleKnob: "#748096",
-  toastBg: "#edf1f5",
-  toastText: "#0b1422",
-  markInner: "#07101f", // logo inner square
-  actionText: "#101722", // primary action / scope-active text
-  yieldBtnText: "#06150f",
+  // One-off literals the views use inline.
+  surfaceFill: "#FFFFFF",       // white card background
+  topbarFill: "rgba(255,255,255,0.86)", // topbar (glazed white)
+  modalFill: "#FFFFFF",         // modal background
+  inputFill: "#F5F6F8",         // input / code background (surface-alt)
+  ringTrack: "rgba(15,29,53,.10)",
+  ringInner: "#FFFFFF",
+  coinUsdt: "#F5F6F8",          // stablecoin coin chip background
+  chartViolet: "#6366f1",       // chart 3rd segment
+  toggleOff: "rgba(15,29,53,.12)", // toggle off track
+  toggleKnob: "rgba(15,29,53,.40)", // toggle knob when off
+  toastBg: "#0F1D35",           // navy toast background
+  toastText: "#FFFFFF",
+  markInner: "#0F1D35",         // logo inner square
+  actionText: "#0F1D35",        // primary action text on yellow bg
+  yieldBtnText: "#0F1D35",
 } as const;
 
 /**
@@ -70,19 +67,18 @@ export const fs = {
 } as const;
 
 /**
- * V2 brand accent (replaces the emerald used by the off-branch agentic UI).
+ * V2 brand accent — yellow (single focal; Send only gets yellow bg).
  * `soft` / `line` / `fill` mirror the alpha tiers the modals reach for.
  */
-export const V2_ACCENT = v2.yellow; // #f7ca16
-export const V2_ACCENT_SOFT = "rgba(247,202,22,.10)"; // highlight / hover bg
-export const V2_ACCENT_LINE = "rgba(247,202,22,.30)"; // active border
-export const V2_ACCENT_FILL = "rgba(247,202,22,.06)"; // tinted surface fill
-export const V2_ACCENT_TEXT = "#f9d64a"; // selected-row text (lighter than base yellow)
+export const V2_ACCENT = v2.yellow; // #FFDA00
+export const V2_ACCENT_SOFT = "rgba(255,218,0,.10)"; // highlight / hover bg
+export const V2_ACCENT_LINE = "rgba(255,218,0,.40)"; // active border
+export const V2_ACCENT_FILL = "rgba(255,218,0,.07)"; // tinted surface fill
+export const V2_ACCENT_TEXT = "#8A6200"; // selected-row text (dark amber on white)
 
-/** Brand-yellow defaults the shared modals fall back to outside a v2 scope
- *  (kept yellow so no green leaks even on the off-branch path). */
-export const OFFBRANCH_ACCENT = "#F5C518";
-export const OFFBRANCH_ACCENT_TEXT = "#f9d64a";
+/** Brand-yellow defaults the shared modals fall back to outside a v2 scope */
+export const OFFBRANCH_ACCENT = "#FFDA00";
+export const OFFBRANCH_ACCENT_TEXT = "#8A6200";
 
 /**
  * Geometry tokens — corner radii, card insets (padding), and rail/column
@@ -90,20 +86,20 @@ export const OFFBRANCH_ACCENT_TEXT = "#f9d64a";
  * future density change is a one-file edit. All values in px.
  */
 export const v2Radius = {
-  surface: 19, // outer frosted .surface panels (matches glass() default)
-  card: 15, // primary content cards
-  subCard: 13, // inner sub-cards (matches subCard() default)
-  tight: 11, // compact cells / inline cards
-  chip: 8, // pills / chips / small badges
+  surface: 12, // outer card panels (was 19 for glass)
+  card: 10,    // primary content cards
+  subCard: 8,  // inner sub-cards
+  tight: 7,    // compact cells / inline cards
+  chip: 6,     // pills / chips / small badges
 } as const;
 
 export const v2Insets = {
   primaryCard: 16, // padding inside primary content cards
-  assetCard: 14, // padding inside asset / token rows
-  miniCard: 12, // padding inside compact mini-cards
-  modal: 20, // padding inside modal bodies
-  heroV: 24, // vertical padding of the hero balance block
-  heroH: 25, // horizontal padding of the hero balance block
+  assetCard: 14,   // padding inside asset / token rows
+  miniCard: 12,    // padding inside compact mini-cards
+  modal: 20,       // padding inside modal bodies
+  heroV: 24,       // vertical padding of the hero balance block
+  heroH: 25,       // horizontal padding of the hero balance block
 } as const;
 
 export const v2Columns = {
@@ -114,31 +110,28 @@ export const v2Columns = {
 } as const;
 
 /**
- * Gas-tank coin chip gradient — the literal the WalletsView gas chip uses
- * today (deep navy slate). Surfaced so the value lives in one place.
+ * Gas-tank coin chip gradient — light surface for the white console.
  */
-export const gasTankCoinGradient = "linear-gradient(135deg,#2c3c57,#172234)";
+export const gasTankCoinGradient = "linear-gradient(135deg,#E8EDF4,#D4DCE8)";
 
 /**
- * glass(radius) — the canonical .surface treatment as inline-style props.
- * Use for any card that should read as a frosted panel.
+ * glass(radius) — now renders as a white console card (not dark frosted glass).
+ * Returns the same prop shape so all usage sites compile without change.
  */
-export function glass(radius = 19): React.CSSProperties {
+export function glass(radius = 12): React.CSSProperties {
   return {
-    border: `1px solid ${v2.line}`,
-    background: v2.surfaceFill,
+    border: "1px solid rgba(15,29,53,.12)",
+    background: "#FFFFFF",
     borderRadius: radius,
-    boxShadow: "0 24px 80px rgba(0,0,0,.23)",
-    backdropFilter: "blur(17px)",
-    WebkitBackdropFilter: "blur(17px)",
+    boxShadow: "0 1px 4px rgba(15,29,53,.08)",
   };
 }
 
 /** Lighter inner sub-card fill (asset/yield/commit/limit cards). */
-export function subCard(radius = 13, fillAlpha = 0.017): React.CSSProperties {
+export function subCard(radius = 8, _fillAlpha = 0.017): React.CSSProperties {
   return {
-    border: `1px solid ${v2.line}`,
-    background: `rgba(255,255,255,${fillAlpha})`,
+    border: "1px solid rgba(15,29,53,.08)",
+    background: "#F5F6F8",
     borderRadius: radius,
   };
 }

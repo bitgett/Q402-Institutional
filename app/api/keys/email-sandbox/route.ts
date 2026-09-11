@@ -37,16 +37,21 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }
 
-  // Synthetic identity fast path (AC-7): return a static trial/sandbox-only
-  // response without any KV subscription lookup. No live key, zero credits,
-  // sandbox key only — all resolved in-process, no durable state written.
+  // Synthetic identity fast path (AC-7): return a trial/sandbox-only
+  // response without a full KV subscription lookup. Zero credits, no live key.
+  // The trial API key is read from the session_trial_key KV entry written by
+  // test-session/route.ts at mint time. When a test session is active this
+  // key is SYNTHETIC_SANDBOX_KEY (isSandbox=true, no credits, no chain access).
+  // When no test session exists the key is null — same as the prior behavior.
+  // Real-email paths are unaffected; this branch is never reached for them.
   if (isSyntheticEmail(session.email)) {
+    const apiKey = await kv.get<string>(`session_trial_key:${SYNTHETIC_EMAIL}`);
     return NextResponse.json({
       email: SYNTHETIC_EMAIL,
       plan: TRIAL_PLAN_NAME,
-      apiKey: null,
+      apiKey,
       sandboxApiKey: SYNTHETIC_SANDBOX_KEY,
-      trialApiKey: null,
+      trialApiKey: apiKey,
       trialSandboxApiKey: SYNTHETIC_SANDBOX_KEY,
       credits: 0,
       totalCredits: TRIAL_CREDITS,
