@@ -42,7 +42,10 @@ beforeAll(async () => {
   // Dynamic import so the static module-load doesn't throw when
   // mcp-server/ is absent. The .skipIf guard below prevents the
   // assertions from running, but vitest still parses the file.
-  const mod = await import("../mcp-server/src/config.js");
+  // Non-literal specifier so tsc does not resolve the sibling repo at
+  // type-check time (absent on Vercel and local checkouts; present in CI).
+  const siblingPath = "../mcp-server/src/config.js";
+  const mod = await import(siblingPath);
   loadQ402EnvFileFromPath = mod.loadQ402EnvFileFromPath;
   classifyApiKey          = mod.classifyApiKey;
 });
