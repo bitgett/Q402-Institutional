@@ -399,3 +399,338 @@ describe("POST /api/governance/analyze — input validation", () => {
     expect(res.status).toBe(401);
   });
 });
+
+// --------------------------------------------------------------------------
+// OpenRouter provider helpers
+// --------------------------------------------------------------------------
+
+function makeOpenRouterFetchResponse(toolInput: object) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      choices: [
+        {
+          message: {
+            tool_calls: [
+              {
+                function: {
+                  arguments: JSON.stringify(toolInput),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  };
+}
+
+// --------------------------------------------------------------------------
+// AC-1: Provider selection — assert each branch is entered
+// --------------------------------------------------------------------------
+
+describe("analyzeProposal — provider selection (AC-1)", () => {
+  const mockFetchProvider = vi.fn();
+
+  beforeEach(() => {
+    mockMessagesCreate.mockReset();
+    mockFetchProvider.mockReset();
+  });
+
+  afterEach(() => {
+    delete process.env.GOVERNANCE_PROVIDER;
+    delete process.env.GOVERNANCE_OPENROUTER_KEY;
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("routes to Anthropic path when GOVERNANCE_PROVIDER is unset", async () => {
+    delete process.env.GOVERNANCE_PROVIDER;
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+    mockMessagesCreate.mockResolvedValueOnce(makeToolUseResponse(FOR_RESULT));
+
+    const r = await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Provider selection test — Anthropic (unset).",
+    });
+
+    expect(r.ok).toBe(true);
+    expect(mockMessagesCreate).toHaveBeenCalledOnce();
+    expect(mockFetchProvider).not.toHaveBeenCalled();
+  });
+
+  it("routes to Anthropic path when GOVERNANCE_PROVIDER is 'anthropic'", async () => {
+    process.env.GOVERNANCE_PROVIDER = "anthropic";
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+    mockMessagesCreate.mockResolvedValueOnce(makeToolUseResponse(FOR_RESULT));
+
+    const r = await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Provider selection test — Anthropic (explicit).",
+    });
+
+    expect(r.ok).toBe(true);
+    expect(mockMessagesCreate).toHaveBeenCalledOnce();
+    expect(mockFetchProvider).not.toHaveBeenCalled();
+  });
+
+  it("routes to OpenRouter path when GOVERNANCE_PROVIDER is 'openrouter'", async () => {
+    process.env.GOVERNANCE_PROVIDER = "openrouter";
+    process.env.GOVERNANCE_OPENROUTER_KEY = "test-openrouter-key";
+    vi.stubGlobal("fetch", mockFetchProvider);
+    mockFetchProvider.mockResolvedValueOnce(makeOpenRouterFetchResponse(FOR_RESULT));
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+
+    const r = await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Provider selection test — OpenRouter.",
+    });
+
+    expect(r.ok).toBe(true);
+    expect(mockFetchProvider).toHaveBeenCalledOnce();
+    expect(mockMessagesCreate).not.toHaveBeenCalled();
+  });
+});
+
+// --------------------------------------------------------------------------
+// OpenRouter path tests (AC-3, AC-4, AC-5, AC-6)
+// --------------------------------------------------------------------------
+
+describe("analyzeProposal (OpenRouter provider)", () => {
+  const mockFetch = vi.fn();
+
+  beforeEach(() => {
+    process.env.GOVERNANCE_PROVIDER = "openrouter";
+    process.env.GOVERNANCE_OPENROUTER_KEY = "test-openrouter-key";
+    delete process.env.GOVERNANCE_MODEL;
+    mockFetch.mockReset();
+    vi.stubGlobal("fetch", mockFetch);
+  });
+
+  afterEach(() => {
+    delete process.env.GOVERNANCE_PROVIDER;
+    delete process.env.GOVERNANCE_OPENROUTER_KEY;
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  // AC-3: happy path — correct fetch call and valid result
+  it("returns ok result for valid OpenRouter response (AC-3)", async () => {
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+    mockFetch.mockResolvedValueOnce(makeOpenRouterFetchResponse(FOR_RESULT));
+
+    const r = await analyzeProposal({
+      Risk_Control: 80,
+      Decentralization: 70,
+      Sustainability: 60,
+      Community_Impact: 90,
+      Proposal_Content: "Proposal: OpenRouter happy path test.",
+    });
+
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.result.vote_choice).toBe("For");
+      expect(r.result.dimensions).toHaveLength(5);
+      expect(r.result.final_reasoning.length).toBeGreaterThan(0);
+    }
+    expect(mockFetch).toHaveBeenCalledOnce();
+    const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect((init.headers as Record<string, string>)["Authorization"]).toBe(
+      "Bearer test-openrouter-key",
+    );
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe(
+      "application/json",
+    );
+    const sentBody = JSON.parse(init.body as string);
+    expect(sentBody.model).toBe("deepseek/deepseek-chat");
+    expect(sentBody.tools[0].type).toBe("function");
+    expect(sentBody.tools[0].function.name).toBe("submit_vote_analysis");
+    expect(sentBody.tool_choice).toEqual({ type: "function", function: { name: "submit_vote_analysis" } });
+  });
+
+  // AC-3: GOVERNANCE_MODEL env var respected in OpenRouter path
+  it("uses GOVERNANCE_MODEL when set in OpenRouter path (AC-3)", async () => {
+    process.env.GOVERNANCE_MODEL = "openai/gpt-4o";
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+    mockFetch.mockResolvedValueOnce(makeOpenRouterFetchResponse(FOR_RESULT));
+
+    await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Model override test.",
+    });
+
+    const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).model).toBe("openai/gpt-4o");
+  });
+
+  // AC-4: missing tool_calls → ENGINE_PARSE_ERROR
+  it("returns ENGINE_PARSE_ERROR when tool_calls is absent (AC-4)", async () => {
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: {} }] }),
+    });
+
+    const r = await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Missing tool_calls test.",
+    });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("ENGINE_PARSE_ERROR");
+      expect(r.status).toBe(500);
+    }
+  });
+
+  // AC-4: invalid JSON in tool_call arguments → ENGINE_PARSE_ERROR
+  it("returns ENGINE_PARSE_ERROR when tool_call arguments are not valid JSON (AC-4)", async () => {
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              tool_calls: [{ function: { arguments: "not valid json {{" } }],
+            },
+          },
+        ],
+      }),
+    });
+
+    const r = await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Bad JSON arguments test.",
+    });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("ENGINE_PARSE_ERROR");
+      expect(r.status).toBe(500);
+    }
+  });
+
+  // AC-5: 429 → retry → 200 success
+  it("retries on 429 and succeeds on second attempt (AC-5)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+      mockFetch
+        .mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({}) })
+        .mockResolvedValueOnce(makeOpenRouterFetchResponse(FOR_RESULT));
+
+      const promise = analyzeProposal({
+        Risk_Control: 50,
+        Decentralization: 50,
+        Sustainability: 50,
+        Community_Impact: 50,
+        Proposal_Content: "Retry 429 test.",
+      });
+      await vi.runAllTimersAsync();
+      const r = await promise;
+
+      expect(r.ok).toBe(true);
+      if (r.ok) {
+        expect(r.result.vote_choice).toBe("For");
+      }
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // AC-5: persistent 5xx → CLAUDE_UNAVAILABLE after retries exhausted
+  it("returns CLAUDE_UNAVAILABLE after exhausting retries on persistent 5xx (AC-5)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+      mockFetch.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+
+      const promise = analyzeProposal({
+        Risk_Control: 50,
+        Decentralization: 50,
+        Sustainability: 50,
+        Community_Impact: 50,
+        Proposal_Content: "Persistent 5xx test.",
+      });
+      await vi.runAllTimersAsync();
+      const r = await promise;
+
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.error.code).toBe("CLAUDE_UNAVAILABLE");
+        expect(r.status).toBe(503);
+      }
+      expect(mockFetch).toHaveBeenCalledTimes(3); // initial + 2 retries
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // AC-5: fetch rejects (network error) → CLAUDE_UNAVAILABLE, no retry
+  it("returns CLAUDE_UNAVAILABLE immediately on network error, no retry (AC-5)", async () => {
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+    mockFetch.mockRejectedValue(new Error("ECONNREFUSED"));
+
+    const r = await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Network error test.",
+    });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("CLAUDE_UNAVAILABLE");
+      expect(r.status).toBe(503);
+    }
+    expect(mockFetch).toHaveBeenCalledTimes(1); // no retry on network error
+  });
+
+  // AC-6: missing GOVERNANCE_OPENROUTER_KEY → CONFIG_ERROR
+  it("returns CONFIG_ERROR when GOVERNANCE_OPENROUTER_KEY is missing (AC-6)", async () => {
+    delete process.env.GOVERNANCE_OPENROUTER_KEY;
+    const { analyzeProposal } = await import("@/app/lib/governance-engine/engine");
+
+    const r = await analyzeProposal({
+      Risk_Control: 50,
+      Decentralization: 50,
+      Sustainability: 50,
+      Community_Impact: 50,
+      Proposal_Content: "Missing OpenRouter key test.",
+    });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("CONFIG_ERROR");
+      expect(r.status).toBe(503);
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+});

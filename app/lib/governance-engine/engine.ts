@@ -13,49 +13,53 @@ import { DIMENSION_NAMES } from "./types";
 
 const TOOL_NAME = "submit_vote_analysis";
 
+// Single source of truth for the analysis JSON Schema — shared by both Anthropic
+// and OpenRouter paths to prevent schema drift between providers.
+const ANALYSIS_SCHEMA = {
+  type: "object" as const,
+  properties: {
+    vote_choice: {
+      type: "string",
+      enum: ["For", "Against", "Abstain"],
+      description: "Final voting recommendation.",
+    },
+    final_reasoning: {
+      type: "string",
+      description: "Concise overall reasoning for the vote choice, referencing dimension ratings.",
+    },
+    dimensions: {
+      type: "array",
+      description: "Exactly 5 dimension assessments.",
+      minItems: 5,
+      maxItems: 5,
+      items: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            enum: DIMENSION_NAMES as unknown as string[],
+          },
+          rating: {
+            type: "string",
+            enum: ["Poor", "Adequate", "Good", "Excellent"],
+          },
+          justification: {
+            type: "string",
+            description: "Concise justification for this dimension's rating.",
+          },
+        },
+        required: ["name", "rating", "justification"],
+      },
+    },
+  },
+  required: ["vote_choice", "final_reasoning", "dimensions"],
+};
+
 /** Tool schema for forced structured output — no free-text regex extraction. */
 const ANALYSIS_TOOL: Anthropic.Tool = {
   name: TOOL_NAME,
   description: "Submit the structured governance proposal analysis result.",
-  input_schema: {
-    type: "object" as const,
-    properties: {
-      vote_choice: {
-        type: "string",
-        enum: ["For", "Against", "Abstain"],
-        description: "Final voting recommendation.",
-      },
-      final_reasoning: {
-        type: "string",
-        description: "Concise overall reasoning for the vote choice, referencing dimension ratings.",
-      },
-      dimensions: {
-        type: "array",
-        description: "Exactly 5 dimension assessments.",
-        minItems: 5,
-        maxItems: 5,
-        items: {
-          type: "object",
-          properties: {
-            name: {
-              type: "string",
-              enum: DIMENSION_NAMES as unknown as string[],
-            },
-            rating: {
-              type: "string",
-              enum: ["Poor", "Adequate", "Good", "Excellent"],
-            },
-            justification: {
-              type: "string",
-              description: "Concise justification for this dimension's rating.",
-            },
-          },
-          required: ["name", "rating", "justification"],
-        },
-      },
-    },
-    required: ["vote_choice", "final_reasoning", "dimensions"],
-  },
+  input_schema: ANALYSIS_SCHEMA,
 };
 
 function buildSystemPrompt(input: AnalysisInput): string {
@@ -119,7 +123,131 @@ function isRetryable(err: unknown): boolean {
   return false;
 }
 
+async function analyzeWithOpenRouter(input: AnalysisInput): Promise<EngineResult> {
+  const apiKey = process.env.GOVERNANCE_OPENROUTER_KEY;
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: { error: "OpenRouter API key not configured", code: "CONFIG_ERROR" },
+      status: 503,
+    };
+  }
+
+  const model = process.env.GOVERNANCE_MODEL ?? "deepseek/deepseek-chat";
+  const systemPrompt = buildSystemPrompt(input);
+  const userMessage = buildUserMessage(input);
+
+  const body = JSON.stringify({
+    model,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userMessage },
+    ],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: TOOL_NAME,
+          description: "Submit the structured governance proposal analysis result.",
+          parameters: ANALYSIS_SCHEMA,
+        },
+      },
+    ],
+    tool_choice: { type: "function", function: { name: TOOL_NAME } },
+  });
+
+  let lastStatus = 0;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (attempt > 0) {
+      await sleep(RETRY_DELAY_MS * attempt);
+    }
+
+    let resp: Response;
+    try {
+      resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body,
+      });
+    } catch {
+      // Network-level rejection is not retryable.
+      // CLAUDE_UNAVAILABLE name is retained as external error-code contract.
+      return {
+        ok: false,
+        error: { error: "Network error contacting OpenRouter", code: "CLAUDE_UNAVAILABLE" },
+        status: 503,
+      };
+    }
+
+    lastStatus = resp.status;
+    if (resp.status === 429 || resp.status >= 500) {
+      continue;
+    }
+    if (!resp.ok) {
+      return {
+        ok: false,
+        error: { error: `OpenRouter returned status ${resp.status}`, code: "CLAUDE_UNAVAILABLE" },
+        status: 503,
+      };
+    }
+
+    let data: unknown;
+    try {
+      data = await resp.json();
+    } catch {
+      return {
+        ok: false,
+        error: { error: "Failed to parse OpenRouter response body", code: "ENGINE_PARSE_ERROR" },
+        status: 500,
+      };
+    }
+
+    const d = data as Record<string, unknown>;
+    const choices = d["choices"] as Array<Record<string, unknown>> | undefined;
+    const message = choices?.[0]?.["message"] as Record<string, unknown> | undefined;
+    const toolCalls = message?.["tool_calls"] as Array<Record<string, unknown>> | undefined;
+
+    if (!toolCalls || toolCalls.length === 0) {
+      return {
+        ok: false,
+        error: { error: "Model did not return tool_calls", code: "ENGINE_PARSE_ERROR" },
+        status: 500,
+      };
+    }
+
+    const fn = toolCalls[0]["function"] as Record<string, unknown>;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(fn["arguments"] as string);
+    } catch {
+      return {
+        ok: false,
+        error: { error: "Failed to parse tool_call arguments as JSON", code: "ENGINE_PARSE_ERROR" },
+        status: 500,
+      };
+    }
+
+    const result = parseToolResult(parsed);
+    return { ok: true, result };
+  }
+
+  // Retry budget exhausted.
+  // CLAUDE_UNAVAILABLE name is retained as external error-code contract.
+  return {
+    ok: false,
+    error: { error: `OpenRouter unavailable (last status ${lastStatus})`, code: "CLAUDE_UNAVAILABLE" },
+    status: 503,
+  };
+}
+
 export async function analyzeProposal(input: AnalysisInput): Promise<EngineResult> {
+  if (process.env.GOVERNANCE_PROVIDER === "openrouter") {
+    return analyzeWithOpenRouter(input);
+  }
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     return {
