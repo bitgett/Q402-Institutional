@@ -1419,7 +1419,7 @@ const signature = await signer.signTypedData(domain, types, {
                 Works with any Snapshot space; DAOs without text proposals (e.g. gauge-vote-only systems like Aerodrome) are not supported.
               </p>
               <p className="text-sm mb-2" style={{ color: MUT }}>
-                Output is an analysis, not financial or voting advice; the vote is always yours (or your agent's).
+                Output is an analysis, not financial or voting advice; the vote is always yours (or your agent&apos;s).
               </p>
               <p className="text-sm mb-6" style={{ color: MUT2 }}>
                 Note: before sending native tokens to a wallet that has an active EIP-7702 delegation, clear the delegation first (see EIP-7702 Delegation section).
