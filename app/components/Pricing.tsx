@@ -11,6 +11,7 @@ const tiers = [
     features: [
       `${TRIAL_CREDITS.toLocaleString()} sponsored transactions`,
       "BNB Chain · USDC + USDT",
+      "Base · USDC + USDT",
       "Live + sandbox API keys",
       "Q402 covers the gas",
     ],

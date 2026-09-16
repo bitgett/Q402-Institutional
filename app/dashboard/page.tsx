@@ -770,7 +770,7 @@ export default function DashboardPage() {
                 Active
               </span>
               <span className="text-white/20">·</span>
-              <span>BNB Chain · USDC + USDT</span>
+              <span>{getTrialChainSentence()}</span>
               <span className="text-white/20">·</span>
               <span>Q402 covers gas</span>
             </div>

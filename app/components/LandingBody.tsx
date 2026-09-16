@@ -120,7 +120,7 @@ const PRICING = [
   {
     name: 'Free Trial', price: '$0', period: 'per 30 days · no card',
     desc: 'Start in one signature. Email or wallet, no payment up-front.',
-    feats: [`${TRIAL_CREDITS.toLocaleString()} sponsored transactions`, 'BNB Chain · USDC + USDT', 'Live + sandbox API keys', 'Q402 covers the gas'],
+    feats: [`${TRIAL_CREDITS.toLocaleString()} sponsored transactions`, 'BNB Chain · USDC + USDT', 'Base · USDC + USDT', 'Live + sandbox API keys', 'Q402 covers the gas'],
     cta: 'Start free trial', href: '/event', accent: true,
   },
   {
