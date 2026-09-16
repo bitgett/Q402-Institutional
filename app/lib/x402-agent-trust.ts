@@ -178,7 +178,11 @@ export interface BazaarInfo {
     price: string;
   };
   /** JSON Schema (draft-07) covering input and output shapes. */
-  schema: Record<string, unknown>;
+  schema: {
+    $schema: string;
+    properties: Record<string, any>;
+    [key: string]: unknown;
+  };
 }
 
 export interface ChallengeOptions {

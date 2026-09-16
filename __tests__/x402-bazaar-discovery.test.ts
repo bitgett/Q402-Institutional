@@ -306,7 +306,7 @@ describe("AC-4: schema is valid JSON Schema; example passes schema validation", 
     // The schema was updated to the bazaar discovery convention: output describes
     // the info.output wrapper object (required: ["type"]), and the actual API
     // response fields live in output.properties.example.properties.
-    const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, unknown>>;
+    const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, any>>;
     const outputRequired = schema.properties.output.required as string[];
     expect(outputRequired).toContain("type");
     const exampleProps = (
@@ -351,7 +351,7 @@ describe("AC-4: schema is valid JSON Schema; example passes schema validation", 
     // The schema input section now describes the bazaar info.input object
     // (http descriptor), not the raw API request parameters. The EVM address
     // is documented via the :address path parameter in the description field.
-    const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, unknown>>;
+    const schema = BAZAAR_INFO_BASIC.schema as Record<string, Record<string, any>>;
     const inputProps = schema.properties.input.properties as Record<string, Record<string, unknown>>;
     expect(inputProps.type).toBeDefined();
     expect((inputProps.type as Record<string, unknown>).const).toBe("http");

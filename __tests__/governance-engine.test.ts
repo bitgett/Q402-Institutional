@@ -235,7 +235,6 @@ describe("analyzeProposal", () => {
       {},
       "Service unavailable",
     );
-    // @ts-expect-error mock status
     (apiErr as unknown as { status: number }).status = 503;
     mockMessagesCreate.mockRejectedValue(apiErr);
 
