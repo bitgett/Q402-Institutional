@@ -180,7 +180,7 @@ export interface BazaarInfo {
   /** JSON Schema (draft-07) covering input and output shapes. */
   schema: {
     $schema: string;
-    properties: Record<string, any>;
+    properties: Record<string, { [key: string]: unknown }>;
     [key: string]: unknown;
   };
 }
