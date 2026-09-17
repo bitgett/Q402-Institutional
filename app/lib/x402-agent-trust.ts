@@ -32,6 +32,15 @@ import { settlePaymentEIP3009 } from "@/app/lib/relayer";
 /** x402 v2 CAIP-2 network string for Base mainnet. AC-9 row-1. */
 export const AGENT_TRUST_NETWORK = "eip155:8453";
 
+/**
+ * Alias map: legacy/shorthand network names → CAIP-2 canonical strings.
+ * Single source of truth for D1 dual-emit accepts[] and receive-side normalization
+ * (translateToV2PaymentPayload, _settleViaBuiltInRelayer) so the two sides cannot drift.
+ */
+export const NETWORK_ALIASES: Record<string, string> = {
+  base: "eip155:8453",
+};
+
 /** Base mainnet chain ID. */
 export const AGENT_TRUST_CHAIN_ID = 8453;
 
@@ -899,12 +908,13 @@ async function _settleViaBuiltInRelayer(
     // so the validation must read both shapes — `accepted`-only would 402 every v1 payment.
     const accepted = outer.accepted as Record<string, unknown> | undefined;
     const scheme = (accepted?.scheme ?? outer.scheme) as string | undefined;
-    const network = (accepted?.network ?? outer.network) as string | undefined;
+    const rawNetwork = (accepted?.network ?? outer.network) as string | undefined;
+    const network = rawNetwork != null ? (NETWORK_ALIASES[rawNetwork] ?? rawNetwork) : rawNetwork;
     if (scheme !== "exact") {
       return { ok: false, status: 402, error: `fallback: unsupported payment scheme '${scheme}'` };
     }
     if (network !== AGENT_TRUST_NETWORK) {
-      return { ok: false, status: 402, error: `fallback: unsupported network '${network}', expected '${AGENT_TRUST_NETWORK}'` };
+      return { ok: false, status: 402, error: `fallback: unsupported network '${rawNetwork}', expected '${AGENT_TRUST_NETWORK}'` };
     }
 
     const result = await settlePaymentEIP3009({
@@ -949,15 +959,18 @@ export function translateToV2PaymentPayload(
   // v2: accepted object carries scheme and network
   const acc = outer.accepted as Record<string, unknown> | undefined;
   if (acc && typeof acc.scheme === "string" && typeof acc.network === "string") {
-    return outer;
+    const normalizedNetwork = NETWORK_ALIASES[acc.network] ?? acc.network;
+    if (normalizedNetwork === acc.network) return outer;
+    return { ...outer, accepted: { ...acc, network: normalizedNetwork } };
   }
 
   // v1: scheme and network at the top level
   const scheme = typeof outer.scheme === "string" ? outer.scheme : undefined;
   const network = typeof outer.network === "string" ? outer.network : undefined;
   if (scheme && network) {
+    const normalizedNetwork = NETWORK_ALIASES[network] ?? network;
     const { x402Version: _v, scheme: _s, network: _n, ...rest } = outer;
-    return { x402Version: 2, accepted: { scheme, network }, ...rest };
+    return { x402Version: 2, accepted: { scheme, network: normalizedNetwork }, ...rest };
   }
 
   return null; // malformed — no recognizable shape

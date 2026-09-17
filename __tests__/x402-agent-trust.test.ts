@@ -1363,6 +1363,123 @@ describe("AC-B (SCA-739): v1 X-PAYMENT payload translated to v2 before CDP", () 
   });
 });
 
+// ── AC-G (SCA-744): network alias normalization base→eip155:8453 ──────────────
+
+describe("AC-G (SCA-744): network alias normalization (base → eip155:8453)", () => {
+  // Test 1: v1 payload network="base" → CDP VerifyRequest.paymentPayload.accepted.network == "eip155:8453"
+  it("v1 payload with network='base' → CDP VerifyRequest.paymentPayload.accepted.network === 'eip155:8453'", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-acg1");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-acg1");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_acg1");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.acg1"),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isValid: true, payer: "0xpayer" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, txHash: "0xtx_acg1", payer: "0xpayer" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    // v1 client picks the legacy "base" accept entry
+    const v1BasePayload = makeValidX402Payload({ network: "base", payTo: "0xpayto_acg1", shape: "v1" });
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "x-payment": v1BasePayload, "x-real-ip": "127.0.0.1" } },
+    );
+
+    await settle(req, TEST_ADDRESS);
+
+    const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    const sentAccepted = (verifyBody.paymentPayload as Record<string, unknown>).accepted as Record<string, unknown>;
+    // After alias normalization, CDP must see "eip155:8453", not "base"
+    expect(sentAccepted?.network).toBe("eip155:8453");
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  // Test 2: fallback relayer allows "base" payload (normalize-then-compare passes)
+  it("fallback relayer: v1 payload with network='base' is settled (not rejected for network mismatch)", async () => {
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xcorrect_acg2");
+    vi.stubEnv("Q402_CDP_FACILITATOR_ROUTES", "disabled");
+    vi.resetModules();
+
+    let relayerCallCount = 0;
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => {
+        relayerCallCount++;
+        return { success: true, txHash: "0xfallback_acg2" };
+      }),
+    }));
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      {
+        headers: {
+          "payment-signature": makeValidX402Payload({ network: "base", payTo: "0xcorrect_acg2", shape: "v1" }),
+          "x-real-ip": "127.0.0.1",
+        },
+      },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    // "base" is a known alias for "eip155:8453"; fallback relayer must pass it through
+    expect(result.ok).toBe(true);
+    expect(relayerCallCount).toBe(1);
+
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  // Test 3: unknown network name (e.g. "polygon") is still rejected 402
+  it("unknown network name 'polygon' → 402 rejected (alias table only covers known chains)", async () => {
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xcorrect_acg3");
+    vi.stubEnv("Q402_CDP_FACILITATOR_ROUTES", "disabled");
+    vi.resetModules();
+
+    let relayerCallCount = 0;
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => {
+        relayerCallCount++;
+        return { success: true, txHash: "0xshouldnotreach" };
+      }),
+    }));
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      {
+        headers: {
+          "payment-signature": makeValidX402Payload({ network: "polygon", payTo: "0xcorrect_acg3", shape: "v1" }),
+          "x-real-ip": "127.0.0.1",
+        },
+      },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+    expect(relayerCallCount).toBe(0);
+
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
 // ── AC-D (SCA-739): CDP error body fully logged ───────────────────────────────
 
 describe("AC-D (SCA-739): CDP error response body is fully logged (correlationId/invalidReason/invalidMessage)", () => {
