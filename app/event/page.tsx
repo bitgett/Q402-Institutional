@@ -19,6 +19,10 @@ import ConnectModal from "@/app/components/ConnectModal";
 import { useWallet } from "@/app/context/WalletContext";
 import {
   EVENT_MODE,
+  KBW_EVENT_NAME,
+  KBW_EVENT_DATETIME,
+  KBW_EVENT_LOCATION,
+  KBW_EVENT_RSVP_URL,
   TRIAL_CREDITS,
   TRIAL_DURATION_DAYS,
 } from "@/app/lib/feature-flags";
@@ -101,6 +105,96 @@ export default function EventPage() {
           paddingBottom: 0,
         }}
       >
+        {/* ── KBW Event Section ── */}
+        <div className="ev-kbw-wrapper">
+          <div className="ev-kbw">
+
+            {/* Header: event info + RSVP */}
+            <div className="ev-kbw-header">
+              <div className="ev-kbw-meta">
+                <div className="ev-kbw-kicker">KOREA BLOCKCHAIN WEEK · KBW 2026</div>
+                <h2 className="ev-kbw-title">{KBW_EVENT_NAME}</h2>
+                <p className="ev-kbw-detail">{KBW_EVENT_DATETIME}</p>
+                <p className="ev-kbw-detail">{KBW_EVENT_LOCATION}</p>
+              </div>
+              <a
+                href={KBW_EVENT_RSVP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ev-kbw-rsvp"
+              >
+                RSVP →
+              </a>
+            </div>
+
+            {/* Task cards */}
+            <div className="ev-kbw-tasks">
+
+              <div className="ev-kbw-card">
+                <div className="ev-kbw-badge">Task 1</div>
+                <p className="ev-kbw-card-en">Follow @QuackAI_AI on X</p>
+                <p className="ev-kbw-card-kr">X에서 @QuackAI_AI를 팔로우하고 텔레그램에 참여하세요.</p>
+                <div className="ev-kbw-btns">
+                  <a
+                    href="https://x.com/QuackAI_AI"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ev-kbw-btn"
+                  >
+                    Follow on X
+                  </a>
+                  <a
+                    href="https://t.me/QuackAIAnn"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ev-kbw-btn ev-kbw-btn-ghost"
+                  >
+                    Join Telegram
+                  </a>
+                </div>
+              </div>
+
+              <div className="ev-kbw-card">
+                <div className="ev-kbw-badge">Task 2</div>
+                <p className="ev-kbw-card-en">Sign up with Google on this page and claim your Agent Wallet</p>
+                <p className="ev-kbw-card-kr">이 페이지에서 Google로 가입하고 Agent Wallet을 받으세요.</p>
+                <div className="ev-kbw-btns">
+                  <a href="#claim" className="ev-kbw-btn">
+                    Claim Agent Wallet ↓
+                  </a>
+                </div>
+              </div>
+
+              <div className="ev-kbw-card">
+                <div className="ev-kbw-badge">Task 3</div>
+                <p className="ev-kbw-card-en">Post on X showing your first wallet and tag @QuackAI_AI</p>
+                <p className="ev-kbw-card-kr">첫 지갑을 캡처해 @QuackAI_AI를 태그하여 X에 공유하세요.</p>
+                <div className="ev-kbw-btns">
+                  <a
+                    href="https://x.com/QuackAI_AI"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ev-kbw-btn"
+                  >
+                    Share on X
+                  </a>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Rewards row */}
+            <div className="ev-kbw-prizes">
+              <span className="ev-kbw-prize"><b>Tasks 1 + 2</b> → NFC collectible card + frame</span>
+              <span className="ev-kbw-pdot" aria-hidden="true">·</span>
+              <span className="ev-kbw-prize"><b>Task 3</b> → T-shirt</span>
+              <span className="ev-kbw-pdot" aria-hidden="true">·</span>
+              <span className="ev-kbw-supplies">While supplies last.</span>
+            </div>
+
+          </div>
+        </div>
+
         {/* ── Hero section ── */}
         <div className="ev-outer">
           <div style={{ paddingTop: "48px", paddingBottom: "72px" }}>
@@ -141,7 +235,7 @@ export default function EventPage() {
                   Sign up with Google, email, or wallet and get your API keys in 30 seconds.
                 </p>
 
-                <div className="ev-cta-row">
+                <div className="ev-cta-row" id="claim">
                   {!isSignedIn ? (
                     <button
                       onClick={() => setShowConnect(true)}
@@ -687,6 +781,177 @@ export default function EventPage() {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* ── KBW Event Section ── */
+.ev-kbw-wrapper {
+  border-bottom: 1px solid var(--q-line);
+  background: #F5F6F8;
+}
+.ev-kbw {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 40px 40px 32px;
+}
+@media (max-width: 860px) {
+  .ev-kbw {
+    padding: 28px 24px 24px;
+  }
+}
+
+/* KBW Header */
+.ev-kbw-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 28px;
+}
+.ev-kbw-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--q-ink-40);
+  margin-bottom: 8px;
+}
+.ev-kbw-title {
+  font-size: clamp(18px, 2.4vw, 26px);
+  font-weight: 800;
+  letter-spacing: -0.024em;
+  line-height: 1.15;
+  color: var(--q-ink);
+  margin: 0 0 8px;
+}
+.ev-kbw-detail {
+  font-size: 13px;
+  color: var(--q-ink-62);
+  margin: 0 0 3px;
+  line-height: 1.5;
+}
+.ev-kbw-rsvp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 24px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--q-navy);
+  color: var(--q-on-navy, #fff);
+  border-radius: var(--q-radius-pill);
+  white-space: nowrap;
+  font-family: var(--q-font-sans);
+  transition: background 0.15s, box-shadow 0.15s;
+  box-shadow: 0 2px 10px rgba(15,29,53,0.18);
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+.ev-kbw-rsvp:hover {
+  background: var(--q-hover-navy);
+  box-shadow: 0 4px 16px rgba(15,29,53,0.28);
+}
+
+/* Task cards */
+.ev-kbw-tasks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+@media (max-width: 700px) {
+  .ev-kbw-tasks {
+    grid-template-columns: 1fr;
+  }
+}
+.ev-kbw-card {
+  background: var(--q-white);
+  border: 1px solid var(--q-line);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ev-kbw-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--q-ink-40);
+}
+.ev-kbw-card-en {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--q-ink);
+  margin: 0;
+  line-height: 1.4;
+}
+.ev-kbw-card-kr {
+  font-size: 12px;
+  color: var(--q-ink-62);
+  margin: 0;
+  line-height: 1.55;
+}
+.ev-kbw-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.ev-kbw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--q-navy);
+  color: var(--q-on-navy, #fff);
+  border-radius: var(--q-radius-pill);
+  white-space: nowrap;
+  font-family: var(--q-font-sans);
+  transition: background 0.15s;
+  text-decoration: none;
+}
+.ev-kbw-btn:hover {
+  background: var(--q-hover-navy);
+}
+.ev-kbw-btn-ghost {
+  background: transparent;
+  color: var(--q-ink);
+  border: 1px solid var(--q-line);
+  box-shadow: none;
+}
+.ev-kbw-btn-ghost:hover {
+  background: var(--q-surface-alt, #F0F1F3);
+  color: var(--q-ink);
+}
+
+/* Prizes row */
+.ev-kbw-prizes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  font-size: 12.5px;
+  color: var(--q-ink-62);
+  padding-top: 8px;
+  border-top: 1px solid var(--q-line-soft, var(--q-line));
+}
+.ev-kbw-pdot {
+  color: var(--q-ink-40);
+}
+.ev-kbw-prize b {
+  color: var(--q-ink);
+  font-weight: 700;
+}
+.ev-kbw-supplies {
+  color: var(--q-ink-40);
+  font-style: italic;
+}
+
       `}</style>
 
       <Footer />
