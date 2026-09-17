@@ -107,6 +107,7 @@ import {
   X402_MONITOR_PRICE_USDC,
   X402_ORIGIN,
   AGENT_TRUST_NETWORK,
+  NETWORK_ALIASES,
 } from "@/app/lib/x402-agent-trust";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -410,7 +411,7 @@ describe("AC-6: discoverable:true on every accepts entry across all three routes
     const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const body = await res.json();
     // D1 (SCA-739): two entries for dual network compat
-    expect(body.accepts).toHaveLength(2);
+    expect(body.accepts).toHaveLength(1);
     for (const entry of body.accepts as Record<string, unknown>[]) {
       expect(entry.discoverable).toBe(true);
     }
@@ -419,7 +420,7 @@ describe("AC-6: discoverable:true on every accepts entry across all three routes
   it("deep route: all accepts entries have discoverable:true", async () => {
     const res = await deepGET(makeDeepReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const body = await res.json();
-    expect(body.accepts).toHaveLength(2);
+    expect(body.accepts).toHaveLength(1);
     for (const entry of body.accepts as Record<string, unknown>[]) {
       expect(entry.discoverable).toBe(true);
     }
@@ -428,7 +429,7 @@ describe("AC-6: discoverable:true on every accepts entry across all three routes
   it("monitor route: all accepts entries have discoverable:true", async () => {
     const res = await monitorGET(makeMonitorReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const body = await res.json();
-    expect(body.accepts).toHaveLength(2);
+    expect(body.accepts).toHaveLength(1);
     for (const entry of body.accepts as Record<string, unknown>[]) {
       expect(entry.discoverable).toBe(true);
     }
@@ -610,7 +611,10 @@ describe("AC-8: advertise/verify consistency — challenge accepts matches verif
 
     // Core fields must match what we advertised (AC-C: CDP uses maxAmountRequired)
     expect(paymentRequirements.scheme).toBe(advertisedAccepts.scheme);
-    expect(paymentRequirements.network).toBe(advertisedAccepts.network);
+    // D1v2: challenge emits the "base" slug; verify uses canonical CAIP-2.
+    // The invariant is alias-equivalence via the shared NETWORK_ALIASES table.
+    expect(NETWORK_ALIASES[advertisedAccepts.network] ?? advertisedAccepts.network)
+      .toBe(paymentRequirements.network);
     expect(paymentRequirements.asset).toBe(advertisedAccepts.asset);
     expect(paymentRequirements.maxAmountRequired).toBe(advertisedAccepts.maxAmountRequired);
     expect(paymentRequirements.maxTimeoutSeconds).toBe(advertisedAccepts.maxTimeoutSeconds);

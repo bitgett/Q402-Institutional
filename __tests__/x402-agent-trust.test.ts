@@ -106,6 +106,7 @@ import {
   logPaidCall,
   logEscrowPrecheckCall,
   AGENT_TRUST_NETWORK,
+  X402_CHALLENGE_NETWORK,
   USDC_BASE_ADDRESS,
   X402_PRICE_ATOMIC,
   X402_DEFAULT_PRICE_USDC,
@@ -159,9 +160,10 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     const res = await GET(req, makeParams(TEST_ADDRESS));
     const { accepts } = await res.json();
     const networks = accepts.map((e: Record<string, unknown>) => e.network);
-    expect(networks).toContain(AGENT_TRUST_NETWORK);  // "eip155:8453"
-    expect(networks).toContain("base");
-    expect(accepts.length).toBe(2);
+    // D1v2: single slug entry. Official x402-fetch (1.2.0) schema-validates the
+    // whole accepts[] array and rejects any CAIP-2 entry, so dual-emit breaks it.
+    expect(networks).toEqual(["base"]);
+    expect(accepts.length).toBe(1);
   });
 
   it("each accepts[] entry carries mimeType, resource (string URL), description, amount, and maxAmountRequired (AC-A)", async () => {
@@ -186,7 +188,7 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     const { accepts } = await res.json();
     const entry = accepts[0];
     expect(entry.scheme).toBe("exact");
-    expect(entry.network).toBe(AGENT_TRUST_NETWORK);   // eip155:8453 — AC-9 row-1
+    expect(entry.network).toBe(X402_CHALLENGE_NETWORK); // "base" slug, D1v2 single-emit
     expect(entry.asset).toBe(USDC_BASE_ADDRESS);        // 0x833...2913 — AC-9 row-2
     expect(entry.amount).toBe(X402_PRICE_ATOMIC);       // v2 amount field
     expect(entry.maxAmountRequired).toBe(X402_PRICE_ATOMIC); // D1: v1 compat field

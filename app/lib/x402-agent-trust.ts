@@ -37,6 +37,12 @@ export const AGENT_TRUST_NETWORK = "eip155:8453";
  * Single source of truth for D1 dual-emit accepts[] and receive-side normalization
  * (translateToV2PaymentPayload, _settleViaBuiltInRelayer) so the two sides cannot drift.
  */
+// Challenge-emission network name. The official x402-fetch client (latest 1.2.0)
+// schema-rejects any accepts[] entry with a CAIP-2 id, and validates the WHOLE
+// array, so a single slug entry is the only shape every known payer accepts.
+// Internally we stay canonical CAIP-2 via NETWORK_ALIASES normalization.
+export const X402_CHALLENGE_NETWORK = "base";
+
 export const NETWORK_ALIASES: Record<string, string> = {
   base: "eip155:8453",
 };
@@ -751,30 +757,13 @@ export function buildX402Challenge(
       serviceName: "Quack AI",
     },
     accepts: [
-      // D1: dual-emit — both CAIP-2 and legacy network names so all payer toolchains can match
+      // D1v2 (live-evidence revision): single slug entry, see X402_CHALLENGE_NETWORK.
       {
         scheme: "exact",
-        network: AGENT_TRUST_NETWORK,  // "eip155:8453" — CAIP-2, CDP v2 and x402-fetch v2
+        network: X402_CHALLENGE_NETWORK,
         asset: USDC_BASE_ADDRESS,
         amount: opts.amount,
         maxAmountRequired: opts.amount, // D1: carry v1 field alongside v2 for backward compat
-        payTo: X402_PAY_TO,
-        maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-        mimeType: "application/json",
-        resource: resourceUrl,
-        description: opts.description,
-        extra: {
-          name: USDC_TOKEN_NAME,
-          version: USDC_TOKEN_VERSION,
-        },
-        discoverable: opts.discoverable,
-      },
-      {
-        scheme: "exact",
-        network: "base",               // D1: legacy name for toolchains that don't parse CAIP-2
-        asset: USDC_BASE_ADDRESS,
-        amount: opts.amount,
-        maxAmountRequired: opts.amount,
         payTo: X402_PAY_TO,
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
         mimeType: "application/json",
