@@ -406,25 +406,32 @@ describe("AC-5: per-route description, price differ across basic/deep/monitor", 
 // ── AC-6: discoverable:true on every accepts entry ────────────────────────────
 
 describe("AC-6: discoverable:true on every accepts entry across all three routes", () => {
-  it("basic route accepts[0].discoverable is true", async () => {
+  it("basic route: all accepts entries have discoverable:true (D1: two entries, eip155:8453 and base)", async () => {
     const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const body = await res.json();
-    expect(body.accepts).toHaveLength(1);
-    expect(body.accepts[0].discoverable).toBe(true);
+    // D1 (SCA-739): two entries for dual network compat
+    expect(body.accepts).toHaveLength(2);
+    for (const entry of body.accepts as Record<string, unknown>[]) {
+      expect(entry.discoverable).toBe(true);
+    }
   });
 
-  it("deep route accepts[0].discoverable is true", async () => {
+  it("deep route: all accepts entries have discoverable:true", async () => {
     const res = await deepGET(makeDeepReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const body = await res.json();
-    expect(body.accepts).toHaveLength(1);
-    expect(body.accepts[0].discoverable).toBe(true);
+    expect(body.accepts).toHaveLength(2);
+    for (const entry of body.accepts as Record<string, unknown>[]) {
+      expect(entry.discoverable).toBe(true);
+    }
   });
 
-  it("monitor route accepts[0].discoverable is true", async () => {
+  it("monitor route: all accepts entries have discoverable:true", async () => {
     const res = await monitorGET(makeMonitorReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const body = await res.json();
-    expect(body.accepts).toHaveLength(1);
-    expect(body.accepts[0].discoverable).toBe(true);
+    expect(body.accepts).toHaveLength(2);
+    for (const entry of body.accepts as Record<string, unknown>[]) {
+      expect(entry.discoverable).toBe(true);
+    }
   });
 
   it("buildX402Challenge with discoverable:true sets it in accepts", () => {
@@ -540,8 +547,8 @@ describe("AC-7: echo round-trip — bazaar extension echo does not produce misma
     // paymentRequirements should NOT have extensions (clean verify shape)
     expect(verifyBody.paymentRequirements?.extensions).toBeUndefined();
     expect(verifyBody.paymentRequirements?.bazaar).toBeUndefined();
-    // paymentRequirements SHOULD have the correct amount and network
-    expect(verifyBody.paymentRequirements?.amount).toBeDefined();
+    // paymentRequirements SHOULD have the correct amount (AC-C: CDP v2 uses maxAmountRequired) and network
+    expect(verifyBody.paymentRequirements?.maxAmountRequired).toBeDefined();
     expect(verifyBody.paymentRequirements?.network).toBe(AGENT_TRUST_NETWORK);
 
     fetchSpy.mockRestore();
@@ -601,11 +608,11 @@ describe("AC-8: advertise/verify consistency — challenge accepts matches verif
     const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
     const paymentRequirements = verifyBody.paymentRequirements;
 
-    // Core fields must match what we advertised
+    // Core fields must match what we advertised (AC-C: CDP uses maxAmountRequired)
     expect(paymentRequirements.scheme).toBe(advertisedAccepts.scheme);
     expect(paymentRequirements.network).toBe(advertisedAccepts.network);
     expect(paymentRequirements.asset).toBe(advertisedAccepts.asset);
-    expect(paymentRequirements.amount).toBe(advertisedAccepts.amount);
+    expect(paymentRequirements.maxAmountRequired).toBe(advertisedAccepts.maxAmountRequired);
     expect(paymentRequirements.maxTimeoutSeconds).toBe(advertisedAccepts.maxTimeoutSeconds);
 
     fetchSpy.mockRestore();

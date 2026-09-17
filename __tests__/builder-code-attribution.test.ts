@@ -132,7 +132,7 @@ describe("6b: agent-trust seller route — builderCode in v2 extensions", () => 
     const { settleViaFacilitator } = await import("@/app/lib/x402-agent-trust");
     const { NextRequest } = await import("next/server");
     // Encode a valid v2 paymentPayload as base64 JSON
-    const v2Payload = { x402Version: 2, accepted: { scheme: "exact" }, payload: { signature: "0x1" } };
+    const v2Payload = { x402Version: 2, accepted: { scheme: "exact", network: "eip155:8453" }, payload: { signature: "0x1" } };
     const headerVal = Buffer.from(JSON.stringify(v2Payload)).toString("base64");
     const req = new NextRequest("http://localhost/api/x402/agent-trust/0x1234", {
       headers: { "payment-signature": headerVal },
@@ -148,9 +148,9 @@ describe("6b: agent-trust seller route — builderCode in v2 extensions", () => 
     expect(verifyBody.x402Version).toBe(2);
     // builderCode is NOT in v2 paymentRequirements (it's a challenge-level hint only)
     expect(verifyBody.paymentRequirements.builderCode).toBeUndefined();
-    // amount (not maxAmountRequired) must be present
-    expect(verifyBody.paymentRequirements.amount).toBeDefined();
-    expect(verifyBody.paymentRequirements.maxAmountRequired).toBeUndefined();
+    // AC-C (SCA-739): CDP v2 uses maxAmountRequired (not amount) in paymentRequirements
+    expect(verifyBody.paymentRequirements.maxAmountRequired).toBeDefined();
+    expect(verifyBody.paymentRequirements.amount).toBeUndefined();
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();

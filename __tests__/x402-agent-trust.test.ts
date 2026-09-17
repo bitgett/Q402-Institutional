@@ -99,6 +99,7 @@ import {
   buildAgentTrustChallenge,
   hasX402Payment,
   settleViaFacilitator,
+  translateToV2PaymentPayload,
   txCountBucket,
   settlementBucket,
   gatherTrustData,
@@ -152,17 +153,44 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     expect(body.accepts.length).toBeGreaterThan(0);
   });
 
-  it("accepts[0] carries correct scheme, network, asset, and amount (no maxAmountRequired)", async () => {
+  // AC-A (SCA-739): dual network entries and all required per-entry fields
+  it("accepts[] has two entries: one with eip155:8453 and one with 'base' (D1 dual compat)", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const { accepts } = await res.json();
+    const networks = accepts.map((e: Record<string, unknown>) => e.network);
+    expect(networks).toContain(AGENT_TRUST_NETWORK);  // "eip155:8453"
+    expect(networks).toContain("base");
+    expect(accepts.length).toBe(2);
+  });
+
+  it("each accepts[] entry carries mimeType, resource (string URL), description, amount, and maxAmountRequired (AC-A)", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const { accepts } = await res.json();
+    for (const entry of accepts as Record<string, unknown>[]) {
+      expect(typeof entry.mimeType).toBe("string");
+      expect((entry.mimeType as string).length).toBeGreaterThan(0);
+      expect(typeof entry.resource).toBe("string");   // string URL in each entry
+      expect((entry.resource as string).length).toBeGreaterThan(0);
+      expect(typeof entry.description).toBe("string");
+      expect((entry.description as string).length).toBeGreaterThan(0);
+      expect(entry.amount).toBe(X402_PRICE_ATOMIC);
+      expect(entry.maxAmountRequired).toBe(X402_PRICE_ATOMIC); // D1: both present
+    }
+  });
+
+  it("accepts[0] carries correct scheme, network, asset, amount, and maxAmountRequired (D1)", async () => {
     const req = makeReq(TEST_ADDRESS);
     const res = await GET(req, makeParams(TEST_ADDRESS));
     const { accepts } = await res.json();
     const entry = accepts[0];
     expect(entry.scheme).toBe("exact");
-    expect(entry.network).toBe(AGENT_TRUST_NETWORK);  // eip155:8453 — AC-9 row-1
-    expect(entry.asset).toBe(USDC_BASE_ADDRESS);       // 0x833...2913 — AC-9 row-2
-    expect(entry.amount).toBe(X402_PRICE_ATOMIC);      // v2 uses amount (not maxAmountRequired)
-    expect(entry.maxAmountRequired).toBeUndefined();   // v1 field removed in v2
-    expect(entry.decimals).toBeUndefined();            // decimals not in v2 accepts
+    expect(entry.network).toBe(AGENT_TRUST_NETWORK);   // eip155:8453 — AC-9 row-1
+    expect(entry.asset).toBe(USDC_BASE_ADDRESS);        // 0x833...2913 — AC-9 row-2
+    expect(entry.amount).toBe(X402_PRICE_ATOMIC);       // v2 amount field
+    expect(entry.maxAmountRequired).toBe(X402_PRICE_ATOMIC); // D1: v1 compat field
+    expect(entry.decimals).toBeUndefined();             // decimals not in v2 accepts
   });
 
   it("payTo is a string (value comes from X402_PAYTO_ADDRESS env)", async () => {
@@ -318,9 +346,9 @@ describe("AC-5 (facilitator): correct URL and Bearer JWT auth header", () => {
     expect(verifyBody.x402Version).toBe(2);
     expect(typeof verifyBody.paymentPayload).toBe("object");
     expect(verifyBody.paymentPayload).not.toBeNull();
-    // paymentRequirements must NOT contain maxAmountRequired (v1 field)
-    expect(verifyBody.paymentRequirements?.maxAmountRequired).toBeUndefined();
-    expect(verifyBody.paymentRequirements?.amount).toBeDefined();
+    // AC-C (SCA-739): paymentRequirements uses maxAmountRequired (CDP v2 field), not amount
+    expect(verifyBody.paymentRequirements?.maxAmountRequired).toBeDefined();
+    expect(verifyBody.paymentRequirements?.amount).toBeUndefined();
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
@@ -1192,5 +1220,193 @@ describe("SCA-593 Bug-2: CDP settle-phase errors do not trigger self-built relay
     expect(result.ok).toBe(false);
     expect(relayerCallCount).toBe(0);
     if (!result.ok) expect(result.error).toContain("fundsMoved: unknown");
+  });
+});
+
+// ── AC-B (SCA-739): v1→v2 payload translation + malformed rejection ───────────
+
+describe("AC-B (SCA-739): translateToV2PaymentPayload — v1/v2/malformed shapes", () => {
+  it("v2 payload (has accepted.scheme + accepted.network) is returned unchanged", () => {
+    const v2 = { x402Version: 2, accepted: { scheme: "exact", network: "eip155:8453" }, payload: {} };
+    const result = translateToV2PaymentPayload(v2);
+    expect(result).not.toBeNull();
+    expect(result?.accepted).toEqual({ scheme: "exact", network: "eip155:8453" });
+    expect((result?.accepted as Record<string, unknown>).scheme).toBe("exact");
+  });
+
+  it("v1 payload (top-level scheme/network) is translated: network ends up under accepted.network", () => {
+    const v1 = { x402Version: 1, scheme: "exact", network: "eip155:8453", payload: { signature: "0xsig" } };
+    const result = translateToV2PaymentPayload(v1);
+    expect(result).not.toBeNull();
+    const accepted = result?.accepted as Record<string, unknown> | undefined;
+    expect(accepted).toBeDefined();
+    expect(accepted?.network).toBe("eip155:8453");
+    expect(accepted?.scheme).toBe("exact");
+    expect(result?.x402Version).toBe(2);
+    // v1-specific top-level keys must not remain
+    expect("scheme" in (result ?? {})).toBe(false);
+    expect("network" in (result ?? {})).toBe(false);
+  });
+
+  it("malformed payload (neither v1 nor v2 shape) returns null without calling CDP", () => {
+    const malformed = { x402Version: 99, payload: { signature: "0xsig" } };
+    const result = translateToV2PaymentPayload(malformed);
+    expect(result).toBeNull();
+  });
+
+  it("null input returns null", () => {
+    expect(translateToV2PaymentPayload(null)).toBeNull();
+  });
+});
+
+// ── AC-B (SCA-739): malformed payload returns 402, never reaches CDP ──────────
+
+describe("AC-B (SCA-739): malformed payload → 402, CDP not called", () => {
+  it("payload with no v1/v2 shape returns 402 without calling CDP", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-acb-malformed");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-acb-malformed");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_acb");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.acb"),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    // Build a base64 payload that has no scheme/network anywhere (malformed)
+    const malformedPayload = Buffer.from(JSON.stringify({ x402Version: 99, randomField: true })).toString("base64");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": malformedPayload, "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(402);
+    // CDP must not be called for a malformed payload
+    const cdpCalls = fetchSpy.mock.calls.filter(([url]) => (url as string).includes("api.cdp.coinbase.com"));
+    expect(cdpCalls).toHaveLength(0);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
+// ── AC-B (SCA-739): v1 payload translated to v2 before CDP VerifyRequest ──────
+
+describe("AC-B (SCA-739): v1 X-PAYMENT payload translated to v2 before CDP", () => {
+  it("v1 payload → CDP VerifyRequest has paymentPayload.accepted.network (not top-level network)", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-acb-v1");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-acb-v1");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_acb_v1");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.acb.v1"),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isValid: true, payer: "0xpayer" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, txHash: "0xtx_v1", payer: "0xpayer" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    // v1 shaped payload: scheme/network at top level, no `accepted`
+    const v1Payload = {
+      x402Version: 1,
+      scheme: "exact",
+      network: "eip155:8453",
+      payload: {
+        signature: "0xsig",
+        authorization: {
+          from: TEST_ADDRESS,
+          to: "0xpayto_acb_v1",
+          value: "20000",
+          validAfter: "0",
+          validBefore: "9999999999",
+          nonce: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+        },
+      },
+    };
+    const v1Header = Buffer.from(JSON.stringify(v1Payload)).toString("base64");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "x-payment": v1Header, "x-real-ip": "127.0.0.1" } },
+    );
+
+    await settle(req, TEST_ADDRESS);
+
+    const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    // AC-B: network must be under accepted.network, not at top level
+    const sentPayload = verifyBody.paymentPayload as Record<string, unknown>;
+    const sentAccepted = sentPayload.accepted as Record<string, unknown> | undefined;
+    expect(sentAccepted).toBeDefined();
+    expect(sentAccepted?.network).toBe("eip155:8453");  // non-empty, in v2 position
+    // No top-level scheme/network in the translated payload
+    expect("scheme" in sentPayload).toBe(false);
+    expect("network" in sentPayload).toBe(false);
+
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
+// ── AC-D (SCA-739): CDP error body fully logged ───────────────────────────────
+
+describe("AC-D (SCA-739): CDP error response body is fully logged (correlationId/invalidReason/invalidMessage)", () => {
+  it("CDP verify 400 with correlationId+invalidReason → error string contains both fields", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-acd");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-acd");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_acd");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.acd"),
+    }));
+    vi.doMock("@/app/lib/relayer", () => ({
+      settlePaymentEIP3009: vi.fn(async () => ({ success: false, error: "mock" })),
+    }));
+
+    const cdpErrorBody = JSON.stringify({
+      correlationId: "corr-abc-123",
+      invalidReason: "invalid_network",
+      invalidMessage: "network eip155:1 is not supported for asset 0x833...",
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(cdpErrorBody, {
+        status: 400, headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const { settleViaFacilitator: settle } = await import("@/app/lib/x402-agent-trust");
+    const req = new NextRequest(
+      `http://localhost/api/x402/agent-trust/${TEST_ADDRESS}`,
+      { headers: { "payment-signature": makeValidX402Payload(), "x-real-ip": "127.0.0.1" } },
+    );
+
+    const result = await settle(req, TEST_ADDRESS);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain("corr-abc-123");       // correlationId present
+      expect(result.error).toContain("invalid_network");    // invalidReason present
+      expect(result.error).toContain("not supported");      // invalidMessage present (partial)
+    }
+
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 });

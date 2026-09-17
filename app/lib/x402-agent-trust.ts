@@ -742,13 +742,35 @@ export function buildX402Challenge(
       serviceName: "Quack AI",
     },
     accepts: [
+      // D1: dual-emit — both CAIP-2 and legacy network names so all payer toolchains can match
       {
         scheme: "exact",
-        network: AGENT_TRUST_NETWORK,
+        network: AGENT_TRUST_NETWORK,  // "eip155:8453" — CAIP-2, CDP v2 and x402-fetch v2
         asset: USDC_BASE_ADDRESS,
         amount: opts.amount,
+        maxAmountRequired: opts.amount, // D1: carry v1 field alongside v2 for backward compat
         payTo: X402_PAY_TO,
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+        mimeType: "application/json",
+        resource: resourceUrl,
+        description: opts.description,
+        extra: {
+          name: USDC_TOKEN_NAME,
+          version: USDC_TOKEN_VERSION,
+        },
+        discoverable: opts.discoverable,
+      },
+      {
+        scheme: "exact",
+        network: "base",               // D1: legacy name for toolchains that don't parse CAIP-2
+        asset: USDC_BASE_ADDRESS,
+        amount: opts.amount,
+        maxAmountRequired: opts.amount,
+        payTo: X402_PAY_TO,
+        maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+        mimeType: "application/json",
+        resource: resourceUrl,
+        description: opts.description,
         extra: {
           name: USDC_TOKEN_NAME,
           version: USDC_TOKEN_VERSION,
@@ -908,6 +930,40 @@ async function _settleViaBuiltInRelayer(
 }
 
 /**
+ * Normalize an x402 paymentPayload to v2 shape for forwarding to CDP.
+ *
+ * - v2 (has `accepted.scheme` + `accepted.network`): returned as-is.
+ * - v1 (has top-level `scheme` + `network`, no `accepted`): translated — scheme/network
+ *   are lifted into `accepted`, x402Version set to 2. D2: v1 payloads are accepted and
+ *   translated; NOT rejected.
+ * - Malformed (neither shape): returns null. Caller must return 4xx without calling CDP.
+ *
+ * AC-B: eliminates the "v1 原样塞 CDP → invalid_network" failure path.
+ */
+export function translateToV2PaymentPayload(
+  paymentPayload: unknown,
+): Record<string, unknown> | null {
+  if (!paymentPayload || typeof paymentPayload !== "object") return null;
+  const outer = paymentPayload as Record<string, unknown>;
+
+  // v2: accepted object carries scheme and network
+  const acc = outer.accepted as Record<string, unknown> | undefined;
+  if (acc && typeof acc.scheme === "string" && typeof acc.network === "string") {
+    return outer;
+  }
+
+  // v1: scheme and network at the top level
+  const scheme = typeof outer.scheme === "string" ? outer.scheme : undefined;
+  const network = typeof outer.network === "string" ? outer.network : undefined;
+  if (scheme && network) {
+    const { x402Version: _v, scheme: _s, network: _n, ...rest } = outer;
+    return { x402Version: 2, accepted: { scheme, network }, ...rest };
+  }
+
+  return null; // malformed — no recognizable shape
+}
+
+/**
  * Internal: call CDP /verify then /settle.
  * Returns ok=false with status 502 on CDP verify-phase errors (5xx/network) so the caller
  * can attempt the self-built relayer fallback; returns 402 for payment-validation failures.
@@ -945,10 +1001,22 @@ async function _cdpVerifyAndSettle(
       body: JSON.stringify(verifyRequestBody),
     });
     if (!vr.ok) {
-      const body = await vr.text().catch(() => "");
+      // AC-D: log full CDP error body — correlationId/invalidReason/invalidMessage must not be truncated
+      const rawBody = await vr.text().catch(() => "");
+      let errDetail: string;
+      try {
+        const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+        const parts: string[] = [];
+        if (parsed.correlationId) parts.push(`correlationId=${String(parsed.correlationId)}`);
+        if (parsed.invalidReason) parts.push(`invalidReason=${String(parsed.invalidReason)}`);
+        if (parsed.invalidMessage) parts.push(`invalidMessage=${String(parsed.invalidMessage)}`);
+        errDetail = parts.length ? `${parts.join(" ")} body=${rawBody}` : rawBody;
+      } catch {
+        errDetail = rawBody;
+      }
       // 5xx = CDP server error → signal caller to try fallback
       const statusOut = vr.status >= 500 ? 502 : 402;
-      return { ok: false, status: statusOut, error: `facilitator verify HTTP ${vr.status}: ${body.slice(0, 120)}` };
+      return { ok: false, status: statusOut, error: `facilitator verify HTTP ${vr.status}: ${errDetail}` };
     }
     verifyResp = (await vr.json()) as { isValid?: boolean; invalidReason?: string | null; payer?: string };
   } catch (e) {
@@ -979,13 +1047,25 @@ async function _cdpVerifyAndSettle(
       body: JSON.stringify(verifyRequestBody),
     });
     if (!sr.ok) {
-      const body = await sr.text().catch(() => "");
+      // AC-D: log full CDP error body — correlationId/invalidReason/invalidMessage must not be truncated
+      const rawBody = await sr.text().catch(() => "");
+      let errDetail: string;
+      try {
+        const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+        const parts: string[] = [];
+        if (parsed.correlationId) parts.push(`correlationId=${String(parsed.correlationId)}`);
+        if (parsed.invalidReason) parts.push(`invalidReason=${String(parsed.invalidReason)}`);
+        if (parsed.invalidMessage) parts.push(`invalidMessage=${String(parsed.invalidMessage)}`);
+        errDetail = parts.length ? `${parts.join(" ")} body=${rawBody}` : rawBody;
+      } catch {
+        errDetail = rawBody;
+      }
       const statusOut = sr.status >= 500 ? 502 : 402;
       // settleAttempted:true on 5xx — the request reached CDP; on-chain outcome is unknown.
       return {
         ok: false,
         status: statusOut,
-        error: `facilitator settle HTTP ${sr.status}: ${body.slice(0, 120)}`,
+        error: `facilitator settle HTTP ${sr.status}: ${errDetail}`,
         ...(statusOut === 502 ? { settleAttempted: true as const } : {}),
       };
     }
@@ -1053,12 +1133,12 @@ export async function settleViaFacilitator(
     return { ok: false, status: 402, error: "invalid payment header: could not decode base64 JSON" };
   }
 
-  // v2 paymentRequirements: mirrors the accepts entry we advertised. AC-4.
+  // AC-C: paymentRequirements uses maxAmountRequired (CDP v2 field name). AC-4.
   const paymentRequirements = {
     scheme: "exact",
     network: AGENT_TRUST_NETWORK,
     asset: USDC_BASE_ADDRESS,
-    amount: priceAtomic,
+    maxAmountRequired: priceAtomic, // AC-C: CDP v2 API uses maxAmountRequired, not amount
     payTo: X402_PAY_TO,
     maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
     extra: {
@@ -1067,11 +1147,18 @@ export async function settleViaFacilitator(
     },
   };
 
+  // AC-B: detect malformed payload before routing to CDP or fallback.
+  // v1 payloads are accepted and translated; malformed payloads are rejected 4xx.
+  const translatedForCdp = translateToV2PaymentPayload(paymentPayload);
+  if (!translatedForCdp) {
+    return { ok: false, status: 402, error: "invalid payment payload: unrecognized shape (not v1 or v2)" };
+  }
+
   // AC-2: inject resource URL so CDP Bazaar can index and validate this call.
   const pathname = new URL(req.url).pathname;
   const resourceUrl = `${X402_ORIGIN}${pathname}`;
   const paymentPayloadForCdp = {
-    ...(paymentPayload as Record<string, unknown>),
+    ...translatedForCdp, // AC-B: already translated to v2 shape
     resource: resourceUrl,
   };
 
