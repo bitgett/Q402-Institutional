@@ -296,7 +296,7 @@ export default function EventPage() {
                   />
                   <div className="ev-chain-info">
                     <div className="ev-chain-name">Base</div>
-                    <div className="ev-chain-tokens">USDC</div>
+                    <div className="ev-chain-tokens">USDC + USDT</div>
                   </div>
                   <span className="ev-perm-badge">
                     <span className="ev-perm-dot" />
@@ -359,7 +359,7 @@ export default function EventPage() {
                   {
                     num: "01",
                     title: `${TRIAL_CREDITS.toLocaleString()} gasless transactions`,
-                    desc: `Stablecoin transfers — USDC on BNB Chain (permanent) + Base (permanent), USDT on BNB Chain. The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
+                    desc: `Stablecoin transfers — USDC + USDT on BNB Chain (permanent) and Base (permanent). The payer signs once off-chain, Q402's relayer pays gas, the recipient gets the full amount.`,
                   },
                   {
                     num: "02",
