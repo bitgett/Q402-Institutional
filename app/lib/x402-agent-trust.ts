@@ -1159,8 +1159,15 @@ export async function settleViaFacilitator(
   // AC-2: inject resource URL so CDP Bazaar can index and validate this call.
   const pathname = new URL(req.url).pathname;
   const resourceUrl = `${X402_ORIGIN}${pathname}`;
+  // CDP schema requires paymentPayload.accepted to be the FULL PaymentRequirements
+  // object the buyer accepted (asset/payTo/etc), not a {scheme,network} stub
+  // (live CDP 400: "x402V2PaymentRequirements requires 'asset'"). Enrich the
+  // translated accepted with our canonical requirements; buyer-sent fields win
+  // where present, canonical network already normalized via NETWORK_ALIASES.
+  const translatedAccepted = (translatedForCdp.accepted ?? {}) as Record<string, unknown>;
   const paymentPayloadForCdp = {
-    ...translatedForCdp, // AC-B: already translated to v2 shape
+    ...translatedForCdp,
+    accepted: { ...paymentRequirements, ...translatedAccepted },
     resource: resourceUrl,
   };
 

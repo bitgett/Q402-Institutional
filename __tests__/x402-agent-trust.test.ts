@@ -1367,6 +1367,21 @@ describe("AC-B (SCA-739): v1 X-PAYMENT payload translated to v2 before CDP", () 
 
 // ── AC-G (SCA-744): network alias normalization base→eip155:8453 ──────────────
 
+describe("accepted enrichment for CDP (D1v2 follow-up)", () => {
+  it("v1 payload translated then enriched carries full requirements in accepted", async () => {
+    const v1 = { x402Version: 1, scheme: "exact", network: "base",
+      payload: { signature: "0xsig", authorization: { from: "0xa", to: "0xb", value: "50000", validAfter: "0", validBefore: "999", nonce: "0xn" } } };
+    const t = translateToV2PaymentPayload(v1)!;
+    const requirements = { scheme: "exact", network: "eip155:8453", asset: USDC_BASE_ADDRESS, maxAmountRequired: "50000", payTo: "0x9bbb", maxTimeoutSeconds: 300, extra: {} };
+    const enriched = { ...t, accepted: { ...requirements, ...(t.accepted as Record<string, unknown>) } };
+    const acc = enriched.accepted as Record<string, unknown>;
+    expect(acc.asset).toBe(USDC_BASE_ADDRESS);
+    expect(acc.payTo).toBe("0x9bbb");
+    expect(acc.network).toBe("eip155:8453");
+    expect(acc.scheme).toBe("exact");
+  });
+});
+
 describe("AC-G (SCA-744): network alias normalization (base → eip155:8453)", () => {
   // Test 1: v1 payload network="base" → CDP VerifyRequest.paymentPayload.accepted.network == "eip155:8453"
   it("v1 payload with network='base' → CDP VerifyRequest.paymentPayload.accepted.network === 'eip155:8453'", async () => {
