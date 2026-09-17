@@ -348,9 +348,10 @@ describe("AC-5 (facilitator): correct URL and Bearer JWT auth header", () => {
     expect(verifyBody.x402Version).toBe(2);
     expect(typeof verifyBody.paymentPayload).toBe("object");
     expect(verifyBody.paymentPayload).not.toBeNull();
-    // AC-C (SCA-739): paymentRequirements uses maxAmountRequired (CDP v2 field), not amount
+    // AC-C revised by live CDP 400: both amount and maxAmountRequired are sent
+    // (CDP schema variants and payer clients disagree on the field name).
     expect(verifyBody.paymentRequirements?.maxAmountRequired).toBeDefined();
-    expect(verifyBody.paymentRequirements?.amount).toBeUndefined();
+    expect(verifyBody.paymentRequirements?.amount).toBeDefined();
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();

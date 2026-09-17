@@ -1140,7 +1140,8 @@ export async function settleViaFacilitator(
     scheme: "exact",
     network: AGENT_TRUST_NETWORK,
     asset: USDC_BASE_ADDRESS,
-    maxAmountRequired: priceAtomic, // AC-C: CDP v2 API uses maxAmountRequired, not amount
+    amount: priceAtomic,            // live CDP 400: embedded requirements schema wants amount
+    maxAmountRequired: priceAtomic, // keep both names; CDP variants and clients disagree
     payTo: X402_PAY_TO,
     maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
     extra: {
