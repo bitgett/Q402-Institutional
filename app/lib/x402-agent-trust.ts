@@ -47,6 +47,31 @@ export const NETWORK_ALIASES: Record<string, string> = {
   base: "eip155:8453",
 };
 
+/** Reverse alias: canonical CAIP-2 back to the slug the official x402 wire uses. */
+export const NETWORK_SLUGS: Record<string, string> = {
+  "eip155:8453": "base",
+};
+
+/**
+ * Flatten any recognized payment payload into the OFFICIAL x402 v1 wire shape
+ * CDP validates against (x402 npm PaymentPayloadSchema): a FLAT object
+ * {x402Version:1, scheme, network:<slug>, payload:{signature, authorization}}.
+ * Live CDP 400s proved the homemade {accepted:{...}} v2 nesting is not a shape
+ * CDP recognizes. Returns null for unrecognized shapes.
+ */
+export function toCdpWirePayload(paymentPayload: unknown): Record<string, unknown> | null {
+  if (!paymentPayload || typeof paymentPayload !== "object") return null;
+  const outer = paymentPayload as Record<string, unknown>;
+  const inner = outer.payload;
+  if (!inner || typeof inner !== "object") return null;
+  const acc = outer.accepted as Record<string, unknown> | undefined;
+  const scheme = (acc?.scheme ?? outer.scheme) as string | undefined;
+  const rawNetwork = (acc?.network ?? outer.network) as string | undefined;
+  if (!scheme || !rawNetwork) return null;
+  const network = NETWORK_SLUGS[rawNetwork] ?? rawNetwork;
+  return { x402Version: 1, scheme, network, payload: inner };
+}
+
 /** Base mainnet chain ID. */
 export const AGENT_TRUST_CHAIN_ID = 8453;
 
@@ -1135,13 +1160,19 @@ export async function settleViaFacilitator(
     return { ok: false, status: 402, error: "invalid payment header: could not decode base64 JSON" };
   }
 
-  // AC-C: paymentRequirements uses maxAmountRequired (CDP v2 field name). AC-4.
+  // Official x402 PaymentRequirements (x402 npm PaymentRequirementsSchema):
+  // slug network, maxAmountRequired, and REQUIRED resource/description/mimeType.
+  const reqPathname = new URL(req.url).pathname;
+  const reqResourceUrl = `${X402_ORIGIN}${reqPathname}`;
   const paymentRequirements = {
     scheme: "exact",
-    network: AGENT_TRUST_NETWORK,
+    network: X402_CHALLENGE_NETWORK,
     asset: USDC_BASE_ADDRESS,
-    amount: priceAtomic,            // live CDP 400: embedded requirements schema wants amount
-    maxAmountRequired: priceAtomic, // keep both names; CDP variants and clients disagree
+    amount: priceAtomic,
+    maxAmountRequired: priceAtomic,
+    resource: reqResourceUrl,
+    description: "Quack AI x402 paid endpoint",
+    mimeType: "application/json",
     payTo: X402_PAY_TO,
     maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
     extra: {
@@ -1152,25 +1183,10 @@ export async function settleViaFacilitator(
 
   // AC-B: detect malformed payload before routing to CDP or fallback.
   // v1 payloads are accepted and translated; malformed payloads are rejected 4xx.
-  const translatedForCdp = translateToV2PaymentPayload(paymentPayload);
-  if (!translatedForCdp) {
+  const paymentPayloadForCdp = toCdpWirePayload(paymentPayload);
+  if (!paymentPayloadForCdp) {
     return { ok: false, status: 402, error: "invalid payment payload: unrecognized shape (not v1 or v2)" };
   }
-
-  // AC-2: inject resource URL so CDP Bazaar can index and validate this call.
-  const pathname = new URL(req.url).pathname;
-  const resourceUrl = `${X402_ORIGIN}${pathname}`;
-  // CDP schema requires paymentPayload.accepted to be the FULL PaymentRequirements
-  // object the buyer accepted (asset/payTo/etc), not a {scheme,network} stub
-  // (live CDP 400: "x402V2PaymentRequirements requires 'asset'"). Enrich the
-  // translated accepted with our canonical requirements; buyer-sent fields win
-  // where present, canonical network already normalized via NETWORK_ALIASES.
-  const translatedAccepted = (translatedForCdp.accepted ?? {}) as Record<string, unknown>;
-  const paymentPayloadForCdp = {
-    ...translatedForCdp,
-    accepted: { ...paymentRequirements, ...translatedAccepted },
-    resource: resourceUrl,
-  };
 
   // AC-1: only agent-trust routes use CDP (env switch for one-command rollback).
   const cdpEnabled =

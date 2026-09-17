@@ -148,9 +148,9 @@ describe("6b: agent-trust seller route — builderCode in v2 extensions", () => 
     expect(verifyBody.x402Version).toBe(2);
     // builderCode is NOT in v2 paymentRequirements (it's a challenge-level hint only)
     expect(verifyBody.paymentRequirements.builderCode).toBeUndefined();
-    // AC-C (SCA-739): CDP v2 uses maxAmountRequired (not amount) in paymentRequirements
+    // AC-C revised (live CDP 400s): both amount and maxAmountRequired on the wire
     expect(verifyBody.paymentRequirements.maxAmountRequired).toBeDefined();
-    expect(verifyBody.paymentRequirements.amount).toBeUndefined();
+    expect(verifyBody.paymentRequirements.amount).toBe(verifyBody.paymentRequirements.maxAmountRequired);
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();

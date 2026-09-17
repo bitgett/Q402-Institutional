@@ -100,6 +100,7 @@ import {
   hasX402Payment,
   settleViaFacilitator,
   translateToV2PaymentPayload,
+  toCdpWirePayload,
   txCountBucket,
   settlementBucket,
   gatherTrustData,
@@ -765,10 +766,10 @@ describe("AC-2 (SCA-520): paymentPayload.resource present in CDP settle body", (
     await settle(req, TEST_ADDRESS);
 
     const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
-    // AC-2: paymentPayload.resource must be a non-empty string (the full resource URL)
-    expect(typeof verifyBody.paymentPayload.resource).toBe("string");
-    expect((verifyBody.paymentPayload.resource as string).length).toBeGreaterThan(0);
-    expect(verifyBody.paymentPayload.resource).toContain("/api/x402/agent-trust/");
+    // Official wire: resource lives in paymentRequirements; payload stays flat.
+    expect(typeof verifyBody.paymentRequirements.resource).toBe("string");
+    expect(verifyBody.paymentRequirements.resource).toContain("/api/x402/agent-trust/");
+    expect(verifyBody.paymentPayload.resource).toBeUndefined();
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
@@ -1351,14 +1352,13 @@ describe("AC-B (SCA-739): v1 X-PAYMENT payload translated to v2 before CDP", () 
     await settle(req, TEST_ADDRESS);
 
     const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
-    // AC-B: network must be under accepted.network, not at top level
+    // AC-B revised to the OFFICIAL x402 wire (live CDP 400s): payload is FLAT
+    // {x402Version:1, scheme, network:<slug>, payload}; no accepted nesting.
     const sentPayload = verifyBody.paymentPayload as Record<string, unknown>;
-    const sentAccepted = sentPayload.accepted as Record<string, unknown> | undefined;
-    expect(sentAccepted).toBeDefined();
-    expect(sentAccepted?.network).toBe("eip155:8453");  // non-empty, in v2 position
-    // No top-level scheme/network in the translated payload
-    expect("scheme" in sentPayload).toBe(false);
-    expect("network" in sentPayload).toBe(false);
+    expect(sentPayload.accepted).toBeUndefined();
+    expect(sentPayload.scheme).toBe("exact");
+    expect(sentPayload.network).toBe("base"); // slug on the wire, CAIP-2 flattened
+    expect(sentPayload.x402Version).toBe(1);
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
@@ -1369,23 +1369,22 @@ describe("AC-B (SCA-739): v1 X-PAYMENT payload translated to v2 before CDP", () 
 // ── AC-G (SCA-744): network alias normalization base→eip155:8453 ──────────────
 
 describe("accepted enrichment for CDP (D1v2 follow-up)", () => {
-  it("v1 payload translated then enriched carries full requirements in accepted", async () => {
-    const v1 = { x402Version: 1, scheme: "exact", network: "base",
-      payload: { signature: "0xsig", authorization: { from: "0xa", to: "0xb", value: "50000", validAfter: "0", validBefore: "999", nonce: "0xn" } } };
-    const t = translateToV2PaymentPayload(v1)!;
-    const requirements = { scheme: "exact", network: "eip155:8453", asset: USDC_BASE_ADDRESS, maxAmountRequired: "50000", payTo: "0x9bbb", maxTimeoutSeconds: 300, extra: {} };
-    const enriched = { ...t, accepted: { ...requirements, ...(t.accepted as Record<string, unknown>) } };
-    const acc = enriched.accepted as Record<string, unknown>;
-    expect(acc.asset).toBe(USDC_BASE_ADDRESS);
-    expect(acc.payTo).toBe("0x9bbb");
-    expect(acc.network).toBe("eip155:8453");
-    expect(acc.scheme).toBe("exact");
+  it("toCdpWirePayload flattens both v1 and accepted shapes to the official wire", async () => {
+    const inner = { signature: "0xsig", authorization: { from: "0xa", to: "0xb", value: "50000", validAfter: "0", validBefore: "999", nonce: "0xn" } };
+    const v1 = { x402Version: 1, scheme: "exact", network: "base", payload: inner };
+    const flat1 = toCdpWirePayload(v1)!;
+    expect(flat1).toEqual({ x402Version: 1, scheme: "exact", network: "base", payload: inner });
+    const v2ish = { x402Version: 2, accepted: { scheme: "exact", network: "eip155:8453" }, payload: inner };
+    const flat2 = toCdpWirePayload(v2ish)!;
+    expect(flat2.network).toBe("base"); // CAIP-2 flattened back to the wire slug
+    expect(flat2.accepted).toBeUndefined();
+    expect(toCdpWirePayload({ nothing: true })).toBeNull();
   });
 });
 
 describe("AC-G (SCA-744): network alias normalization (base → eip155:8453)", () => {
-  // Test 1: v1 payload network="base" → CDP VerifyRequest.paymentPayload.accepted.network == "eip155:8453"
-  it("v1 payload with network='base' → CDP VerifyRequest.paymentPayload.accepted.network === 'eip155:8453'", async () => {
+  // Test 1 (revised to official wire): v1 'base' stays slug on the flat CDP wire
+  it("v1 payload with network='base' → CDP wire payload stays flat with slug network", async () => {
     vi.stubEnv("CDP_API_KEY_ID", "test-key-acg1");
     vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-acg1");
     vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_acg1");
@@ -1418,9 +1417,10 @@ describe("AC-G (SCA-744): network alias normalization (base → eip155:8453)", (
     await settle(req, TEST_ADDRESS);
 
     const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
-    const sentAccepted = (verifyBody.paymentPayload as Record<string, unknown>).accepted as Record<string, unknown>;
-    // After alias normalization, CDP must see "eip155:8453", not "base"
-    expect(sentAccepted?.network).toBe("eip155:8453");
+    const wirePayload = verifyBody.paymentPayload as Record<string, unknown>;
+    // Official flat wire: slug network at top level, no accepted nesting.
+    expect(wirePayload.accepted).toBeUndefined();
+    expect(wirePayload.network).toBe("base");
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
