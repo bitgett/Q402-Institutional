@@ -17,14 +17,14 @@ export const metadata: Metadata = {
   description:
     "Q402 is a gasless payment protocol for EVM chains. Your users pay zero gas. You sponsor it, invisibly and instantly.",
   openGraph: {
-    title: "Q402 Agentic Wallet | Gasless payments for AI agents",
+    title: "Q402 Agent Wallet | Gasless payments for AI agents",
     description: "Gasless, bounded-spend wallets for AI agents. One signature, any EVM chain. MCP-native.",
     siteName: "Quack AI",
     images: [{ url: "/opengraph-image", width: 1200, height: 630 }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Q402 Agentic Wallet | Gasless payments for AI agents",
+    title: "Q402 Agent Wallet | Gasless payments for AI agents",
     description: "Gasless, bounded-spend wallets for AI agents. One signature, any EVM chain. MCP-native.",
     images: ["/opengraph-image"],
   },
