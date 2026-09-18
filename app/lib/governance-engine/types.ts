@@ -30,6 +30,7 @@ export interface WeightedAnalysisInput {
   Sustainability: number;
   Community_Impact: number;
   Proposal_Content: string;
+  language?: string;
   customPrompt?: undefined;
 }
 
@@ -37,6 +38,7 @@ export interface WeightedAnalysisInput {
 export interface CustomPromptAnalysisInput {
   Proposal_Content: string;
   customPrompt: string;
+  language?: string;
   Risk_Control?: undefined;
   Decentralization?: undefined;
   Sustainability?: undefined;

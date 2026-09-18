@@ -102,11 +102,24 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Validate optional language parameter (AC-7, before settle).
+  const rawLanguage = body["language"];
+  let language: string | undefined;
+  if (rawLanguage !== undefined) {
+    if (typeof rawLanguage !== "string") {
+      return NextResponse.json({ error: "language must be a string", code: "BAD_REQUEST" }, { status: 400 });
+    }
+    if (rawLanguage.length > 16) {
+      return NextResponse.json({ error: "language must be at most 16 characters", code: "BAD_REQUEST" }, { status: 400 });
+    }
+    language = rawLanguage;
+  }
+
   // Build partial analysis input (Proposal_Content filled after fetch below).
   let baseInput: Omit<AnalysisInput, "Proposal_Content">;
 
   if (customPrompt !== null) {
-    baseInput = { customPrompt } as Omit<AnalysisInput, "Proposal_Content">;
+    baseInput = { customPrompt, ...(language !== undefined ? { language } : {}) } as Omit<AnalysisInput, "Proposal_Content">;
   } else {
     const { Risk_Control, Decentralization, Sustainability, Community_Impact } = body;
     if (
@@ -129,6 +142,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       Decentralization,
       Sustainability,
       Community_Impact,
+      ...(language !== undefined ? { language } : {}),
     } as Omit<AnalysisInput, "Proposal_Content">;
   }
 

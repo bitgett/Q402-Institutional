@@ -76,12 +76,26 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Validate optional language parameter.
+  const rawLanguage = body["language"];
+  let language: string | undefined;
+  if (rawLanguage !== undefined) {
+    if (typeof rawLanguage !== "string") {
+      return NextResponse.json({ error: "language must be a string", code: "BAD_REQUEST" }, { status: 400 });
+    }
+    if (rawLanguage.length > 16) {
+      return NextResponse.json({ error: "language must be at most 16 characters", code: "BAD_REQUEST" }, { status: 400 });
+    }
+    language = rawLanguage;
+  }
+
   let input: AnalysisInput;
 
   if (customPrompt !== null) {
     input = {
       Proposal_Content: proposalContent,
       customPrompt,
+      ...(language !== undefined ? { language } : {}),
     };
   } else {
     // Require all four weights when in weighted mode
@@ -106,6 +120,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       Sustainability,
       Community_Impact,
       Proposal_Content: proposalContent,
+      ...(language !== undefined ? { language } : {}),
     };
   }
 

@@ -8,14 +8,14 @@ import type {
   DimensionRating,
   VoteChoice,
 } from "./types";
-import { GOVERNANCE_SYSTEM_PROMPT, CUSTOM_PROMPT_SYSTEM_PROMPT, } from "./prompts";
+import { GOVERNANCE_SYSTEM_PROMPT, CUSTOM_PROMPT_SYSTEM_PROMPT, GOVERNANCE_LANGUAGE_DEFAULT } from "./prompts";
 import { DIMENSION_NAMES } from "./types";
 
 const TOOL_NAME = "submit_vote_analysis";
 
 // Single source of truth for the analysis JSON Schema — shared by both Anthropic
 // and OpenRouter paths to prevent schema drift between providers.
-const ANALYSIS_SCHEMA = {
+export const ANALYSIS_SCHEMA = {
   type: "object" as const,
   properties: {
     vote_choice: {
@@ -62,9 +62,13 @@ const ANALYSIS_TOOL: Anthropic.Tool = {
   input_schema: ANALYSIS_SCHEMA,
 };
 
-function buildSystemPrompt(input: AnalysisInput): string {
+export function buildSystemPrompt(input: AnalysisInput): string {
   if (input.customPrompt) {
     return CUSTOM_PROMPT_SYSTEM_PROMPT + input.customPrompt;
+  }
+  if (input.language) {
+    const langSection = `## Language\n\nWrite \`final_reasoning\` and each dimension's \`justification\` in ${input.language}. Enum fields (vote_choice, dimensions[].name, rating) must remain in English.`;
+    return GOVERNANCE_SYSTEM_PROMPT.replace(GOVERNANCE_LANGUAGE_DEFAULT, langSection);
   }
   return GOVERNANCE_SYSTEM_PROMPT;
 }

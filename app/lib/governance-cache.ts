@@ -66,10 +66,12 @@ const TERMINAL_TTL_SECONDS = 86_400;
 /**
  * Source object for cache key fingerprinting.
  * Either a customPrompt string or the four preset dimension weights.
+ * Optional language is included when present so different language requests
+ * for the same proposal do not share a cached result.
  */
 export type InputFingerprintSource =
-  | { customPrompt: string }
-  | { Risk_Control: number; Decentralization: number; Sustainability: number; Community_Impact: number };
+  | { customPrompt: string; language?: string }
+  | { Risk_Control: number; Decentralization: number; Sustainability: number; Community_Impact: number; language?: string };
 
 /**
  * Compute a 16-hex-char fingerprint over the buyer's input configuration.
@@ -79,14 +81,19 @@ export type InputFingerprintSource =
 export function computeInputFingerprint(source: InputFingerprintSource): string {
   let normalized: string;
   if ("customPrompt" in source) {
-    normalized = source.customPrompt;
+    normalized = source.language
+      ? JSON.stringify({ customPrompt: source.customPrompt, language: source.language })
+      : source.customPrompt;
   } else {
-    normalized = JSON.stringify({
+    const base = {
       Community_Impact: source.Community_Impact,
       Decentralization: source.Decentralization,
       Risk_Control: source.Risk_Control,
       Sustainability: source.Sustainability,
-    });
+    };
+    normalized = source.language
+      ? JSON.stringify({ ...base, language: source.language })
+      : JSON.stringify(base);
   }
   return createHash("sha256").update(normalized).digest("hex").slice(0, 16);
 }

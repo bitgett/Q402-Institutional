@@ -42,6 +42,10 @@ When dimension weights are provided (Risk_Control, Decentralization, Sustainabil
 
 Detect the proposal language and respond in the same language. If mixed, default to English.`;
 
+export const GOVERNANCE_LANGUAGE_DEFAULT = `## Language
+
+Detect the proposal language and respond in the same language. If mixed, default to English.`;
+
 export const CUSTOM_PROMPT_SYSTEM_PROMPT = `You are Quack AI's governance analysis engine operating in custom persona mode. Follow the persona/instructions below, then evaluate the proposal and produce a structured voting recommendation using the standard 5-dimension rubric:
 
 1. Impact
