@@ -125,6 +125,14 @@ vi.mock("@/app/lib/x402-agent-trust", () => ({
   logGovernanceEngineFailure: vi.fn(async () => undefined),
   newGovernanceReceiptId: vi.fn(() => "gov_testreceipt"),
   X402_GOVERNANCE_PRICE_USDC: 0.05,
+  BAZAAR_INFO_GOVERNANCE: {
+    info: {
+      input: { type: "http", method: "POST", description: "Paid API that reads a full DAO proposal and returns a structured voting recommendation with reasons." },
+      output: { type: "json", example: {} },
+      price: "50000",
+    },
+    schema: { $schema: "http://json-schema.org/draft-07/schema#", properties: {} },
+  },
 }));
 
 // ── Import route AFTER mocks ──────────────────────────────────────────────────

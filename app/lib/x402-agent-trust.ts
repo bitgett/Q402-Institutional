@@ -43,6 +43,9 @@ export const AGENT_TRUST_NETWORK = "eip155:8453";
 // Internally we stay canonical CAIP-2 via NETWORK_ALIASES normalization.
 export const X402_CHALLENGE_NETWORK = "base";
 
+/** CAIP-2 network string used in the PAYMENT-REQUIRED header v2/CAIP-2 variant. */
+export const X402_CHALLENGE_NETWORK_V2 = "eip155:8453";
+
 export const NETWORK_ALIASES: Record<string, string> = {
   base: "eip155:8453",
 };
@@ -236,6 +239,12 @@ export interface ChallengeOptions {
   description: string;
   discoverable: boolean;
   settleError?: string;
+  bazaar?: BazaarInfo;
+}
+
+export interface SettleOpts {
+  description?: string;
+  discoverable?: boolean;
   bazaar?: BazaarInfo;
 }
 
@@ -772,8 +781,28 @@ export function buildX402Challenge(
   if (opts.bazaar) {
     extensions["bazaar"] = opts.bazaar;
   }
-  const body: Record<string, unknown> = {
-    x402Version: 2,
+  const extensionsValue = Object.keys(extensions).length > 0 ? extensions : undefined;
+
+  // Shared accepts entry fields (excluding network) — derive both variants from this
+  // to ensure they stay in sync and cannot drift.
+  const baseAcceptsEntry = {
+    scheme: "exact",
+    asset: USDC_BASE_ADDRESS,
+    amount: opts.amount,
+    maxAmountRequired: opts.amount, // D1: carry v1 field alongside v2 for backward compat
+    payTo: X402_PAY_TO,
+    maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+    mimeType: "application/json",
+    resource: resourceUrl,
+    description: opts.description,
+    extra: {
+      name: USDC_TOKEN_NAME,
+      version: USDC_TOKEN_VERSION,
+    },
+    discoverable: opts.discoverable,
+  };
+
+  const sharedTopLevel = {
     error: `payment required: pay ${opts.priceUsdc} USDC on Base via x402, then resend with a PAYMENT-SIGNATURE header`,
     resource: {
       url: resourceUrl,
@@ -781,40 +810,39 @@ export function buildX402Challenge(
       mimeType: "application/json",
       serviceName: "Quack AI",
     },
-    accepts: [
-      // D1v2 (live-evidence revision): single slug entry, see X402_CHALLENGE_NETWORK.
-      {
-        scheme: "exact",
-        network: X402_CHALLENGE_NETWORK,
-        asset: USDC_BASE_ADDRESS,
-        amount: opts.amount,
-        maxAmountRequired: opts.amount, // D1: carry v1 field alongside v2 for backward compat
-        payTo: X402_PAY_TO,
-        maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-        mimeType: "application/json",
-        resource: resourceUrl,
-        description: opts.description,
-        extra: {
-          name: USDC_TOKEN_NAME,
-          version: USDC_TOKEN_VERSION,
-        },
-        discoverable: opts.discoverable,
-      },
-    ],
-    extensions: Object.keys(extensions).length > 0 ? extensions : undefined,
+    extensions: extensionsValue,
+  };
+
+  // v1/slug body: consumed by x402-fetch@1.2.0 (official v1 client) and q402-mcp v1 path.
+  const body: Record<string, unknown> = {
+    x402Version: 1,
+    ...sharedTopLevel,
+    accepts: [{ ...baseAcceptsEntry, network: X402_CHALLENGE_NETWORK }],
   };
   if (opts.settleError) {
     body.settleError = opts.settleError;
   }
-  // AC-11: dual-emit — send the same challenge JSON in PAYMENT-REQUIRED response header
-  // (base64-encoded), consistent with @x402/core HTTP server behavior so that
-  // @agentcash/discovery can detect payment options without parsing the body.
+
+  // v2/CAIP-2 header variant: consumed by @x402/fetch@2.26.0 and q402-mcp v2 path.
+  // Only x402Version and accepts[].network differ from the body variant.
+  const headerChallenge: Record<string, unknown> = {
+    x402Version: 2,
+    ...sharedTopLevel,
+    accepts: [{ ...baseAcceptsEntry, network: X402_CHALLENGE_NETWORK_V2 }],
+  };
+  if (opts.settleError) {
+    headerChallenge.settleError = opts.settleError;
+  }
+
   const bodyStr = JSON.stringify(body);
   return new NextResponse(bodyStr, {
     status: 402,
     headers: {
       "Content-Type": "application/json",
-      "PAYMENT-REQUIRED": Buffer.from(bodyStr).toString("base64"),
+      // AC-11: PAYMENT-REQUIRED header carries the v2/CAIP-2 variant so that
+      // @x402/fetch@2.26.0 (which only accepts CAIP-2 network IDs) can parse it,
+      // while the response body carries the v1/slug variant for x402-fetch@1.2.0.
+      "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(headerChallenge)).toString("base64"),
     },
   });
 }
@@ -1097,6 +1125,11 @@ async function _cdpVerifyAndSettle(
       };
     }
     settleResp = (await sr.json()) as { success?: boolean; txHash?: string; payer?: string; error?: string };
+    // AC-8: log CDP settle EXTENSION-RESPONSES header (Bazaar indexing status/reason — do not truncate)
+    const extResponsesHeader = sr.headers.get("EXTENSION-RESPONSES");
+    if (extResponsesHeader) {
+      console.log(`[x402] CDP settle EXTENSION-RESPONSES: ${extResponsesHeader}`);
+    }
   } catch (e) {
     // Network error after the settle request was sent — outcome unknown.
     return {
@@ -1141,6 +1174,7 @@ export async function settleViaFacilitator(
   address: string,
   priceAtomic: string = X402_PRICE_ATOMIC,
   _priceUsdc: number = X402_PRICE_USDC,
+  settleOpts?: SettleOpts,
 ): Promise<SettleResult> {
   // AC-7: accept both v2 (PAYMENT-SIGNATURE) and v1 legacy (X-PAYMENT) headers.
   const paymentHeader = req.headers.get("payment-signature") || req.headers.get("x-payment");
@@ -1164,14 +1198,14 @@ export async function settleViaFacilitator(
   // slug network, maxAmountRequired, and REQUIRED resource/description/mimeType.
   const reqPathname = new URL(req.url).pathname;
   const reqResourceUrl = `${X402_ORIGIN}${reqPathname}`;
-  const paymentRequirements = {
+  const paymentRequirements: Record<string, unknown> = {
     scheme: "exact",
     network: X402_CHALLENGE_NETWORK,
     asset: USDC_BASE_ADDRESS,
     amount: priceAtomic,
     maxAmountRequired: priceAtomic,
     resource: reqResourceUrl,
-    description: "Quack AI x402 paid endpoint",
+    description: settleOpts?.description ?? "Quack AI x402 paid endpoint",
     mimeType: "application/json",
     payTo: X402_PAY_TO,
     maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
@@ -1179,6 +1213,8 @@ export async function settleViaFacilitator(
       name: USDC_TOKEN_NAME,
       version: USDC_TOKEN_VERSION,
     },
+    ...(settleOpts?.discoverable !== undefined ? { discoverable: settleOpts.discoverable } : {}),
+    ...(settleOpts?.bazaar !== undefined ? { extensions: { bazaar: settleOpts.bazaar } } : {}),
   };
 
   // AC-B: detect malformed payload before routing to CDP or fallback.

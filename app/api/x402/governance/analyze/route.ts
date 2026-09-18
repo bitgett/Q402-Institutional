@@ -35,6 +35,7 @@ import {
   logGovernanceEngineFailure,
   newGovernanceReceiptId,
   X402_GOVERNANCE_PRICE_USDC,
+  BAZAAR_INFO_GOVERNANCE,
 } from "@/app/lib/x402-agent-trust";
 import {
   computeInputFingerprint,
@@ -186,7 +187,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } as AnalysisInput;
 
   // Step 5: settle via CDP Facilitator (AC-2, AC-3).
-  const settle = await settleViaFacilitator(req, "governance", "50000", X402_GOVERNANCE_PRICE_USDC);
+  const settle = await settleViaFacilitator(req, "governance", "50000", X402_GOVERNANCE_PRICE_USDC, {
+    description: BAZAAR_INFO_GOVERNANCE.info.input.description,
+    discoverable: true,
+    bazaar: BAZAAR_INFO_GOVERNANCE,
+  });
   if (!settle.ok) {
     return buildGovernanceChallenge(req, settle.error);
   }

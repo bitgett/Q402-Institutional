@@ -108,6 +108,7 @@ import {
   logEscrowPrecheckCall,
   AGENT_TRUST_NETWORK,
   X402_CHALLENGE_NETWORK,
+  X402_CHALLENGE_NETWORK_V2,
   USDC_BASE_ADDRESS,
   X402_PRICE_ATOMIC,
   X402_DEFAULT_PRICE_USDC,
@@ -142,12 +143,12 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     expect(res.status).toBe(402);
   });
 
-  it("challenge body has x402Version=2, top-level resource object, and an accepts array", async () => {
+  it("challenge body has x402Version=1 (v1/slug), top-level resource object, and an accepts array", async () => {
     const req = makeReq(TEST_ADDRESS);
     const res = await GET(req, makeParams(TEST_ADDRESS));
     const body = await res.json();
-    expect(body.x402Version).toBe(2);
-    // v2: resource is a top-level object, not a string inside accepts
+    // body is v1/slug; PAYMENT-REQUIRED header carries the v2/CAIP-2 variant
+    expect(body.x402Version).toBe(1);
     expect(typeof body.resource).toBe("object");
     expect(typeof body.resource.url).toBe("string");
     expect(typeof body.resource.mimeType).toBe("string");
@@ -155,14 +156,12 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     expect(body.accepts.length).toBeGreaterThan(0);
   });
 
-  // AC-A (SCA-739): dual network entries and all required per-entry fields
-  it("accepts[] has two entries: one with eip155:8453 and one with 'base' (D1 dual compat)", async () => {
+  // body is v1/slug; header is v2/CAIP-2 — see AC-4 dialect test below
+  it("body accepts[] has exactly one entry with slug network 'base'", async () => {
     const req = makeReq(TEST_ADDRESS);
     const res = await GET(req, makeParams(TEST_ADDRESS));
     const { accepts } = await res.json();
     const networks = accepts.map((e: Record<string, unknown>) => e.network);
-    // D1v2: single slug entry. Official x402-fetch (1.2.0) schema-validates the
-    // whole accepts[] array and rejects any CAIP-2 entry, so dual-emit breaks it.
     expect(networks).toEqual(["base"]);
     expect(accepts.length).toBe(1);
   });
@@ -246,6 +245,58 @@ describe("AC-1: 402 challenge shape (x402 v2)", () => {
     // CDP not configured → settleError should surface
     expect(typeof body.settleError).toBe("string");
     expect(body.settleError.length).toBeGreaterThan(0);
+  });
+});
+
+// ── AC-4 dialect dispatch: body=v1/slug, header=v2/CAIP-2 ─────────────────────
+
+describe("AC-4 dialect dispatch: body v1/slug, PAYMENT-REQUIRED header v2/CAIP-2", () => {
+  it("body accepts[0].network is the slug 'base' and x402Version is 1", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    expect(body.x402Version).toBe(1);
+    expect(body.accepts[0].network).toBe(X402_CHALLENGE_NETWORK);
+  });
+
+  it("PAYMENT-REQUIRED header decodes to x402Version=2 with CAIP-2 network", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const headerB64 = res.headers.get("PAYMENT-REQUIRED");
+    expect(headerB64).toBeTruthy();
+    const headerChallenge = JSON.parse(Buffer.from(headerB64!, "base64").toString("utf-8"));
+    expect(headerChallenge.x402Version).toBe(2);
+    expect(headerChallenge.accepts[0].network).toBe(X402_CHALLENGE_NETWORK_V2);
+  });
+
+  it("body and header accepts[0] are deep-equal except for the network field", async () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = await GET(req, makeParams(TEST_ADDRESS));
+    const body = await res.json();
+    const headerB64 = res.headers.get("PAYMENT-REQUIRED");
+    const headerChallenge = JSON.parse(Buffer.from(headerB64!, "base64").toString("utf-8"));
+
+    const bodyEntry = { ...body.accepts[0] };
+    const headerEntry = { ...headerChallenge.accepts[0] };
+
+    // network is the only field that should differ
+    expect(bodyEntry.network).toBe("base");
+    expect(headerEntry.network).toBe("eip155:8453");
+
+    // all other accepts[0] fields must be identical
+    const { network: _bn, ...bodyRest } = bodyEntry;
+    const { network: _hn, ...headerRest } = headerEntry;
+    expect(bodyRest).toEqual(headerRest);
+  });
+
+  it("buildAgentTrustChallenge dialect: header network=eip155:8453, body network=base", () => {
+    const req = makeReq(TEST_ADDRESS);
+    const res = buildAgentTrustChallenge(TEST_ADDRESS, req);
+    const headerB64 = res.headers.get("PAYMENT-REQUIRED");
+    expect(headerB64).toBeTruthy();
+    const headerChallenge = JSON.parse(Buffer.from(headerB64!, "base64").toString("utf-8"));
+    expect(headerChallenge.accepts[0].network).toBe(X402_CHALLENGE_NETWORK_V2);
+    expect(headerChallenge.x402Version).toBe(2);
   });
 });
 
@@ -1541,6 +1592,76 @@ describe("AC-D (SCA-739): CDP error response body is fully logged (correlationId
     }
 
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
+// ── AC-5b: facilitator requirements deep-equal governance challenge accepts[0] ─
+
+describe("AC-5b: governance settle requirements match challenge accepts[0]", () => {
+  it("paymentRequirements sent to CDP match buildGovernanceChallenge accepts[0] except extensions/network", async () => {
+    vi.stubEnv("CDP_API_KEY_ID", "test-key-id-ac5b");
+    vi.stubEnv("CDP_API_KEY_SECRET", "test-secret-ac5b");
+    vi.stubEnv("X402_PAYTO_ADDRESS", "0xpayto_ac5b");
+    vi.resetModules();
+
+    vi.doMock("@coinbase/cdp-sdk/auth", () => ({
+      generateJwt: vi.fn(async () => "mocked.jwt.ac5b"),
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ isValid: true, payer: "0xpayer", invalidReason: null }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ success: true, txHash: "0xtx", payer: "0xpayer" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const v2Payload = {
+      x402Version: 2,
+      accepted: { scheme: "exact", network: "eip155:8453" },
+      payload: { signature: "0xsig", authorization: {} },
+    };
+    const paymentHeaderValue = Buffer.from(JSON.stringify(v2Payload)).toString("base64");
+
+    const {
+      settleViaFacilitator: settle,
+      buildGovernanceChallenge: buildChallenge,
+      BAZAAR_INFO_GOVERNANCE: bazaarInfo,
+    } = await import("@/app/lib/x402-agent-trust");
+
+    const req = new NextRequest(
+      "https://q402.quackai.ai/api/x402/governance/analyze",
+      { headers: { "payment-signature": paymentHeaderValue, "x-real-ip": "127.0.0.1" } },
+    );
+
+    await settle(req, "governance", "50000", 0.05, {
+      description: bazaarInfo.info.input.description,
+      discoverable: true,
+      bazaar: bazaarInfo,
+    });
+
+    const verifyBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    const requirements = verifyBody.paymentRequirements as Record<string, unknown>;
+
+    const challengeRes = buildChallenge(req);
+    const challengeBody = await challengeRes.json();
+    const accepts0 = challengeBody.accepts[0] as Record<string, unknown>;
+
+    // requirements has extensions (for Bazaar) and network (slug); accepts[0] has network but no extensions
+    // strip both so we can deep-compare the core payment fields
+    const { extensions: _extReq, network: _netReq, ...reqCore } = requirements;
+    const { network: _netAcc, ...acc0Core } = accepts0;
+    expect(reqCore).toEqual(acc0Core);
+
+    fetchSpy.mockRestore();
     vi.unstubAllEnvs();
     vi.resetModules();
   });

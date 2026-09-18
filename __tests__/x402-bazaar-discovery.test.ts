@@ -651,28 +651,38 @@ describe("AC-11: 402 response includes PAYMENT-REQUIRED header (base64 of challe
     expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
   });
 
-  it("basic PAYMENT-REQUIRED header decodes to the same JSON as the response body", async () => {
+  it("basic: PAYMENT-REQUIRED header is v2/CAIP-2 while body is v1/slug (dialect split)", async () => {
     const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const headerValue = res.headers.get("PAYMENT-REQUIRED")!;
     const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf-8"));
     const body = await res.json();
-    expect(decoded).toEqual(body);
+    // header = v2/CAIP-2, body = v1/slug — they intentionally differ
+    expect(decoded.x402Version).toBe(2);
+    expect(body.x402Version).toBe(1);
+    expect(decoded.accepts[0].network).toBe("eip155:8453");
+    expect(body.accepts[0].network).toBe("base");
   });
 
-  it("deep PAYMENT-REQUIRED header decodes to the same JSON as the response body", async () => {
+  it("deep: PAYMENT-REQUIRED header is v2/CAIP-2 while body is v1/slug (dialect split)", async () => {
     const res = await deepGET(makeDeepReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const headerValue = res.headers.get("PAYMENT-REQUIRED")!;
     const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf-8"));
     const body = await res.json();
-    expect(decoded).toEqual(body);
+    expect(decoded.x402Version).toBe(2);
+    expect(body.x402Version).toBe(1);
+    expect(decoded.accepts[0].network).toBe("eip155:8453");
+    expect(body.accepts[0].network).toBe("base");
   });
 
-  it("monitor PAYMENT-REQUIRED header decodes to the same JSON as the response body", async () => {
+  it("monitor: PAYMENT-REQUIRED header is v2/CAIP-2 while body is v1/slug (dialect split)", async () => {
     const res = await monitorGET(makeMonitorReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     const headerValue = res.headers.get("PAYMENT-REQUIRED")!;
     const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf-8"));
     const body = await res.json();
-    expect(decoded).toEqual(body);
+    expect(decoded.x402Version).toBe(2);
+    expect(body.x402Version).toBe(1);
+    expect(decoded.accepts[0].network).toBe("eip155:8453");
+    expect(body.accepts[0].network).toBe("base");
   });
 
   it("decoded PAYMENT-REQUIRED header contains x402Version, accepts, and extensions", async () => {
@@ -855,14 +865,17 @@ describe("AC-13: /openapi.json has correct OpenAPI 3.1 structure", () => {
 // ── AC-14: dual-emit challenge — client echo still settles ────────────────────
 
 describe("AC-14: dual-emit challenge — client echoing extensions.bazaar still settles", () => {
-  it("402 response provides both body and PAYMENT-REQUIRED header with identical challenge", async () => {
+  it("402 response provides both body (v1/slug) and PAYMENT-REQUIRED header (v2/CAIP-2) with dialect split", async () => {
     const res = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
     expect(res.status).toBe(402);
     const body = await res.json();
     const headerRaw = res.headers.get("PAYMENT-REQUIRED")!;
     const headerDecoded = JSON.parse(Buffer.from(headerRaw, "base64").toString("utf-8"));
-    // Body and header are byte-identical
-    expect(headerDecoded).toEqual(body);
+    // Body = v1/slug, header = v2/CAIP-2 — they differ in version and network only
+    expect(body.x402Version).toBe(1);
+    expect(headerDecoded.x402Version).toBe(2);
+    expect(body.accepts[0].network).toBe("base");
+    expect(headerDecoded.accepts[0].network).toBe("eip155:8453");
     // Both carry the bazaar extension
     expect(body.extensions?.bazaar).toBeDefined();
     expect(headerDecoded.extensions?.bazaar).toBeDefined();
@@ -919,12 +932,14 @@ describe("AC-14: dual-emit challenge — client echoing extensions.bazaar still 
     vi.resetModules();
   });
 
-  it("when both body and header carry the challenge, they are identical (body-first contract)", async () => {
+  it("body and header accepts[0] are deep-equal except network (dialect split invariant)", async () => {
     const challengeRes = await GET(makeReq(TEST_ADDRESS), makeParams(TEST_ADDRESS));
-    const bodyStr = await challengeRes.text();
+    const body = await challengeRes.json();
     const headerEncoded = challengeRes.headers.get("PAYMENT-REQUIRED")!;
-    const headerStr = Buffer.from(headerEncoded, "base64").toString("utf-8");
-    // Byte-for-byte identical — client can rely on body, header is a redundant signal
-    expect(bodyStr).toBe(headerStr);
+    const headerChallenge = JSON.parse(Buffer.from(headerEncoded, "base64").toString("utf-8"));
+    // Only x402Version and accepts[0].network differ between body and header
+    const { network: _bn, ...bodyEntry } = body.accepts[0];
+    const { network: _hn, ...headerEntry } = headerChallenge.accepts[0];
+    expect(bodyEntry).toEqual(headerEntry);
   });
 });
