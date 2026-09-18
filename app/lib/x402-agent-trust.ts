@@ -1031,10 +1031,16 @@ async function _cdpVerifyAndSettle(
 ): Promise<_CdpResult> {
   const CDP_HOST = "api.cdp.coinbase.com";
 
+  // Bazaar (AC-8): CDP reads `extensions` at the top level of the verify/settle
+  // request body, not inside paymentRequirements. Live evidence 2026-09-19: with
+  // extensions nested in paymentRequirements the settle response carried
+  // EXTENSION-RESPONSES "e30=" ({}), i.e. the bazaar extension was ignored.
+  const { extensions: requestExtensions, ...requirementsForCdp } = paymentRequirements;
   const verifyRequestBody = {
     x402Version: 2,
     paymentPayload: paymentPayloadForCdp,
-    paymentRequirements,
+    paymentRequirements: requirementsForCdp,
+    ...(requestExtensions !== undefined ? { extensions: requestExtensions } : {}),
   };
 
   // Step 1: verify — ref: docs.cdp.coinbase.com/x402 → Facilitator API → POST /verify
