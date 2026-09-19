@@ -79,47 +79,59 @@ export function toCdpWirePayload(
   const scheme = (acc?.scheme ?? outer.scheme) as string | undefined;
   if (!scheme) return null;
 
-  // An official v2 client (@x402/fetch 2.x) already sends exactly the object CDP
-  // expects: it echoes our challenge back as `accepted`, carries our `extensions`
-  // (builder-code, bazaar) and the full `resource` block. Live evidence 2026-09-19:
-  // rebuilding that object loses `extensions`, and CDP then answers settle with
-  // EXTENSION-RESPONSES {} (the Bazaar extension is never processed). So pass a
-  // v2 payload through untouched apart from normalizing the network dialect.
+  const resource = requirements.resource;
+  const description = requirements.description;
+  const mimeType = requirements.mimeType;
+
+  // The seller's own terms, used as the base of `accepted` and as the fallback
+  // for clients that send a sparser v2 payload than the official one.
+  const acceptedFromRequirements: Record<string, unknown> = {
+    scheme,
+    asset: requirements.asset,
+    amount: requirements.amount,
+    maxAmountRequired: requirements.maxAmountRequired,
+    payTo: requirements.payTo,
+    maxTimeoutSeconds: requirements.maxTimeoutSeconds,
+    resource,
+    description,
+    mimeType,
+    ...(requirements.extra !== undefined ? { extra: requirements.extra } : {}),
+    ...(requirements.discoverable !== undefined ? { discoverable: requirements.discoverable } : {}),
+  };
+  const resourceObject = { url: resource, description, mimeType, serviceName: "Quack AI" };
+  const extensionsFromRequirements: Record<string, unknown> = {
+    ...(Q402_BUILDER_CODE ? { "builder-code": { code: Q402_BUILDER_CODE } } : {}),
+    ...((requirements.extensions as Record<string, unknown> | undefined) ?? {}),
+  };
+
+  // An official v2 client (@x402/fetch 2.x) echoes our challenge back in full:
+  // `accepted`, the `resource` block and, crucially, the `extensions` we
+  // advertised (builder-code, bazaar). Live evidence 2026-09-19: rebuilding that
+  // object drops `extensions`, and CDP then answers settle with
+  // EXTENSION-RESPONSES {} so the Bazaar extension is never processed. Keep
+  // everything the client sent, fill only what it left out, and normalize the
+  // network dialect.
   if (outer.x402Version === 2 && acc) {
+    const clientExtensions = outer.extensions as Record<string, unknown> | undefined;
+    const extensions = { ...extensionsFromRequirements, ...(clientExtensions ?? {}) };
     return {
       ...outer,
-      accepted: { ...acc, network: X402_CHALLENGE_NETWORK_V2 },
+      accepted: { ...acceptedFromRequirements, ...acc, network: X402_CHALLENGE_NETWORK_V2 },
+      resource: (outer.resource as Record<string, unknown> | undefined) ?? resourceObject,
+      ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
     };
   }
 
   // v1 inbound (X-PAYMENT flat): upgrade to the v2 wire and attach the same
-  // `accepted`, `resource` and `extensions` an official v2 client would have sent.
-  const resource = requirements.resource;
-  const description = requirements.description;
-  const mimeType = requirements.mimeType;
-  const reqExtensions = {
-    ...(Q402_BUILDER_CODE ? { "builder-code": { code: Q402_BUILDER_CODE } } : {}),
-    ...((requirements.extensions as Record<string, unknown> | undefined) ?? {}),
-  };
+  // `accepted`, `resource` and `extensions` an official v2 client would send.
   return {
     x402Version: 2,
-    accepted: {
-      scheme,
-      network: X402_CHALLENGE_NETWORK_V2,
-      asset: requirements.asset,
-      amount: requirements.amount,
-      maxAmountRequired: requirements.maxAmountRequired,
-      payTo: requirements.payTo,
-      maxTimeoutSeconds: requirements.maxTimeoutSeconds,
-      resource,
-      description,
-      mimeType,
-      ...(requirements.extra !== undefined ? { extra: requirements.extra } : {}),
-      ...(requirements.discoverable !== undefined ? { discoverable: requirements.discoverable } : {}),
-    },
+    accepted: { ...acceptedFromRequirements, network: X402_CHALLENGE_NETWORK_V2 },
     payload: inner,
-    resource: { url: resource, description, mimeType, serviceName: "Quack AI" },
-    ...(Object.keys(reqExtensions).length > 0 ? { extensions: reqExtensions } : {}),
+    resource: resourceObject,
+    ...(Object.keys(extensionsFromRequirements).length > 0
+      ? { extensions: extensionsFromRequirements }
+      : {}),
   };
 }
 
