@@ -78,9 +78,29 @@ export function toCdpWirePayload(
   const acc = outer.accepted as Record<string, unknown> | undefined;
   const scheme = (acc?.scheme ?? outer.scheme) as string | undefined;
   if (!scheme) return null;
+
+  // An official v2 client (@x402/fetch 2.x) already sends exactly the object CDP
+  // expects: it echoes our challenge back as `accepted`, carries our `extensions`
+  // (builder-code, bazaar) and the full `resource` block. Live evidence 2026-09-19:
+  // rebuilding that object loses `extensions`, and CDP then answers settle with
+  // EXTENSION-RESPONSES {} (the Bazaar extension is never processed). So pass a
+  // v2 payload through untouched apart from normalizing the network dialect.
+  if (outer.x402Version === 2 && acc) {
+    return {
+      ...outer,
+      accepted: { ...acc, network: X402_CHALLENGE_NETWORK_V2 },
+    };
+  }
+
+  // v1 inbound (X-PAYMENT flat): upgrade to the v2 wire and attach the same
+  // `accepted`, `resource` and `extensions` an official v2 client would have sent.
   const resource = requirements.resource;
   const description = requirements.description;
   const mimeType = requirements.mimeType;
+  const reqExtensions = {
+    ...(Q402_BUILDER_CODE ? { "builder-code": { code: Q402_BUILDER_CODE } } : {}),
+    ...((requirements.extensions as Record<string, unknown> | undefined) ?? {}),
+  };
   return {
     x402Version: 2,
     accepted: {
@@ -95,9 +115,11 @@ export function toCdpWirePayload(
       description,
       mimeType,
       ...(requirements.extra !== undefined ? { extra: requirements.extra } : {}),
+      ...(requirements.discoverable !== undefined ? { discoverable: requirements.discoverable } : {}),
     },
     payload: inner,
-    resource: { url: resource, description, mimeType },
+    resource: { url: resource, description, mimeType, serviceName: "Quack AI" },
+    ...(Object.keys(reqExtensions).length > 0 ? { extensions: reqExtensions } : {}),
   };
 }
 
