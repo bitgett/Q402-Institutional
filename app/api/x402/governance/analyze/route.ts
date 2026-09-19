@@ -200,6 +200,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   void logGovernanceAnalysisCall(settle.payer, settle.txHash);
 
   const receiptId = newGovernanceReceiptId();
+  const paymentResponseB64 = Buffer.from(
+    JSON.stringify({
+      success: true,
+      transaction: settle.txHash,
+      network: "eip155:8453",
+      payer: settle.payer,
+    }),
+  ).toString("base64");
+  const paymentResponseHeaders = {
+    "PAYMENT-RESPONSE": paymentResponseB64,
+    "X-PAYMENT-RESPONSE": paymentResponseB64,
+  };
 
   // Step 7: check cache; settle already happened so cache hit still charges (AC-8).
   if (resolvedDao && resolvedProposalId) {
@@ -218,7 +230,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           paidAt: new Date().toISOString(),
           priceUsdc: X402_GOVERNANCE_PRICE_USDC,
         },
-        { status: 200 },
+        { status: 200, headers: paymentResponseHeaders },
       );
     }
   }
@@ -256,6 +268,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       paidAt: new Date().toISOString(),
       priceUsdc: X402_GOVERNANCE_PRICE_USDC,
     },
-    { status: 200 },
+    { status: 200, headers: paymentResponseHeaders },
   );
 }

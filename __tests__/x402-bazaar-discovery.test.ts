@@ -109,6 +109,7 @@ import {
   AGENT_TRUST_NETWORK,
   NETWORK_ALIASES,
   X402_CHALLENGE_NETWORK,
+  X402_CHALLENGE_NETWORK_V2,
 } from "@/app/lib/x402-agent-trust";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -551,7 +552,7 @@ describe("AC-7: echo round-trip — bazaar extension echo does not produce misma
     expect(verifyBody.paymentRequirements?.bazaar).toBeUndefined();
     // paymentRequirements SHOULD have the correct amount (AC-C: CDP v2 uses maxAmountRequired) and network
     expect(verifyBody.paymentRequirements?.maxAmountRequired).toBeDefined();
-    expect(verifyBody.paymentRequirements?.network).toBe(X402_CHALLENGE_NETWORK); // slug wire
+    expect(verifyBody.paymentRequirements?.network).toBe(X402_CHALLENGE_NETWORK_V2); // SCA-776: CAIP-2 for CDP
 
     fetchSpy.mockRestore();
     vi.unstubAllEnvs();
@@ -612,8 +613,9 @@ describe("AC-8: advertise/verify consistency — challenge accepts matches verif
 
     // Core fields must match what we advertised (AC-C: CDP uses maxAmountRequired)
     expect(paymentRequirements.scheme).toBe(advertisedAccepts.scheme);
-    // Official wire everywhere: challenge and verify requirements both use the slug.
-    expect(paymentRequirements.network).toBe(advertisedAccepts.network);
+    // SCA-776: CDP requirements use CAIP-2; challenge body uses slug for v1 client compat
+    expect(paymentRequirements.network).toBe(X402_CHALLENGE_NETWORK_V2); // eip155:8453
+    expect(advertisedAccepts.network).toBe(X402_CHALLENGE_NETWORK); // "base" slug in challenge body
     expect(paymentRequirements.asset).toBe(advertisedAccepts.asset);
     expect(paymentRequirements.maxAmountRequired).toBe(advertisedAccepts.maxAmountRequired);
     expect(paymentRequirements.maxTimeoutSeconds).toBe(advertisedAccepts.maxTimeoutSeconds);

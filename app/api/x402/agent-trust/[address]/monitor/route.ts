@@ -16,7 +16,6 @@ import {
   logMonitorCall,
   newAgentTrustReceiptId,
   AGENT_TRUST_NETWORK,
-  USDC_BASE_ADDRESS,
   X402_MONITOR_PRICE_USDC,
   X402_MONITOR_PRICE_ATOMIC,
   BAZAAR_INFO_MONITOR,
@@ -97,6 +96,14 @@ export async function GET(
     } catch { }
   })();
 
+  const paymentResponseB64 = Buffer.from(
+    JSON.stringify({
+      success: true,
+      transaction: settle.txHash,
+      network: AGENT_TRUST_NETWORK,
+      payer: settle.payer,
+    }),
+  ).toString("base64");
   return NextResponse.json(
     {
       ...trustData,
@@ -107,15 +114,8 @@ export async function GET(
     {
       status: 200,
       headers: {
-        "PAYMENT-RESPONSE": Buffer.from(
-          JSON.stringify({
-            success: true,
-            network: AGENT_TRUST_NETWORK,
-            asset: USDC_BASE_ADDRESS,
-            txHash: settle.txHash,
-            payer: settle.payer,
-          }),
-        ).toString("base64"),
+        "PAYMENT-RESPONSE": paymentResponseB64,
+        "X-PAYMENT-RESPONSE": paymentResponseB64,
       },
     },
   );

@@ -56,23 +56,49 @@ export const NETWORK_SLUGS: Record<string, string> = {
 };
 
 /**
- * Flatten any recognized payment payload into the OFFICIAL x402 v1 wire shape
- * CDP validates against (x402 npm PaymentPayloadSchema): a FLAT object
- * {x402Version:1, scheme, network:<slug>, payload:{signature, authorization}}.
- * Live CDP 400s proved the homemade {accepted:{...}} v2 nesting is not a shape
- * CDP recognizes. Returns null for unrecognized shapes.
+ * Build the x402 v2 CDP wire payload from any recognized payment payload shape
+ * (v1 flat or v2 nested) plus the server's paymentRequirements.
+ *
+ * Outputs the pure v2 wire shape that activates CDP Bazaar:
+ *   {x402Version:2, accepted:{scheme, network:"eip155:8453", ...reqFields},
+ *    payload:{signature, authorization}, resource:{url, description, mimeType}}
+ *
+ * v1 inbound (X-PAYMENT flat) is upgraded to v2; the `accepted` block is filled
+ * from the challenge requirements so CDP sees a consistent, fully-populated object.
+ * Returns null for unrecognized shapes.
  */
-export function toCdpWirePayload(paymentPayload: unknown): Record<string, unknown> | null {
+export function toCdpWirePayload(
+  paymentPayload: unknown,
+  requirements: Record<string, unknown>,
+): Record<string, unknown> | null {
   if (!paymentPayload || typeof paymentPayload !== "object") return null;
   const outer = paymentPayload as Record<string, unknown>;
   const inner = outer.payload;
   if (!inner || typeof inner !== "object") return null;
   const acc = outer.accepted as Record<string, unknown> | undefined;
   const scheme = (acc?.scheme ?? outer.scheme) as string | undefined;
-  const rawNetwork = (acc?.network ?? outer.network) as string | undefined;
-  if (!scheme || !rawNetwork) return null;
-  const network = NETWORK_SLUGS[rawNetwork] ?? rawNetwork;
-  return { x402Version: 1, scheme, network, payload: inner };
+  if (!scheme) return null;
+  const resource = requirements.resource;
+  const description = requirements.description;
+  const mimeType = requirements.mimeType;
+  return {
+    x402Version: 2,
+    accepted: {
+      scheme,
+      network: X402_CHALLENGE_NETWORK_V2,
+      asset: requirements.asset,
+      amount: requirements.amount,
+      maxAmountRequired: requirements.maxAmountRequired,
+      payTo: requirements.payTo,
+      maxTimeoutSeconds: requirements.maxTimeoutSeconds,
+      resource,
+      description,
+      mimeType,
+      ...(requirements.extra !== undefined ? { extra: requirements.extra } : {}),
+    },
+    payload: inner,
+    resource: { url: resource, description, mimeType },
+  };
 }
 
 /** Base mainnet chain ID. */
@@ -1200,13 +1226,13 @@ export async function settleViaFacilitator(
     return { ok: false, status: 402, error: "invalid payment header: could not decode base64 JSON" };
   }
 
-  // Official x402 PaymentRequirements (x402 npm PaymentRequirementsSchema):
-  // slug network, maxAmountRequired, and REQUIRED resource/description/mimeType.
+  // Official x402 PaymentRequirements: CAIP-2 network for CDP Bazaar activation,
+  // all other fields verbatim from the challenge accepts[0].
   const reqPathname = new URL(req.url).pathname;
   const reqResourceUrl = `${X402_ORIGIN}${reqPathname}`;
   const paymentRequirements: Record<string, unknown> = {
     scheme: "exact",
-    network: X402_CHALLENGE_NETWORK,
+    network: X402_CHALLENGE_NETWORK_V2,
     asset: USDC_BASE_ADDRESS,
     amount: priceAtomic,
     maxAmountRequired: priceAtomic,
@@ -1224,8 +1250,8 @@ export async function settleViaFacilitator(
   };
 
   // AC-B: detect malformed payload before routing to CDP or fallback.
-  // v1 payloads are accepted and translated; malformed payloads are rejected 4xx.
-  const paymentPayloadForCdp = toCdpWirePayload(paymentPayload);
+  // v1 payloads are upgraded to v2 wire; malformed payloads are rejected 4xx.
+  const paymentPayloadForCdp = toCdpWirePayload(paymentPayload, paymentRequirements);
   if (!paymentPayloadForCdp) {
     return { ok: false, status: 402, error: "invalid payment payload: unrecognized shape (not v1 or v2)" };
   }
