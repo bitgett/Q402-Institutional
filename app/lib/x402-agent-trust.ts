@@ -733,20 +733,18 @@ export const BAZAAR_INFO_GOVERNANCE: BazaarInfo = {
     },
     output: {
       type: "json",
+      // Shape only. The rubric itself (dimension set, rating scale, reasoning
+      // style) is the product, so the public catalog entry shows placeholders
+      // rather than a worked example a reader could copy the method from.
       example: {
-        vote_choice: "For",
-        final_reasoning:
-          "The proposal demonstrates strong alignment with protocol sustainability and community growth objectives.",
+        vote_choice: "For | Against | Abstain",
+        final_reasoning: "<reasoning behind the recommendation>",
         dimensions: [
-          { name: "Impact", rating: "Good", justification: "Clear measurable outcome for protocol users." },
-          { name: "Feasibility & Alignment", rating: "Excellent", justification: "Aligns with existing roadmap." },
-          { name: "Value & Sustainability", rating: "Good", justification: "Long-term revenue model included." },
-          { name: "Innovation & Differentiation", rating: "Adequate", justification: "Incremental improvement." },
-          { name: "Risk & Mitigation", rating: "Good", justification: "Risks identified with mitigations." },
+          { name: "<dimension>", rating: "<rating>", justification: "<why this rating>" },
         ],
         cached: false,
-        receipt: "gov_a1b2c3d4e5f6a7b8c9d0e1f2",
-        paidAt: "2026-09-07T12:00:00.000Z",
+        receipt: "gov_<id>",
+        paidAt: "<ISO timestamp>",
         priceUsdc: 0.05,
       },
     },
@@ -757,7 +755,7 @@ export const BAZAAR_INFO_GOVERNANCE: BazaarInfo = {
     title: "GovernanceAnalysis",
     type: "object",
     description:
-      "Governance Proposal Analysis: Send any Snapshot proposal (or raw proposal text) and configurable priority weights; get back a voting recommendation (For / Against / Abstain), five dimension ratings, and the reasoning. Reads the full proposal body, not the title. Pay per call via x402, USDC on Base. Built by Quack AI, the team running AI delegates in production since 2025.",
+      "Governance Proposal Analysis: Send any Snapshot proposal (or raw proposal text) and configurable priority weights; get back a voting recommendation (For / Against / Abstain), a multi-dimension rating breakdown, and the reasoning. Reads the full proposal body, not the title. Pay per call via x402, USDC on Base. Built by Quack AI, the team running AI delegates in production since 2025.",
     properties: {
       input: {
         type: "object",
