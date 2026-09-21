@@ -56,7 +56,7 @@ export function getSprintAllowedTokens(chain: string): readonly string[] {
 
 /** KBW 2026 in-person event details — real values, no placeholders. */
 export const KBW_EVENT_NAME = "Han River Sunset · The Next Onchain Economy";
-export const KBW_EVENT_DATETIME = "2026-09-29 (Mon) 16:00–19:00 KST";
+export const KBW_EVENT_DATETIME = "2026-09-29 (Tue) 16:00–19:00 KST";
 export const KBW_EVENT_LOCATION = "VIEW376 카페 · Apgujeong-dong 376-1, Gangnam, Seoul";
 export const KBW_EVENT_RSVP_URL = "https://luma.com/w4cjeate";
 
