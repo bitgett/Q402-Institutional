@@ -133,7 +133,7 @@ export default function WalletButton() {
 
   const walletChip = address && (
     <div className="flex items-center gap-1.5 bg-white/[0.06] border border-white/12 text-white text-xs font-mono px-3 py-2 rounded-full">
-      <span className="w-1.5 h-1.5 rounded-full bg-yellow flex-shrink-0" style={{ boxShadow: "0 0 5px #F5C518" }} />
+      <span className="w-1.5 h-1.5 rounded-full bg-yellow flex-shrink-0" />
       {shortAddr(address)}
     </div>
   );

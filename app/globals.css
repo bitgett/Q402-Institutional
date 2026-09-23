@@ -426,10 +426,10 @@ img { display: block; max-width: 100%; }
    .v2-accent-scope remaps them to the brand yellow inside the v2 shell only.
    ───────────────────────────────────────────────────────────────────────── */
 .v2-accent-scope {
-  --v2-y-200: #fbe28a;
-  --v2-y-300: #f9d64a;
-  --v2-y-400: #f7ca16;
-  --v2-y-500: #e0b40a;
+  --v2-y-200: rgba(255, 218, 0, 0.35);
+  --v2-y-300: rgba(255, 218, 0, 0.55);
+  --v2-y-400: rgba(255, 218, 0, 0.75);
+  --v2-y-500: rgba(255, 218, 0, 0.95);
 }
 .v2-accent-scope .text-emerald-200 { color: var(--v2-y-200); }
 .v2-accent-scope .text-emerald-300 { color: var(--v2-y-300); }
