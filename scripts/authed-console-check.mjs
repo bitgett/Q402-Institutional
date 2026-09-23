@@ -11,9 +11,10 @@ const SECRET = process.env.E2E_TEST_SESSION_SECRET;
 if (!SECRET) { console.error('E2E_TEST_SESSION_SECRET required'); process.exit(1); }
 
 // Approved focal yellow (#FFDA00). Expected: 1 on Wallets (Send hero), 0 on all others.
-const YELLOW_APPROVED = 'rgb(255, 218, 0)';
+// RGB triple [R,G,B] — alpha-agnostic matching catches rgba(...) tints/glows too.
+const YELLOW_APPROVED = [255, 218, 0];
 // Banned yellow (#F5C518). Must be 0 everywhere.
-const YELLOW_BANNED = 'rgb(245, 197, 24)';
+const YELLOW_BANNED = [245, 197, 24];
 const VIEWS = ['wallets', 'activity', 'treasury', 'developer', 'escrow'];
 const failures = [];
 
@@ -36,7 +37,15 @@ for (const view of VIEWS) {
 
   // AC-7: extended yellow census — all elements (img, svg, containers, interactive).
   // Two separate counts: approved (#FFDA00) and banned (#F5C518), reported per element tag+class.
+  // Alpha-agnostic: matches rgb(R,G,B) AND rgba(R,G,B,A) by RGB triple so translucent
+  // tints/glows/borders are caught — fixes the third gap of the same family.
   const census = await page.evaluate(({ approved, banned }) => {
+    // Extract [R,G,B] from any rgb(...) or rgba(...) string; returns null if not a color.
+    function rgbTriple(str) {
+      const m = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+      return m ? [+m[1], +m[2], +m[3]] : null;
+    }
+    function tripleEq(t, ref) { return t !== null && t[0] === ref[0] && t[1] === ref[1] && t[2] === ref[2]; }
     const PROPS = ['backgroundColor', 'fill', 'borderColor', 'color'];
     const approvedHits = [];
     const bannedHits = [];
@@ -47,9 +56,9 @@ for (const view of VIEWS) {
       const tag = el.tagName.toLowerCase();
       const cls = el.className && typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join(' ') : '';
       for (const prop of PROPS) {
-        const val = cs[prop];
-        if (val === approved) { approvedHits.push({ tag, cls, prop }); break; }
-        if (val === banned)   { bannedHits.push({ tag, cls, prop }); break; }
+        const triple = rgbTriple(cs[prop]);
+        if (tripleEq(triple, approved)) { approvedHits.push({ tag, cls, prop }); break; }
+        if (tripleEq(triple, banned))   { bannedHits.push({ tag, cls, prop }); break; }
       }
     }
     return { approvedHits, bannedHits };

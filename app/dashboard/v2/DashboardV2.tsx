@@ -32,6 +32,7 @@ import { DeveloperView } from "./views/DeveloperView";
 import { EscrowView } from "./views/EscrowView";
 import DashboardBanners from "./DashboardBanners";
 import { useDashboardIdentity } from "./identity-context";
+import { Q402Mark } from "./logos";
 import "../console.css";
 
 // Nav items for the sidebar
@@ -185,20 +186,7 @@ export default function DashboardV2({
         {/* Brand */}
         <div className="brand">
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span
-              aria-hidden
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 6,
-                background: "#FFDA00",
-                display: "grid",
-                placeItems: "center",
-                flexShrink: 0,
-              }}
-            >
-              <span style={{ width: 12, height: 12, borderRadius: 2, background: "var(--navy)" }} />
-            </span>
+            <Q402Mark surface="dark" size={28} />
             <span className="word" style={{ fontWeight: 700, fontSize: 17, letterSpacing: "-0.025em" }}>Q402</span>
           </span>
         </div>

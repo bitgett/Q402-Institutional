@@ -108,8 +108,8 @@ export default function WalletButton() {
   // user isn't offered a redundant link to the page they're already on.
   const myPage = onDashboard ? (
     <div
-      className="animate-mypage flex items-center gap-1.5 border text-yellow text-xs font-bold px-3.5 py-2 rounded-full"
-      style={{ borderColor: "rgba(245,197,24,0.6)", background: "rgba(245,197,24,0.08)" }}
+      className="animate-mypage flex items-center gap-1.5 border text-white/80 text-xs font-bold px-3.5 py-2 rounded-full"
+      style={{ borderColor: "rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.06)" }}
       aria-label="Agent Wallet"
     >
       {address ? shortAddr(address) : "Agent Wallet"}
@@ -117,8 +117,8 @@ export default function WalletButton() {
   ) : (
     <Link
       href="/dashboard"
-      className="animate-mypage flex items-center gap-1.5 border text-yellow text-xs font-bold px-3.5 py-2 rounded-full"
-      style={{ borderColor: "rgba(245,197,24,0.6)", background: "rgba(245,197,24,0.08)" }}
+      className="animate-mypage flex items-center gap-1.5 border text-white/80 text-xs font-bold px-3.5 py-2 rounded-full"
+      style={{ borderColor: "rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.06)" }}
     >
       Agent Wallet
     </Link>
