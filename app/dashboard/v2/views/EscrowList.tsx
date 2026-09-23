@@ -443,7 +443,7 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
     const isHistory = filter === "history";
     return (
       <div style={{ padding: "44px 20px", textAlign: "center" }}>
-        <div style={{ width: 56, height: 56, borderRadius: 16, margin: "0 auto", background: "rgba(245,197,24,.08)", border: `1px solid ${v2.yellow}2e`, display: "grid", placeItems: "center", color: v2.yellow }}>
+        <div style={{ width: 56, height: 56, borderRadius: 16, margin: "0 auto", background: "rgba(255,218,0,.08)", border: `1px solid ${v2.yellow}2e`, display: "grid", placeItems: "center", color: v2.yellow }}>
           <VaultGlyph size={26} />
         </div>
         <div style={{ color: v2.text, fontFamily: displayFont, fontSize: fs.title, fontWeight: 600, marginTop: 16 }}>

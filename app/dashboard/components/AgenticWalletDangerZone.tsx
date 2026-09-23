@@ -406,8 +406,8 @@ const delegRowCard: React.CSSProperties = {
 const statusPill: React.CSSProperties = {
   fontSize: fs.micro,
   color: v2.yellow,
-  background: "rgba(245,197,24,.10)",
-  border: "1px solid rgba(245,197,24,.30)",
+  background: "rgba(255,218,0,.10)",
+  border: "1px solid rgba(255,218,0,.30)",
   borderRadius: 999,
   padding: "1px 8px",
   lineHeight: 1.5,

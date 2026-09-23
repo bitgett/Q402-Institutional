@@ -21,7 +21,7 @@
  */
 
 import Link from "next/link";
-import { WarnTriangleIcon } from "./v2/logos";
+import { WarnTriangleIcon, Q402Mark } from "./v2/logos";
 
 interface Props {
   email: string;
@@ -51,9 +51,7 @@ export default function WrongWalletHardBlock({
         {/* Header — logo + identity */}
         <div className="flex items-center justify-between mb-10">
           <Link href="/" className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-md bg-yellow flex items-center justify-center shadow-[0_0_12px_rgba(245,197,24,0.35)]">
-              <span className="w-2.5 h-2.5 rounded-sm bg-navy/90" />
-            </span>
+            <Q402Mark surface="dark" size={24} />
             <span className="text-yellow font-bold text-base tracking-tight leading-none">Q402</span>
           </Link>
           <div className="flex items-center gap-3 text-xs text-white/45">
@@ -84,9 +82,9 @@ export default function WrongWalletHardBlock({
           {/* Two-row identity comparison */}
           <div className="space-y-3 mb-6">
             <div className="rounded-xl border border-yellow/25 p-4"
-                 style={{ background: "rgba(245,197,24,0.05)" }}>
+                 style={{ background: "rgba(255,218,0,0.05)" }}>
               <div className="text-[10px] uppercase tracking-widest text-yellow font-bold mb-1.5 flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-yellow animate-pulse" />
+                <span className="w-1.5 h-1.5 rounded-full animate-pulse" />
                 Account is bound to
               </div>
               <div className="font-mono text-base text-yellow break-all">

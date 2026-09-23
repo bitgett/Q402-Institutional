@@ -277,7 +277,6 @@ export function BrandMark() {
         background: v2.yellow,
         display: "grid",
         placeItems: "center",
-        boxShadow: "0 0 12px rgba(245,197,24,.35)",
       }}
     >
       <span

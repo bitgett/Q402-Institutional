@@ -88,8 +88,8 @@ interface Tone {
 }
 
 const TONE_WARN: Tone = {
-  bg: "rgba(245,197,24,0.055)",
-  border: "rgba(245,197,24,0.26)",
+  bg: "rgba(255,218,0,0.055)",
+  border: "rgba(255,218,0,0.26)",
   accent: v2.yellow,
   ctaBg: v2.yellow,
   ctaText: v2.actionText,

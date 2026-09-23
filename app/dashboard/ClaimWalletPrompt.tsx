@@ -28,7 +28,7 @@ import Link from "next/link";
 import { useWallet } from "../context/WalletContext";
 import { bindWallet } from "../lib/auth-client";
 import WalletModal from "../components/WalletModal";
-import { SparkIcon } from "./v2/logos";
+import { SparkIcon, Q402Mark } from "./v2/logos";
 
 interface Props {
   email: string;
@@ -107,9 +107,7 @@ export default function ClaimWalletPrompt({
         {/* Header — logo + identity + sign out */}
         <div className="flex items-center justify-between mb-10">
           <Link href="/" className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-md bg-yellow flex items-center justify-center shadow-[0_0_12px_rgba(245,197,24,0.35)]">
-              <span className="w-2.5 h-2.5 rounded-sm bg-navy/90" />
-            </span>
+            <Q402Mark surface="dark" size={24} />
             <span className="text-yellow font-bold text-base tracking-tight leading-none">Q402</span>
           </Link>
           <div className="flex items-center gap-3 text-xs text-white/45">
@@ -125,7 +123,7 @@ export default function ClaimWalletPrompt({
 
         {/* Claim card */}
         <div className="rounded-2xl border border-yellow/30 p-8"
-             style={{ background: "linear-gradient(135deg, rgba(245,197,24,0.07) 0%, rgba(255,255,255,0.02) 100%)" }}>
+             style={{ background: "linear-gradient(135deg, rgba(255,218,0,0.07) 0%, rgba(255,255,255,0.02) 100%)" }}>
           <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-yellow font-bold mb-3">
             <SparkIcon size={13} /> One step left — claim this account
           </div>
@@ -194,7 +192,7 @@ export default function ClaimWalletPrompt({
           <button
             onClick={handleBind}
             disabled={binding}
-            className="w-full bg-yellow text-navy font-bold text-sm py-3.5 rounded-full hover:bg-yellow-hover transition-all disabled:opacity-60 disabled:cursor-not-allowed mb-3"
+            className="w-full font-bold text-sm py-3.5 rounded-full transition-all disabled:opacity-60 disabled:cursor-not-allowed mb-3"
           >
             {binding ? "Signing…" : `Bind ${shortAddr(connectedAddress)} permanently →`}
           </button>

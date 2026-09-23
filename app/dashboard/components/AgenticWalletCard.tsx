@@ -479,13 +479,13 @@ export function AgenticWalletCard({
             a message that didn't open from this session. */}
         <div
           className="mt-3 px-3 py-2.5 rounded-xl border"
-          style={{ borderColor: "rgba(245,197,24,0.25)", background: "rgba(245,197,24,0.04)" }}
+          style={{ borderColor: "rgba(255,218,0,0.25)", background: "rgba(255,218,0,0.04)" }}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
               <div
                 className="text-[10px] uppercase tracking-widest font-medium mb-0.5"
-                style={{ color: "rgba(245,197,24,0.9)" }}
+                style={{ color: "rgba(255,218,0,0.9)" }}
               >
                 Cross-chain USDC bridge · NEW
               </div>

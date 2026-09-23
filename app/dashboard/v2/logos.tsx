@@ -53,26 +53,19 @@ export function TokenIcon({ src, size = 27, style }: { src: string; size?: numbe
   );
 }
 
-/** Q402 brand mark — the yellow rounded square + navy inner notch, sized.
- *  Use for Q402 *products* (e.g. Q402 Yield); pair the protocol logo (Aave)
- *  with the protocol label, not the product title. */
-export function Q402Mark({ size = 20 }: { size?: number }) {
+/** Q402 brand mark — approved SVG, sized.
+ *  surface="light" (default): navy-primary cut for white/light backgrounds.
+ *  surface="dark": white-on-navy cut for dark sidebar/overlay backgrounds. */
+export function Q402Mark({ size = 20, surface = "light" }: { size?: number; surface?: "light" | "dark" }) {
   return (
-    <span
-      aria-hidden
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.22,
-        background: v2.yellow,
-        display: "grid",
-        placeItems: "center",
-        flexShrink: 0,
-        boxShadow: "0 0 10px rgba(245,197,24,.28)",
-      }}
-    >
-      <span style={{ width: size * 0.43, height: size * 0.43, borderRadius: size * 0.1, background: v2.markInner }} />
-    </span>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={surface === "dark" ? "/q402-mark-white-on-navy.svg" : "/q402-mark-navy-primary.svg"}
+      alt=""
+      width={size}
+      height={size}
+      style={{ display: "block", flexShrink: 0 }}
+    />
   );
 }
 

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Q402Mark } from "./v2/logos";
 
 interface ConsoleSidebarProps {
   watchlistCount?: number;
@@ -27,7 +28,7 @@ export function ConsoleSidebar({ watchlistCount, flagCount, email, walletAddress
   return (
     <aside className="side">
       <Link className="brand" href="/dashboard">
-        <img className="mark" src="/quack-logomark.png" alt="Quack logomark" style={{ width: 28, height: 28, borderRadius: 7 }} />
+        <Q402Mark surface="dark" size={28} />
         <span className="word">Q402</span>
       </Link>
       <div className="env">

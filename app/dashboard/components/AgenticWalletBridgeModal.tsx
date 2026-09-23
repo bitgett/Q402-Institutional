@@ -561,10 +561,10 @@ export function AgenticWalletBridgeModal({
 
       {!result ? (
         <>
-          <div style={{ borderRadius: 10, border: "1px solid rgba(245,197,24,.2)", background: "rgba(245,197,24,.05)", padding: "10px 12px", fontSize: 12, lineHeight: 1.5, color: "rgba(226,232,240,0.78)" }}>
+          <div style={{ borderRadius: 10, border: "1px solid rgba(255,218,0,.2)", background: "rgba(255,218,0,.05)", padding: "10px 12px", fontSize: 12, lineHeight: 1.5, color: "rgba(226,232,240,0.78)" }}>
             Same EOA on the destination chain. Q402 markup is zero — you only pay the actual CCIP fee out of your Gas Tank{" "}
             <span style={{ color: GOLD_TEXT }}>{feeToken === "LINK" ? "LINK" : srcMeta.native}</span> bucket on {srcMeta.label}.
-            <div style={{ marginTop: 7, paddingTop: 7, borderTop: "1px solid rgba(245,197,24,.15)", color: "rgba(255,255,255,.6)" }}>
+            <div style={{ marginTop: 7, paddingTop: 7, borderTop: "1px solid rgba(255,218,0,.15)", color: "rgba(255,255,255,.6)" }}>
               Q402 auto-funds source-chain bridge gas (~$0.05–$0.50 {srcMeta.native}) from your Gas Tank {srcMeta.native} bucket — you never have to touch the Agent Wallet directly. The Gas Tank deposit covers everything.
             </div>
           </div>
@@ -694,8 +694,8 @@ function FeeCell({
     <div
       className={`rounded-lg border px-2.5 py-2 ${highlighted ? "" : "border-white/10"}`}
       style={{
-        background: highlighted ? "rgba(245,197,24,0.08)" : "rgba(255,255,255,0.02)",
-        ...(highlighted ? { borderColor: "rgba(245,197,24,0.55)" } : {}),
+        background: highlighted ? "rgba(255,218,0,0.08)" : "rgba(255,255,255,0.02)",
+        ...(highlighted ? { borderColor: "rgba(255,218,0,0.55)" } : {}),
       }}
     >
       <div className="flex items-center justify-between">
@@ -741,7 +741,7 @@ function BridgeResult({
   const statusInlineStyle: CSSProperties =
     confirmStatus === "delivered" ? { color: "#8fd6f7", borderColor: "rgba(88,199,244,.34)", background: "rgba(88,199,244,.06)" }
     : confirmStatus === "failed" || confirmStatus === "unknown" ? {}
-    : { color: "#f9d64a", borderColor: "rgba(245,197,24,0.30)", background: "rgba(245,197,24,0.05)" };
+    : { color: "#f9d64a", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" };
 
   return (
     <div className="space-y-3">

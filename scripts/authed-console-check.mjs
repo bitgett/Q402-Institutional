@@ -10,7 +10,10 @@ const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const SECRET = process.env.E2E_TEST_SESSION_SECRET;
 if (!SECRET) { console.error('E2E_TEST_SESSION_SECRET required'); process.exit(1); }
 
-const YELLOW = 'rgb(255, 218, 0)';
+// Approved focal yellow (#FFDA00). Expected: 1 on Wallets (Send hero), 0 on all others.
+const YELLOW_APPROVED = 'rgb(255, 218, 0)';
+// Banned yellow (#F5C518). Must be 0 everywhere.
+const YELLOW_BANNED = 'rgb(245, 197, 24)';
 const VIEWS = ['wallets', 'activity', 'treasury', 'developer', 'escrow'];
 const failures = [];
 
@@ -31,19 +34,38 @@ for (const view of VIEWS) {
   const bodyLen = (await page.evaluate(() => document.body.innerText.trim().length));
   if (bodyLen < 50) failures.push({ view, error: `near-blank body (${bodyLen} chars)` });
 
-  // AC-3/AC-5: yellow census across interactive elements
-  const yellowCount = await page.evaluate((Y) => {
-    let n = 0;
-    for (const el of document.querySelectorAll('a,button')) {
+  // AC-7: extended yellow census — all elements (img, svg, containers, interactive).
+  // Two separate counts: approved (#FFDA00) and banned (#F5C518), reported per element tag+class.
+  const census = await page.evaluate(({ approved, banned }) => {
+    const PROPS = ['backgroundColor', 'fill', 'borderColor', 'color'];
+    const approvedHits = [];
+    const bannedHits = [];
+    for (const el of document.querySelectorAll('*')) {
       const r = el.getBoundingClientRect();
-      if (r.width < 8 || r.height < 8) continue;
-      if (getComputedStyle(el).backgroundColor === Y) n++;
+      if (r.width < 4 || r.height < 4) continue;
+      const cs = getComputedStyle(el);
+      const tag = el.tagName.toLowerCase();
+      const cls = el.className && typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join(' ') : '';
+      for (const prop of PROPS) {
+        const val = cs[prop];
+        if (val === approved) { approvedHits.push({ tag, cls, prop }); break; }
+        if (val === banned)   { bannedHits.push({ tag, cls, prop }); break; }
+      }
     }
-    return n;
-  }, YELLOW);
+    return { approvedHits, bannedHits };
+  }, { approved: YELLOW_APPROVED, banned: YELLOW_BANNED });
+
+  const approvedCount = census.approvedHits.length;
+  const bannedCount   = census.bannedHits.length;
+
   const expected = view === 'wallets' ? 1 : 0;
-  if (yellowCount !== expected)
-    failures.push({ view, error: `yellow interactive count=${yellowCount}, expected ${expected}` });
+  if (approvedCount !== expected)
+    failures.push({ view, error: `approved-yellow count=${approvedCount}, expected ${expected}`, hits: census.approvedHits });
+  if (bannedCount !== 0)
+    failures.push({ view, error: `banned-yellow count=${bannedCount} (must be 0)`, hits: census.bannedHits });
+
+  console.log(`checked ${view}: approved-yellow=${approvedCount} banned-yellow=${bannedCount}` +
+    (census.approvedHits.length ? ` [approved: ${census.approvedHits.map(h => `${h.tag}.${h.cls}`).join(', ')}]` : ''));
 
   // White base
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -62,7 +84,7 @@ for (const view of VIEWS) {
     if (geo.side !== null && Math.abs(geo.side - 248) > 2) failures.push({ view, error: `sidebar ${geo.side}px != 248` });
     if (geo.top !== null && Math.abs(geo.top - 62) > 2) failures.push({ view, error: `topbar ${geo.top}px != 62` });
   }
-  console.log(`checked ${view}: yellow=${yellowCount} bg=${bg} body=${bodyLen}ch`);
+  console.log(`checked ${view}: bg=${bg} body=${bodyLen}ch`);
 }
 
 await browser.close();

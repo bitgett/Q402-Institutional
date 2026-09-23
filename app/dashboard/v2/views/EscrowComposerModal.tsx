@@ -404,7 +404,7 @@ function HowStep({ n, text }: { n: string; text: string }) {
           width: 18,
           height: 18,
           borderRadius: 999,
-          background: "rgba(245,197,24,.14)",
+          background: "rgba(255,218,0,.14)",
           color: v2.yellow,
           fontSize: 11,
           fontWeight: 700,
@@ -502,8 +502,8 @@ const inputStyle: React.CSSProperties = {
 const optionStyle: React.CSSProperties = { background: v2.inputFill, color: v2.text };
 
 const noteBox: React.CSSProperties = {
-  background: "rgba(245,197,24,.05)",
-  border: `1px solid rgba(245,197,24,.2)`,
+  background: "rgba(255,218,0,.05)",
+  border: `1px solid rgba(255,218,0,.2)`,
   borderRadius: 12,
   padding: "12px 14px",
 };

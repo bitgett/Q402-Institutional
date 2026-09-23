@@ -190,7 +190,7 @@ export function AgenticWalletOftBridgeModal({ walletAddress, walletId, ownerAddr
 
       {!result ? (
         <>
-          <div style={{ borderRadius: 10, border: "1px solid rgba(245,197,24,.2)", background: "rgba(245,197,24,.05)", padding: "10px 12px", fontSize: 12, lineHeight: 1.5, color: "rgba(226,232,240,0.78)" }}>
+          <div style={{ borderRadius: 10, border: "1px solid rgba(255,218,0,.2)", background: "rgba(255,218,0,.05)", padding: "10px 12px", fontSize: 12, lineHeight: 1.5, color: "rgba(226,232,240,0.78)" }}>
             USDT0 over LayerZero, delivered to your same address on {dstMeta.label}. Q402 adds no markup. You pay the LayerZero fee plus a small approval gas, both from your <span style={{ color: GOLD_TEXT }}>{srcMeta.native}</span> Gas Tank.
           </div>
 
@@ -245,7 +245,7 @@ export function AgenticWalletOftBridgeModal({ walletAddress, walletId, ownerAddr
             confirmStatus === "delivered" ? { color: "#8fd6f7", borderColor: "rgba(88,199,244,.34)", background: "rgba(88,199,244,.06)" }
             : confirmStatus === "failed" ? { color: "#fca5a5", borderColor: "rgba(248,113,113,.3)", background: "rgba(248,113,113,.05)" }
             : confirmStatus === "unknown" ? { color: "rgba(255,255,255,.7)", borderColor: "rgba(255,255,255,.15)" }
-            : { color: "#f9d64a", borderColor: "rgba(245,197,24,0.30)", background: "rgba(245,197,24,0.05)" }}>
+            : { color: "#f9d64a", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" }}>
             {confirmStatus === "delivered" ? "Delivered" : confirmStatus === "failed" ? "Failed" : confirmStatus === "unknown" ? "Still in flight, track on LayerZero Scan ↗" : "Bridging…"} · {srcMeta.label} → {dstMeta.label}
             {confirmStatus === "pending" && <div className="text-[10.5px] text-white/55 mt-1">LayerZero usually settles in 1-5 min. We&apos;ll keep checking.</div>}
           </div>

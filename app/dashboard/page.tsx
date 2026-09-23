@@ -33,7 +33,7 @@ import TrialActivationModal from "../components/TrialActivationModal";
 import ClaimWalletPrompt from "./ClaimWalletPrompt";
 import WrongWalletHardBlock from "./WrongWalletHardBlock";
 import DashboardV2 from "./v2/DashboardV2";
-import { BellIcon, CheckIcon, SparkIcon } from "./v2/logos";
+import { BellIcon, CheckIcon, SparkIcon, Q402Mark } from "./v2/logos";
 import {
   DashboardIdentityProvider,
   type DashboardIdentityValue,
@@ -692,9 +692,7 @@ export default function DashboardPage() {
         <div className="max-w-3xl mx-auto">
           <div className="flex items-center justify-between mb-6">
             <Link href="/" className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-md bg-yellow flex items-center justify-center shadow-[0_0_12px_rgba(245,197,24,0.35)]">
-                <span className="w-2.5 h-2.5 rounded-sm bg-navy/90" />
-              </span>
+              <Q402Mark surface="dark" size={24} />
               <span className="text-yellow font-bold text-base tracking-tight leading-none">Q402</span>
             </Link>
             <div className="flex items-center gap-3 text-xs text-white/45">
@@ -719,7 +717,7 @@ export default function DashboardPage() {
           <div className="mb-8 inline-flex items-center gap-1 bg-white/4 border border-white/10 rounded-full p-1">
             <button
               disabled
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold bg-yellow text-navy shadow-lg shadow-yellow/15 cursor-default"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold shadow-lg cursor-default"
             >
               <SparkIcon size={13} /> Free Trial
             </button>
@@ -739,7 +737,7 @@ export default function DashboardPage() {
 
           {/* Trial summary card — sponsored TX gauge + days left + chain badge */}
           <div className="rounded-2xl border border-yellow/25 p-6 mb-6"
-               style={{ background: "linear-gradient(135deg, rgba(245,197,24,0.06) 0%, rgba(85,230,165,0.05) 100%)" }}>
+               style={{ background: "linear-gradient(135deg, rgba(255,218,0,0.06) 0%, rgba(85,230,165,0.05) 100%)" }}>
             <div className="flex items-baseline justify-between mb-4">
               <div>
                 <div className="text-[10px] uppercase tracking-widest text-yellow font-bold mb-1">Sponsored TX</div>
@@ -760,13 +758,13 @@ export default function DashboardPage() {
                 className="h-full rounded-full transition-all"
                 style={{
                   width: `${creditsPct}%`,
-                  background: "linear-gradient(90deg, #F5C518, #55e6a5)",
+                  background: "linear-gradient(90deg, #FFDA00, #55e6a5)",
                 }}
               />
             </div>
             <div className="flex items-center gap-2 text-[11px] text-white/45">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-yellow animate-pulse" />
+                <span className="w-1.5 h-1.5 rounded-full animate-pulse" />
                 Active
               </span>
               <span className="text-white/20">·</span>
@@ -780,7 +778,7 @@ export default function DashboardPage() {
           <div className="rounded-2xl border border-white/10 p-6 mb-4" style={{ background: "rgba(255,255,255,0.03)" }}>
             <div className="flex items-center justify-between mb-2">
               <div className="text-[10px] uppercase tracking-widest text-white/45 font-semibold">Trial API Key</div>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-yellow bg-yellow/15 border border-yellow/40 rounded-sm px-1.5 py-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-widest border rounded-sm px-1.5 py-0.5">
                 {getTrialChainLabel()}
               </span>
             </div>
@@ -796,7 +794,7 @@ export default function DashboardPage() {
                   setTimeout(() => setSessionLiveCopied(false), 2000);
                 }}
                 disabled={!sessionTrial.apiKey}
-                className="text-xs px-3 py-1.5 rounded-md bg-white/5 hover:bg-yellow/15 hover:text-yellow text-white/60 transition-colors disabled:opacity-40"
+                className="text-xs px-3 py-1.5 rounded-md bg-white/5 text-white/60 transition-colors disabled:opacity-40"
               >
                 {sessionLiveCopied ? "Copied!" : "Copy"}
               </button>
@@ -823,7 +821,7 @@ export default function DashboardPage() {
                   setTimeout(() => setSessionSandboxCopied(false), 2000);
                 }}
                 disabled={!sessionTrial.sandboxApiKey}
-                className="text-xs px-3 py-1.5 rounded-md bg-white/5 hover:bg-yellow/15 hover:text-yellow text-white/60 transition-colors disabled:opacity-40"
+                className="text-xs px-3 py-1.5 rounded-md bg-white/5 text-white/60 transition-colors disabled:opacity-40"
               >
                 {sessionSandboxCopied ? "Copied!" : "Copy"}
               </button>
@@ -841,7 +839,7 @@ export default function DashboardPage() {
               (c) pure email-only:  no wallet connected yet */}
           {emailSession.address ? (
             <div className="rounded-2xl border border-yellow/25 p-6 mb-6"
-                 style={{ background: "linear-gradient(135deg, rgba(245,197,24,0.06) 0%, rgba(255,255,255,0.02) 100%)" }}>
+                 style={{ background: "linear-gradient(135deg, rgba(255,218,0,0.06) 0%, rgba(255,255,255,0.02) 100%)" }}>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-[10px] uppercase tracking-widest text-yellow font-bold">Wallet bound</span>
                 <span className="font-mono text-[11px] text-white/55">
@@ -854,14 +852,14 @@ export default function DashboardPage() {
               </p>
               <button
                 onClick={() => setShowWalletConnectFromEmail(true)}
-                className="inline-block bg-yellow text-navy font-bold text-sm px-6 py-2.5 rounded-full hover:bg-yellow-hover transition-colors"
+                className="inline-block font-bold text-sm px-6 py-2.5 rounded-full transition-colors"
               >
                 Reconnect wallet →
               </button>
             </div>
           ) : isConnected && address ? (
             <div className="rounded-2xl border border-yellow/20 p-6 mb-6"
-                 style={{ background: "linear-gradient(135deg, rgba(245,197,24,0.04) 0%, rgba(255,255,255,0.02) 100%)" }}>
+                 style={{ background: "linear-gradient(135deg, rgba(255,218,0,0.04) 0%, rgba(255,255,255,0.02) 100%)" }}>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-[10px] uppercase tracking-widest text-yellow font-bold">Skip mode — trial only</span>
               </div>
@@ -871,7 +869,7 @@ export default function DashboardPage() {
               </p>
               <button
                 onClick={() => setSkipClaimPrompt(false)}
-                className="inline-block bg-yellow text-navy font-bold text-sm px-6 py-2.5 rounded-full hover:bg-yellow-hover transition-colors"
+                className="inline-block font-bold text-sm px-6 py-2.5 rounded-full transition-colors"
               >
                 Bind {address.slice(0, 6)}…{address.slice(-4)} permanently →
               </button>
@@ -1164,7 +1162,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setWantsBind(true)}
-              style={{ border: 0, background: "#F5C518", color: "#101722", fontWeight: 700, fontSize: 13, padding: "8px 12px", borderRadius: 9, cursor: "pointer", whiteSpace: "nowrap" }}
+              style={{ border: 0, background: "#FFDA00", color: "#101722", fontWeight: 700, fontSize: 13, padding: "8px 12px", borderRadius: 9, cursor: "pointer", whiteSpace: "nowrap" }}
             >
               Bind wallet
             </button>
@@ -1257,7 +1255,7 @@ export default function DashboardPage() {
               <button
                 onClick={saveAlertEmail}
                 disabled={alertSaving || !address || !alertEmailInput}
-                className="flex-1 bg-yellow text-navy font-bold text-sm py-3 rounded-full hover:bg-yellow-hover transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                className="flex-1 font-bold text-sm py-3 rounded-full transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {alertSaving ? (
                   "Saving…"
