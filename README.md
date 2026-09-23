@@ -143,11 +143,45 @@ A real login (magic-link + wallet signing) is not automatable. For QA and the
 scroll-harness, set a secret in your local `.env.local` and mint a synthetic
 session with a single HTTP call:
 
-**Local dev server** (the mode the pipeline uses — no Vercel config needed):
+**Local prod build** (used for the authed-console census — `scripts/authed-console-check.mjs`):
+
+To exercise `DashboardV2` (not just the trial/identity-state screen), four variables are
+required plus a local Redis + Upstash-compatible HTTP proxy. Missing any one of them causes
+`custodialState` to settle at `"error"` and the dashboard falls back to the trial screen.
 
 ```bash
-# .env.local
-E2E_TEST_SESSION_SECRET=any-random-string
+# 1. Start the Upstash-compatible HTTP proxy (implements the @vercel/kv REST protocol):
+KV_REST_API_URL=http://localhost:8079 KV_REST_API_TOKEN=mock node scripts/upstash-mock.mjs &
+
+# 2. .env.local — all four variables are required:
+VERCEL_ENV=preview                          # enables the test-session endpoint on prod build
+NEXT_PUBLIC_CUSTODIAL_ONBOARDING_ENABLED=1  # enables the custodial wallet feature flag
+E2E_TEST_SESSION_SECRET=$(openssl rand -hex 32)   # self-generated local value; not issued to you
+KEY_ENCRYPTION_KEY=$(openssl rand -hex 32)         # AES-256 master key for the keystore (32 bytes hex)
+KV_REST_API_URL=http://localhost:8079        # point @vercel/kv at the local proxy above
+KV_REST_API_TOKEN=mock
+
+# 3. Build and start:
+npm run build   # NEXT_PUBLIC_* is baked in at build time; must have .env.local present
+npm run start
+
+# 4. Mint a session and run the census:
+curl -c cookies.txt "http://localhost:3000/api/test-session?secret=<your-E2E_TEST_SESSION_SECRET>"
+E2E_TEST_SESSION_SECRET=<your-secret> BASE_URL=http://localhost:3000 node scripts/authed-console-check.mjs
+```
+
+**Local dev server** (simpler, no `VERCEL_ENV` needed — `NODE_ENV=development` enables the endpoint):
+
+```bash
+# .env.local (minimum for dev server — same four vars still needed for DashboardV2 census)
+NEXT_PUBLIC_CUSTODIAL_ONBOARDING_ENABLED=1
+E2E_TEST_SESSION_SECRET=any-random-string    # self-generated; not issued to you
+KEY_ENCRYPTION_KEY=$(openssl rand -hex 32)
+KV_REST_API_URL=http://localhost:8079
+KV_REST_API_TOKEN=mock
+
+# Start Upstash proxy, then:
+npm run dev
 
 # mint a session (sets q402_sid cookie; browser/curl preserves it automatically)
 curl -c cookies.txt "http://localhost:3000/api/test-session?secret=any-random-string"
