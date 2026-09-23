@@ -284,7 +284,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
               cycle, so the position balances + total are incomplete. Surface it
               instead of passing a partial sum off as the full total. */}
           {partialRead && (
-            <div className="text-[11px] text-amber-300/80 mb-2 pb-2 border-b" style={{ borderColor: "rgba(247,202,22,0.12)" }}>
+            <div className="text-[11px] text-amber-300/80 mb-2 pb-2 border-b" style={{ borderColor: "rgba(255,218,0,0.12)" }}>
               Couldn&apos;t read {unreadableChains.length} chain
               {unreadableChains.length === 1 ? "" : "s"} ({unreadableChains.map(chainLabel).join(", ")}) —
               total may be incomplete. Refresh to retry.
@@ -476,7 +476,7 @@ function AgenticWalletEarnActions({
   }
 
   const inputStyle = { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)" } as const;
-  const segSel = { background: "rgba(247,202,22,0.14)", color: "#f9d64a", border: "1px solid rgba(247,202,22,0.35)" } as const;
+  const segSel = { background: "rgba(255,218,0,0.14)", color: "#FFDA00", border: "1px solid rgba(255,218,0,0.35)" } as const;
   const segUnsel = { background: "rgba(255,255,255,0.02)", color: "rgba(255,255,255,0.55)", border: "1px solid rgba(255,255,255,0.07)" } as const;
 
   // Chain groups for the selectable list (one compact row per market).
@@ -532,15 +532,15 @@ function AgenticWalletEarnActions({
                       onClick={() => selectRow(r)}
                       className="w-full flex items-center gap-2 px-2.5 py-1 rounded-lg border transition-colors text-left"
                       style={sel
-                        ? { background: "rgba(247,202,22,0.12)", borderColor: "rgba(247,202,22,0.38)" }
+                        ? { background: "rgba(255,218,0,0.12)", borderColor: "rgba(255,218,0,0.38)" }
                         : { background: "transparent", borderColor: "transparent" }}
                     >
                       {/* radio */}
                       <span
                         className="w-3 h-3 rounded-full shrink-0 grid place-items-center"
-                        style={{ border: sel ? "1.5px solid #f9d64a" : "1.5px solid rgba(255,255,255,0.25)" }}
+                        style={{ border: sel ? "1.5px solid #FFDA00" : "1.5px solid rgba(255,255,255,0.25)" }}
                       >
-                        {sel && <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#f9d64a" }} />}
+                        {sel && <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#FFDA00" }} />}
                       </span>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={`/${r.asset.toLowerCase()}.svg`} alt={r.asset} width={17} height={17} className="rounded-full shrink-0" />

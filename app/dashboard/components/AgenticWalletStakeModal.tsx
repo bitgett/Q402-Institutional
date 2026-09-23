@@ -271,9 +271,9 @@ export function AgenticWalletStakeModal({
                   fontSize: 12,
                   fontWeight: 700,
                   cursor: maxAvail > 0 ? "pointer" : "not-allowed",
-                  color: useMax ? "#101722" : "#f9d64a",
-                  background: useMax ? "#F5C518" : "rgba(247,202,22,.12)",
-                  border: `1px solid ${useMax ? "#F5C518" : "rgba(247,202,22,.34)"}`,
+                  color: useMax ? "#ffffff" : "#0F1D35",
+                  background: useMax ? "#0F1D35" : "transparent",
+                  border: `1px solid ${useMax ? "#0F1D35" : "rgba(15,29,53,.3)"}`,
                 }}
               >
                 Max
@@ -282,14 +282,14 @@ export function AgenticWalletStakeModal({
           </Field>
 
           {stakeAmt > 0 && (
-            <div style={{ borderRadius: 11, border: "1px solid rgba(247,202,22,.22)", background: "linear-gradient(135deg, rgba(247,202,22,.07), rgba(15,29,53,.04))", padding: "11px 13px", display: "grid", gap: 7 }}>
+            <div style={{ borderRadius: 11, border: "1px solid rgba(255,218,0,.22)", background: "linear-gradient(135deg, rgba(255,218,0,.07), rgba(15,29,53,.04))", padding: "11px 13px", display: "grid", gap: 7 }}>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
                 <span style={{ fontSize: 12, color: "rgba(255,255,255,.6)" }}>Estimated reward</span>
                 <span style={{ fontSize: 13, fontWeight: 700, color: "#6ee7b7" }}>+{fmtQ(estReward)} Q</span>
               </div>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", paddingTop: 6, borderTop: "1px solid rgba(255,255,255,.07)" }}>
                 <span style={{ fontSize: 12, color: "rgba(255,255,255,.6)" }}>Total at maturity ({tier.lockDays}d)</span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "#f9d64a" }}>{fmtQ(stakeAmt + estReward)} Q</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: "#FFDA00" }}>{fmtQ(stakeAmt + estReward)} Q</span>
               </div>
             </div>
           )}
@@ -344,7 +344,7 @@ export function AgenticWalletStakeModal({
                       onClick={() => unstake([p.ith])}
                       disabled={busy}
                       className="transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      style={{ flexShrink: 0, padding: "3px 11px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", color: "#101722", background: "#F5C518", border: "1px solid #F5C518" }}
+                      style={{ flexShrink: 0, padding: "3px 11px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", color: "#0F1D35", background: "transparent", border: "1px solid #0F1D35" }}
                     >
                       Unstake
                     </button>

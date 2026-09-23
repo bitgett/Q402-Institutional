@@ -630,7 +630,7 @@ export function AgenticWalletBridgeModal({
           {quoteError && <div style={{ fontSize: 12, color: "rgba(252,165,165,.85)" }}>{quoteError}</div>}
 
           {quote && (
-            <div style={{ borderRadius: 12, border: "1px solid rgba(247,202,22,.3)", background: "rgba(247,202,22,.06)", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ borderRadius: 12, border: "1px solid rgba(255,218,0,.3)", background: "rgba(255,218,0,.06)", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".09em", fontWeight: 600, color: GOLD_TEXT }}>CCIP fee quote</div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <FeeCell label="LINK" whole={quote.fee.link.whole} usd={quote.fee.link.usd} highlighted={feeToken === "LINK"} recommended={quote.recommended === "link"} />
@@ -741,7 +741,7 @@ function BridgeResult({
   const statusInlineStyle: CSSProperties =
     confirmStatus === "delivered" ? { color: "#6ee7b7", borderColor: "rgba(28,124,84,.34)", background: "rgba(28,124,84,.06)" }
     : confirmStatus === "failed" || confirmStatus === "unknown" ? {}
-    : { color: "#f9d64a", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" };
+    : { color: "#FFDA00", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" };
 
   return (
     <div className="space-y-3">

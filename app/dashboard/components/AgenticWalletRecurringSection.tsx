@@ -279,9 +279,9 @@ export function AgenticWalletRecurringSection({
           disabled={walletArchived || !hasMultichainScope}
           className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           style={{
-            background: "rgba(247,202,22,0.14)",
-            color: "#f9d64a",
-            border: "1px solid rgba(247,202,22,0.38)",
+            background: "rgba(255,218,0,0.14)",
+            color: "#FFDA00",
+            border: "1px solid rgba(255,218,0,0.38)",
           }}
           title={
             walletArchived
@@ -336,7 +336,7 @@ export function AgenticWalletRecurringSection({
               >
                 <span
                   className="grid place-items-center rounded-md shrink-0"
-                  style={{ width: 28, height: 28, background: "rgba(247,202,22,0.10)" }}
+                  style={{ width: 28, height: 28, background: "rgba(255,218,0,0.10)" }}
                 >
                   <Icon className="w-4 h-4 text-emerald-300" />
                 </span>

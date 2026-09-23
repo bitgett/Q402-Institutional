@@ -223,7 +223,7 @@ export function AgenticWalletOftBridgeModal({ walletAddress, walletId, ownerAddr
           {quoteError && <div style={{ fontSize: 12, color: "rgba(252,165,165,.85)" }}>{quoteError}</div>}
 
           {quote && (
-            <div style={{ borderRadius: 12, border: "1px solid rgba(247,202,22,.3)", background: "rgba(247,202,22,.06)", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ borderRadius: 12, border: "1px solid rgba(255,218,0,.3)", background: "rgba(255,218,0,.06)", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".09em", fontWeight: 600, color: GOLD_TEXT }}>LayerZero fee quote</div>
               <div className="flex items-center justify-between text-sm">
                 <span className="text-white/65">Fee ({srcMeta.native})</span>
@@ -245,7 +245,7 @@ export function AgenticWalletOftBridgeModal({ walletAddress, walletId, ownerAddr
             confirmStatus === "delivered" ? { color: "#6ee7b7", borderColor: "rgba(28,124,84,.34)", background: "rgba(28,124,84,.06)" }
             : confirmStatus === "failed" ? { color: "#fca5a5", borderColor: "rgba(248,113,113,.3)", background: "rgba(248,113,113,.05)" }
             : confirmStatus === "unknown" ? { color: "rgba(255,255,255,.7)", borderColor: "rgba(255,255,255,.15)" }
-            : { color: "#f9d64a", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" }}>
+            : { color: "#FFDA00", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" }}>
             {confirmStatus === "delivered" ? "Delivered" : confirmStatus === "failed" ? "Failed" : confirmStatus === "unknown" ? "Still in flight, track on LayerZero Scan ↗" : "Bridging…"} · {srcMeta.label} → {dstMeta.label}
             {confirmStatus === "pending" && <div className="text-[10.5px] text-white/55 mt-1">LayerZero usually settles in 1-5 min. We&apos;ll keep checking.</div>}
           </div>

@@ -17,12 +17,12 @@ import { useModalEscape } from "./useModalEscape";
 import { v2, fs } from "../v2/theme";
 
 // ── brand-locked palette (kit-local) ────────────────────────────────────────
-export const GOLD = v2.yellow; // #F5C518
-export const GOLD_TEXT = "#f9d64a";
+export const GOLD = v2.yellow; // #FFDA00
+export const GOLD_TEXT = v2.yellow;
 export const CYAN = v2.cyan; // #2563EB (blue accent)
-const GOLD_SOFT = "rgba(247,202,22,.12)";
-const GOLD_LINE = "rgba(247,202,22,.34)";
-const GOLD_BORDER = "rgba(247,202,22,.22)";
+const GOLD_SOFT = "rgba(255,218,0,.12)";
+const GOLD_LINE = "rgba(255,218,0,.34)";
+const GOLD_BORDER = "rgba(255,218,0,.22)";
 const PANEL = "#0c1829";
 export const INPUT_FILL = "#07111f";
 const HAIR = v2.line; // rgba(255,255,255,.085)
@@ -236,7 +236,7 @@ export function Segmented<V extends string | number>({
             {o.sub != null ? (
               <span style={{ minWidth: 0, lineHeight: 1.25 }}>
                 <span style={{ display: "block", fontWeight: 600 }}>{o.label}</span>
-                <span style={{ display: "block", fontSize: fs.micro, color: active ? "rgba(249,214,74,.7)" : v2.muted2 }}>{o.sub}</span>
+                <span style={{ display: "block", fontSize: fs.micro, color: active ? "rgba(255,218,0,.7)" : v2.muted2 }}>{o.sub}</span>
               </span>
             ) : (
               o.label
@@ -295,7 +295,7 @@ export function GhostButton({ onClick, disabled, children, tone = "neutral" }: {
 
 const ALERT: Record<"info" | "warn" | "error" | "success", { border: string; bg: string; text: string }> = {
   info: { border: "rgba(37,99,235,.28)", bg: "rgba(37,99,235,.06)", text: "#bfdbfe" },
-  warn: { border: "rgba(247,202,22,.30)", bg: "rgba(247,202,22,.06)", text: "#f4d98a" },
+  warn: { border: "rgba(255,218,0,.30)", bg: "rgba(255,218,0,.06)", text: "#f4d98a" },
   error: { border: "rgba(248,113,113,.32)", bg: "rgba(248,113,113,.06)", text: "#fecaca" },
   success: { border: "rgba(28,124,84,.34)", bg: "rgba(28,124,84,.07)", text: "#6ee7b7" },
 };
