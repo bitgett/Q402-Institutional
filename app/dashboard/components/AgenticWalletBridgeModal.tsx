@@ -739,7 +739,7 @@ function BridgeResult({
     : confirmStatus === "unknown" ? "text-white/70 border-white/15 bg-white/[0.02]"
     : "";
   const statusInlineStyle: CSSProperties =
-    confirmStatus === "delivered" ? { color: "#8fd6f7", borderColor: "rgba(88,199,244,.34)", background: "rgba(88,199,244,.06)" }
+    confirmStatus === "delivered" ? { color: "#6ee7b7", borderColor: "rgba(28,124,84,.34)", background: "rgba(28,124,84,.06)" }
     : confirmStatus === "failed" || confirmStatus === "unknown" ? {}
     : { color: "#f9d64a", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" };
 

@@ -242,7 +242,7 @@ export function AgenticWalletOftBridgeModal({ walletAddress, walletId, ownerAddr
       ) : (
         <div className="space-y-3">
           <div className="rounded-md border px-3 py-2 text-sm" style={
-            confirmStatus === "delivered" ? { color: "#8fd6f7", borderColor: "rgba(88,199,244,.34)", background: "rgba(88,199,244,.06)" }
+            confirmStatus === "delivered" ? { color: "#6ee7b7", borderColor: "rgba(28,124,84,.34)", background: "rgba(28,124,84,.06)" }
             : confirmStatus === "failed" ? { color: "#fca5a5", borderColor: "rgba(248,113,113,.3)", background: "rgba(248,113,113,.05)" }
             : confirmStatus === "unknown" ? { color: "rgba(255,255,255,.7)", borderColor: "rgba(255,255,255,.15)" }
             : { color: "#f9d64a", borderColor: "rgba(255,218,0,0.30)", background: "rgba(255,218,0,0.05)" }}>

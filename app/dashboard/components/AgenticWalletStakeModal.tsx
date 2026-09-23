@@ -282,10 +282,10 @@ export function AgenticWalletStakeModal({
           </Field>
 
           {stakeAmt > 0 && (
-            <div style={{ borderRadius: 11, border: "1px solid rgba(247,202,22,.22)", background: "linear-gradient(135deg, rgba(247,202,22,.07), rgba(88,199,244,.04))", padding: "11px 13px", display: "grid", gap: 7 }}>
+            <div style={{ borderRadius: 11, border: "1px solid rgba(247,202,22,.22)", background: "linear-gradient(135deg, rgba(247,202,22,.07), rgba(15,29,53,.04))", padding: "11px 13px", display: "grid", gap: 7 }}>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
                 <span style={{ fontSize: 12, color: "rgba(255,255,255,.6)" }}>Estimated reward</span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "#8fd6f7" }}>+{fmtQ(estReward)} Q</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: "#6ee7b7" }}>+{fmtQ(estReward)} Q</span>
               </div>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", paddingTop: 6, borderTop: "1px solid rgba(255,255,255,.07)" }}>
                 <span style={{ fontSize: 12, color: "rgba(255,255,255,.6)" }}>Total at maturity ({tier.lockDays}d)</span>

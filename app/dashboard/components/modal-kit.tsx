@@ -5,7 +5,7 @@
  * action modals. ONE shell (portal + navy backdrop + 3-zone panel: pinned
  * header / scrollable body / pinned footer), ONE gold CTA, and a shared
  * Field / Segmented / Alert vocabulary. Palette is brand-locked: navy + gold
- * (#F5C518) + cyan (#58c7f4) + red. NO green, NO emoji, NO em-dash.
+ * (#FFDA00) + blue (#2563EB) + red. NO green, NO emoji, NO em-dash.
  *
  * Every Agentic*Modal renders through <ModalShell> so the whole action
  * surface reads as one product instead of six bolted-together dialogs.
@@ -19,7 +19,7 @@ import { v2, fs } from "../v2/theme";
 // ── brand-locked palette (kit-local) ────────────────────────────────────────
 export const GOLD = v2.yellow; // #F5C518
 export const GOLD_TEXT = "#f9d64a";
-export const CYAN = v2.cyan; // #58c7f4
+export const CYAN = v2.cyan; // #2563EB (blue accent)
 const GOLD_SOFT = "rgba(247,202,22,.12)";
 const GOLD_LINE = "rgba(247,202,22,.34)";
 const GOLD_BORDER = "rgba(247,202,22,.22)";
@@ -291,13 +291,13 @@ export function GhostButton({ onClick, disabled, children, tone = "neutral" }: {
   );
 }
 
-// ── AlertBox — info / warn / error / success (cyan, never green) ─────────────
+// ── AlertBox — info / warn / error / success ──────────────────────────────────
 
 const ALERT: Record<"info" | "warn" | "error" | "success", { border: string; bg: string; text: string }> = {
-  info: { border: "rgba(88,199,244,.28)", bg: "rgba(88,199,244,.06)", text: "#bfe6fb" },
+  info: { border: "rgba(37,99,235,.28)", bg: "rgba(37,99,235,.06)", text: "#bfdbfe" },
   warn: { border: "rgba(247,202,22,.30)", bg: "rgba(247,202,22,.06)", text: "#f4d98a" },
   error: { border: "rgba(248,113,113,.32)", bg: "rgba(248,113,113,.06)", text: "#fecaca" },
-  success: { border: "rgba(88,199,244,.34)", bg: "rgba(88,199,244,.07)", text: "#8fd6f7" },
+  success: { border: "rgba(28,124,84,.34)", bg: "rgba(28,124,84,.07)", text: "#6ee7b7" },
 };
 
 export function AlertBox({ variant = "info", children, action }: { variant?: "info" | "warn" | "error" | "success"; children: ReactNode; action?: ReactNode }) {

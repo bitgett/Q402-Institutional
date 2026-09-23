@@ -4,14 +4,16 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 
-const BANNED_HEX = ['0b1220', '05070a'];
+const BANNED_HEX = ['0b1220', '05070a', '58c7f4', '747fff'];
 
 // Decimal rgb/rgba forms of banned colors.
 // Each entry is [label, regex] — whitespace-tolerant so "245, 197, 24" is also caught.
 const BANNED_DECIMAL: Array<[string, RegExp]> = [
-  ['#F5C518 (245,197,24)', /rgba?\(\s*245\s*,\s*197\s*,\s*24[\s,)]/],
-  ['#0B1220 (11,18,32)',   /rgba?\(\s*11\s*,\s*18\s*,\s*32[\s,)]/],
-  ['#05070A (5,7,10)',     /rgba?\(\s*5\s*,\s*7\s*,\s*10[\s,)]/],
+  ['#F5C518 (245,197,24)',  /rgba?\(\s*245\s*,\s*197\s*,\s*24[\s,)]/],
+  ['#0B1220 (11,18,32)',    /rgba?\(\s*11\s*,\s*18\s*,\s*32[\s,)]/],
+  ['#05070A (5,7,10)',      /rgba?\(\s*5\s*,\s*7\s*,\s*10[\s,)]/],
+  ['#58C7F4 (88,199,244)',  /rgba?\(\s*88\s*,\s*199\s*,\s*244[\s,)]/],
+  ['#747FFF (116,127,255)', /rgba?\(\s*116\s*,\s*127\s*,\s*255[\s,)]/],
 ];
 
 function collectSourceFiles(dir: string): string[] {

@@ -1390,7 +1390,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       }
                       style={{ ...styles.actionTile, ...(demoMode || archived ? styles.tileDisabled : null) }}
                     >
-                      <span style={{ ...styles.tileIcon, background: "rgba(88,199,244,.1)" }}><WithdrawGlyph size={16} color={v2.cyan} /></span>
+                      <span style={{ ...styles.tileIcon, background: "rgba(15,29,53,.1)" }}><WithdrawGlyph size={16} color={v2.muted} /></span>
                       <span style={styles.tileLabel}>Withdraw</span>
                       <span style={styles.tileSub}>Sweep out</span>
                     </button>
@@ -1403,7 +1403,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       title={demoMode ? "Connect your wallet" : undefined}
                       style={{ ...styles.actionTile, ...(demoMode || archived ? styles.tileDisabled : null) }}
                     >
-                      <span style={{ ...styles.tileIcon, background: "rgba(88,199,244,.1)" }}><ReceiveGlyph size={16} color={v2.cyan} /></span>
+                      <span style={{ ...styles.tileIcon, background: "rgba(15,29,53,.1)" }}><ReceiveGlyph size={16} color={v2.muted} /></span>
                       <span style={styles.tileLabel}>Receive</span>
                       <span style={styles.tileSub}>Show address</span>
                     </button>
@@ -1431,7 +1431,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       style={{ ...styles.actionTile, ...(demoMode || archived || !(multichainActive || trialBatchAvailable) ? styles.tileDisabled : null) }}
                     >
                       {!demoMode && !multichainActive && !trialBatchAvailable && <span style={styles.paidChip}>Paid</span>}
-                      <span style={{ ...styles.tileIcon, background: "rgba(88,199,244,.1)" }}><BatchGlyph size={16} color={v2.cyan} /></span>
+                      <span style={{ ...styles.tileIcon, background: "rgba(15,29,53,.1)" }}><BatchGlyph size={16} color={v2.muted} /></span>
                       <span style={styles.tileLabel}>Batch</span>
                       <span style={styles.tileSub}>{multichainActive ? "Up to 20" : "Up to 5"}</span>
                     </button>

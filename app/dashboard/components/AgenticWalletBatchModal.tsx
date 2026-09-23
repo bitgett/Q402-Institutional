@@ -194,7 +194,7 @@ export function AgenticWalletBatchModal({
           {(resp.results ?? []).map((r, i) => (
             <div
               key={`${r.to}-${i}`}
-              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12, borderRadius: 10, padding: "8px 11px", border: `1px solid ${r.ok ? "rgba(88,199,244,.24)" : "rgba(248,113,113,.26)"}`, background: r.ok ? "rgba(88,199,244,.06)" : "rgba(248,113,113,.05)" }}
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12, borderRadius: 10, padding: "8px 11px", border: `1px solid ${r.ok ? "rgba(28,124,84,.28)" : "rgba(248,113,113,.26)"}`, background: r.ok ? "rgba(28,124,84,.06)" : "rgba(248,113,113,.05)" }}
             >
               <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: "rgba(255,255,255,.75)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {r.to.slice(0, 8)}…{r.to.slice(-4)} · {r.amount} {token}
