@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-// @ts-expect-error — .mjs module, no type declaration needed for tests
 import { checkContentIntegrity } from "../scripts/content-integrity.mjs";
 
 interface Rect { top: number; right: number; bottom: number; left: number; width: number; height: number }
@@ -53,7 +52,7 @@ function el(overrides: Partial<ElementDescriptor> = {}): ElementDescriptor {
   };
 }
 
-function run(elements: ElementDescriptor[], opts?: Record<string, unknown>): Finding[] {
+function run(elements: ElementDescriptor[], opts = {}): Finding[] {
   return checkContentIntegrity(elements, opts) as Finding[];
 }
 

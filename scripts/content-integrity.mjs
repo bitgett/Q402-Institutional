@@ -46,10 +46,7 @@
 
 /**
  * @param {object[]} elements  Array of ElementDescriptor objects.
- * @param {object}   opts
- * @param {string[]} opts.allowlist      Keys that bypass all checks.
- * @param {number}   opts.widthBand      Current viewport width (number).
- * @param {number[]} opts.tileLabelWidths Widths at which tile-label hard assertion fires.
+ * @param {{ allowlist?: string[], widthBand?: number, tileLabelWidths?: number[] }} [opts]
  * @returns {object[]} Array of Finding objects.
  */
 export function checkContentIntegrity(elements, opts = {}) {
