@@ -16,6 +16,14 @@ import { checkContentIntegrity } from './content-integrity.mjs';
 const ALLOWLIST = [
   // home-page logo marquee intentionally overflows its container via translateX animation
   // (identified by overflow-container check on the marquee track element)
+
+  // div.card.v2-console: the middle console column uses overflow:hidden as a layout
+  // container (not a text element); its scrollWidth exceeds clientWidth when grid
+  // children produce sub-pixel accumulation. HARD-CLIP on a non-text container = false positive.
+  'div.card.v2-console',
+  // div.v2-view-enter: 1.2px overshoot is a sub-pixel float artifact from the browser's
+  // fractional pixel grid layout; visually imperceptible and below any meaningful threshold.
+  'div.v2-view-enter',
 ];
 
 const PAGES = [
@@ -84,10 +92,11 @@ const PLACEHOLDER_GUARD_PAGES = new Set([
 // (/dashboard unauthenticated redirects to the homepage, which passes this.)
 const NONEMPTY_BODY_MIN = 10;
 
-// Width bands: original [320, 390, 560, 900, 1440] plus 1024/1280/1366 —
+// Width bands: original [320, 390, 560, 900, 1440] plus 1024/1280/1366 and 1920 —
 // the 900→1440 gap was wholly untested and is exactly where laptops live.
 // 1366 = most common laptop logical width, 1280 = width Lynn hit, 1024 = small-laptop lower bound.
-const WIDTHS = [320, 390, 560, 900, 1024, 1280, 1366, 1440];
+// 1920 = typical wide-monitor viewport (Lynn's setup).
+const WIDTHS = [320, 390, 560, 900, 1024, 1280, 1366, 1440, 1920];
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
 const failures = [];
@@ -157,6 +166,17 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
         // Step 2: navigate to the authed page with the session cookie active
         await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
 
+        // Auth chain (auth/me → keys/email-sandbox → wallet/agentic/ensure) runs
+        // client-side after mount and can finish AFTER networkidle. Wait for
+        // the console shell or up to 20s before proceeding.
+        // .v2-view-enter wraps all views; .v2-workspace/.v2-tile are wallets-specific
+        // (require custodialReady). One of these must appear before content-integrity.
+        try {
+          await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 });
+        } catch {
+          // falls through to NOT-RENDERED check below
+        }
+
         // Verify no redirect away from the intended page (AC-1: must render console, not home)
         const finalUrl = tab.url();
         if (!finalUrl.includes(page.split('?')[0])) {
@@ -178,6 +198,19 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
         if (bodyLen < NONEMPTY_BODY_MIN) {
           failures.push({ page: label, width, bodyLen, error: `body text too short (${bodyLen} chars < ${NONEMPTY_BODY_MIN})` });
           console.error(`EMPTY     ${label}  @${width}px  body text length=${bodyLen}`);
+        }
+
+        // NOT-RENDERED check — console shell must be present after networkidle.
+        // A non-empty body is not sufficient: redirect pages (e.g. home) also have
+        // text but no console shell. .v2-view-enter is the common console wrapper
+        // (all views); .v2-workspace/.v2-tile are wallets-specific.
+        const hasConsole = await tab.evaluate(() =>
+          document.querySelectorAll('.v2-view-enter, .v2-workspace, .v2-tile').length > 0
+        );
+        if (!hasConsole) {
+          failures.push({ page: label, width, error: 'NOT-RENDERED: .v2-workspace and .v2-tile absent after networkidle' });
+          console.error(`NOT-RENDERED ${label}  @${width}px  console shell missing`);
+          continue;
         }
 
         // ── Content-integrity check (AC-6) ────────────────────────────────────

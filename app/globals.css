@@ -502,7 +502,7 @@ img { display: block; max-width: 100%; }
 .v2-hero:not(:disabled):hover { filter: brightness(1.05); }
 .v2-hero:not(:disabled):active, .v2-tile:not(:disabled):active { transform: translateY(1px) scale(.995); }
 
-@media (max-width: 1080px) {
+@media (max-width: 1439px) {
   .v2-workspace { grid-template-columns: 200px minmax(0,1fr) !important; }
   .v2-view-shell { grid-template-columns: 200px minmax(0,1fr) !important; }
   .v2-right { grid-column: 1 / -1 !important; display: grid !important; grid-template-columns: repeat(3,1fr) !important; gap: 12px; }

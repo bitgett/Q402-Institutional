@@ -16,7 +16,7 @@
     "agentic-wallet"
   ],
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint .",
@@ -25,6 +25,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.122.0",
     "@coinbase/cdp-sdk": "^1.55.0",
     "@redstone-finance/sdk": "^0.9.0",
     "@vercel/kv": "^3.0.0",
@@ -34,15 +35,13 @@
     "ox": "^1.7.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
-    "viem": "^2.47.1",
-    "@anthropic-ai/sdk": "^0.122.0"
+    "viem": "^2.47.1"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",
-    "playwright": "^1.50.0",
     "@testing-library/react": "^16.3.2",
-    "@types/node": "^20",
-    "@types/react": "^19.2.14",
+    "@types/node": "20.19.43",
+    "@types/react": "19.3.0",
     "@types/react-dom": "^19.2.3",
     "@vitest/coverage-v8": "^4.1.4",
     "eslint": "^9.39.4",
@@ -52,7 +51,7 @@
     "postcss": "^8.5.23",
     "solc": "^0.8.20",
     "tailwindcss": "^3.4.1",
-    "typescript": "^5",
+    "typescript": "5.9.3",
     "vitest": "^4.1.4"
   },
   "overrides": {

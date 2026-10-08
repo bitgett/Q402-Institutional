@@ -1210,11 +1210,11 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                     lineHeight: 1.55,
                   }}
                 >
-                  <strong>
+                  <strong style={{ display: "block", marginBottom: 3 }}>
                     {custodialTrialExpired
                       ? "This account's free trial has ended."
                       : `You've used all ${TRIAL_CREDITS.toLocaleString()} sponsored transactions.`}
-                  </strong>{" "}
+                  </strong>
                   <span style={{ color: v2.muted }}>
                     Sending is disabled, so don&apos;t deposit into this wallet — a
                     balance here can&apos;t be moved. Each account gets one trial;{" "}
@@ -2569,8 +2569,8 @@ const styles: Record<string, React.CSSProperties> = {
     background: "rgba(15,29,53,.14)",
     color: "#0F1D35",
   },
-  heroTitle: { fontSize: fs.cardTitle, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.12, whiteSpace: "nowrap" },
-  heroSub: { fontSize: fs.label, fontWeight: 600, opacity: 0.6, whiteSpace: "nowrap" },
+  heroTitle: { fontSize: fs.cardTitle, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" },
+  heroSub: { fontSize: fs.label, fontWeight: 600, opacity: 0.6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" },
   // Utility tile cluster — six compact white tiles (icon top, label, sub).
   // repeat(auto-fit, minmax(96px, 1fr)): 6×1 at wide, 3×2 at narrow, no media queries.
   // Icon+tooltip collapse is forbidden — fund-operation entry points must always show labels.

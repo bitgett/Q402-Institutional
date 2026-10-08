@@ -254,7 +254,7 @@ export default function DashboardV2({
         </header>
 
         {/* Content */}
-        <div className="content" style={{ maxWidth: "var(--q-content-max)" }}>
+        <div className="content" style={{ maxWidth: "1600px" }}>
           {/* Banners slot — top-of-shell mount point for the expiry / quota /
               plan lifecycle banners, driven by the dashboard identity context
               (useDashboardIdentity → isExpired, daysLeft, quota, plan). Renders
