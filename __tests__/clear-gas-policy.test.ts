@@ -62,7 +62,13 @@ describe("local clear endpoint (Mode A/B) — eth now bills the Gas Tank", () =>
 
 describe.runIf(hasMcpServer)("MCP q402_clear_delegation — token-bound consent + Mode B eth guard", () => {
   it("uses two-phase consentToken, not a bare confirm flag", () => {
-    expect(MCP_CLEAR).toMatch(/checkConsent\(/);
+    // AC-4: assert file was loaded and is non-empty so a missing/empty file
+    // causes a hard FAIL rather than vacuously passing the .toMatch checks.
+    expect(MCP_CLEAR.length).toBeGreaterThan(0);
+    // AC-3: consentGate is the current symbol (checkConsent was renamed in
+    // q402-mcp@780f2f4, 2026-09-21). This assertion fails if the symbol is
+    // absent or renamed again, preventing silent regression.
+    expect(MCP_CLEAR).toMatch(/consentGate\(/);
     expect(MCP_CLEAR).toMatch(/consentToken/);
     expect(MCP_CLEAR).not.toMatch(/input\.confirm/);
   });
