@@ -2543,7 +2543,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   actionsWrap: {
     display: "grid",
-    gridTemplateColumns: "minmax(200px, 1.35fr) minmax(0, 3fr)",
+    gridTemplateColumns: "minmax(220px, 1.35fr) minmax(0, 3fr)",
     gap: 10,
     marginTop: 20,
     position: "relative",
