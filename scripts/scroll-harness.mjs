@@ -14,36 +14,8 @@ import { checkContentIntegrity } from './content-integrity.mjs';
 // Add entries here instead of scattering inline ignores in the check logic.
 // Keep this list short; each entry needs a one-line rationale in a comment.
 const ALLOWLIST = [
-  // home-page logo marquee intentionally overflows its container via translateX animation
-  // (identified by overflow-container check on the marquee track element)
-
-  // div.card.v2-console: the middle console column uses overflow:hidden as a layout
-  // container (not a text element); its scrollWidth exceeds clientWidth when grid
-  // children produce sub-pixel accumulation. HARD-CLIP on a non-text container = false positive.
-  'div.card.v2-console',
-  // header.topbar: has overflow:hidden to prevent the WalletButton from expanding the
-  // document scrollWidth at narrow mobile widths (320/390px). scrollWidth > clientWidth
-  // because the WalletButton overflows it, but that's the intended clipping. Not a text clip.
-  'header.topbar',
-  // div.v2-section-meta: SectionHead right-side meta area; overflow:hidden clips the
-  // inline-flex content (e.g. "Sandbox · Trial · BNB + Base") at narrow viewports
-  // where the flex row can't fit both title and meta at natural widths. Not a text clip.
-  'div.v2-section-meta',
-  // div.v2-view-enter: 1.2px overshoot is a sub-pixel float artifact from the browser's
-  // fractional pixel grid layout; visually imperceptible and below any meaningful threshold.
-  'div.v2-view-enter',
-  // div.v2-accent-scope.v2-view-enter: same sub-pixel artifact (1.2–2.4px) as above, but
-  // the element has two classes so it needs a separate entry (key uses first 2 classes).
-  'div.v2-accent-scope.v2-view-enter',
-  // Escrow flow diagram (EscrowView): fixed-pixel flex layout (nodes flex:0 0 220px) that
-  // intentionally overflows at laptop widths before the 900px column-direction breakpoint.
-  // Pre-existing design constraint; not a regression from this branch.
-  'div.escf-node',
-  'div.escf-node.escf-node-mid',
-  'div.escf-link.escf-link-1',
-  'div.escf-link.escf-link-2',
-  'div.escf-link-top',
-  'div.escf-link-bot',
+  // All entries removed: HARD-CLIP now requires hasDirectTextNode, so container
+  // elements with overflow:hidden no longer produce false-positive HARD-CLIP findings.
 ];
 
 // Ancestor allowlist — elements inside these containers are excluded from
@@ -367,6 +339,61 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
           } else {
             infoLines.push(`${f.type.padEnd(20)} ${label}  @${width}px  ${f.message}`);
             console.log(`${f.type.padEnd(20)} ${label}  @${width}px  ${f.message}`);
+          }
+        }
+
+        // ── TOPBAR-CONTRAST check ─────────────────────────────────────────
+        // Elements inside .topbar with direct text must not have white computed
+        // color (r,g,b all ≥ 240 = effectively white on the light dashboard bar).
+        const topbarContrast = await tab.evaluate(() => {
+          const topbar = document.querySelector('.topbar');
+          if (!topbar) return [];
+          const bad = [];
+          for (const el of topbar.querySelectorAll('*')) {
+            let hasText = false;
+            for (const child of el.childNodes) {
+              if (child.nodeType === 3 && child.textContent.trim()) { hasText = true; break; }
+            }
+            if (!hasText) continue;
+            const cs = window.getComputedStyle(el);
+            const m = cs.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+            if (!m) continue;
+            const r = parseInt(m[1]), g = parseInt(m[2]), b = parseInt(m[3]);
+            if (r >= 240 && g >= 240 && b >= 240) {
+              const tag = el.tagName.toLowerCase();
+              const cls = el.className && typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+              bad.push({ key: cls ? `${tag}.${cls}` : tag, color: cs.color, text: el.textContent?.slice(0, 40) });
+            }
+          }
+          return bad;
+        });
+        for (const b of topbarContrast) {
+          const msg = `TOPBAR-CONTRAST ${b.key} color=${b.color} text="${b.text}"`;
+          failures.push({ page: label, width, error: msg });
+          console.error(`TOPBAR-CONTRAST      ${label}  @${width}px  ${msg}`);
+        }
+
+        // ── Hero title / sub assertion at ≥1280px ─────────────────────────
+        // .v2-hero heroTitle / heroSub must not be ELLIPSIS-ENGAGED at laptop
+        // widths — the hero button must have enough space to show the full label.
+        if (width >= 1280) {
+          const heroClip = await tab.evaluate(() => {
+            const hero = document.querySelector('.v2-hero');
+            if (!hero) return [];
+            const clipped = [];
+            for (const span of hero.querySelectorAll('span')) {
+              if (span.scrollWidth > span.clientWidth + 1) {
+                const cls = span.className && typeof span.className === 'string' ? span.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+                const tag = 'span' + (cls ? '.' + cls : '');
+                clipped.push({ key: tag, scrollWidth: span.scrollWidth, clientWidth: span.clientWidth });
+              }
+            }
+            return clipped;
+          });
+          for (const h of heroClip) {
+            const msg = `HERO-CLIP ${h.key} scrollWidth=${h.scrollWidth} > clientWidth=${h.clientWidth} at ≥1280px`;
+            failures.push({ page: label, width, error: msg });
+            console.error(`HERO-CLIP            ${label}  @${width}px  ${msg}`);
           }
         }
       } catch (err) {

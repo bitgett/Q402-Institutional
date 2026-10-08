@@ -130,24 +130,38 @@ export default function WalletButton() {
   );
 
   const emailChip = session && (
-    <div className="flex items-center gap-1.5 bg-white/[0.06] border border-white/12 text-white/85 text-xs px-3 py-2 rounded-full max-w-[180px]">
-      <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "#cbd3dd" }} />
-      <span className="truncate">{session.email}</span>
-    </div>
+    onDashboard ? (
+      <div className="flex items-center gap-1.5 bg-black/[0.06] border border-black/12 text-[11px] px-3 py-2 rounded-full max-w-[180px]" style={{ color: "rgba(15,29,53,0.7)" }}>
+        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "#8fa3b8" }} />
+        <span className="truncate">{session.email}</span>
+      </div>
+    ) : (
+      <div className="flex items-center gap-1.5 bg-white/[0.06] border border-white/12 text-white/85 text-xs px-3 py-2 rounded-full max-w-[180px]">
+        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "#cbd3dd" }} />
+        <span className="truncate">{session.email}</span>
+      </div>
+    )
   );
 
   const walletChip = address && (
-    <div className="flex items-center gap-1.5 bg-white/[0.06] border border-white/12 text-white text-xs font-mono px-3 py-2 rounded-full">
-      <span className="w-1.5 h-1.5 rounded-full bg-yellow flex-shrink-0" />
-      {shortAddr(address)}
-    </div>
+    onDashboard ? (
+      <div className="flex items-center gap-1.5 bg-black/[0.06] border border-black/12 text-xs font-mono px-3 py-2 rounded-full" style={{ color: "rgba(15,29,53,0.85)" }}>
+        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "#f7ca16" }} />
+        {shortAddr(address)}
+      </div>
+    ) : (
+      <div className="flex items-center gap-1.5 bg-white/[0.06] border border-white/12 text-white text-xs font-mono px-3 py-2 rounded-full">
+        <span className="w-1.5 h-1.5 rounded-full bg-yellow flex-shrink-0" />
+        {shortAddr(address)}
+      </div>
+    )
   );
 
   const signOutBtn = (
     <button
       onClick={signOut}
       aria-label="Sign out"
-      className="text-white/25 text-sm hover:text-white/60 transition-colors px-1 py-2"
+      className={`text-sm transition-colors px-1 py-2 ${onDashboard ? "text-black/25 hover:text-black/60" : "text-white/25 hover:text-white/60"}`}
       title="Sign out"
     >
       ×
@@ -167,13 +181,24 @@ export default function WalletButton() {
             users see no "+ Email" prompt; email pairing is optional and
             we don't push it after a wallet sign-in. */}
         {hasEmail && !hasWallet && (
-          <button
-            onClick={() => setShowWalletModal(true)}
-            className="text-[11px] font-semibold px-3 py-2 rounded-full border border-white/15 text-white/70 hover:text-white hover:border-white/30 hover:bg-white/[0.04] transition-colors whitespace-nowrap"
-            title="Connect a wallet to this account"
-          >
-            + Wallet
-          </button>
+          onDashboard ? (
+            <button
+              onClick={() => setShowWalletModal(true)}
+              className="text-[11px] font-semibold px-3 py-2 rounded-full border transition-colors whitespace-nowrap"
+              style={{ color: "rgba(15,29,53,0.6)", borderColor: "rgba(15,29,53,0.18)" }}
+              title="Connect a wallet to this account"
+            >
+              + Wallet
+            </button>
+          ) : (
+            <button
+              onClick={() => setShowWalletModal(true)}
+              className="text-[11px] font-semibold px-3 py-2 rounded-full border border-white/15 text-white/70 hover:text-white hover:border-white/30 hover:bg-white/[0.04] transition-colors whitespace-nowrap"
+              title="Connect a wallet to this account"
+            >
+              + Wallet
+            </button>
+          )
         )}
 
         {signOutBtn}

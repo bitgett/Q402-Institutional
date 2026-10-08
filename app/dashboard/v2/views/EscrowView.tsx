@@ -407,7 +407,7 @@ const FLOW_CSS = `
 
 function EscrowFlow() {
   return (
-    <div style={{ overflowX: "auto" }}>
+    <div>
       <style dangerouslySetInnerHTML={{ __html: FLOW_CSS }} />
       <div className="escf-flow">
         <div className="escf-node">

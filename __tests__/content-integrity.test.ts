@@ -67,6 +67,7 @@ describe("HARD-CLIP detection", () => {
         key: "span.label",
         scrollWidth: 150,
         clientWidth: 100,
+        hasDirectTextNode: true,
         styles: {
           whiteSpace: "nowrap",
           overflow: "hidden",
@@ -109,6 +110,7 @@ describe("HARD-CLIP detection", () => {
         key: "span.truncated",
         scrollWidth: 150,
         clientWidth: 100,
+        hasDirectTextNode: true,
         styles: {
           whiteSpace: "nowrap",
           overflow: "hidden",
@@ -350,5 +352,31 @@ describe("clean case", () => {
     const findings = run(elements);
     const red = findings.filter((f) => f.level === "RED");
     expect(red).toHaveLength(0);
+  });
+});
+
+describe("HARD-CLIP: hasDirectTextNode guard", () => {
+  it("does not fire for a container with overflow:hidden but no direct text node", () => {
+    const container = el({
+      key: "div.card.v2-console",
+      scrollWidth: 800,
+      clientWidth: 512,
+      styles: { whiteSpace: "normal", overflow: "hidden", textOverflow: "clip", position: "static", opacity: "1", visibility: "visible" },
+      hasDirectTextNode: false,
+    });
+    const findings = run([container]);
+    expect(findings.filter((f) => f.type === "HARD-CLIP")).toHaveLength(0);
+  });
+
+  it("fires for an element with overflow:hidden AND direct text that is clipped", () => {
+    const textEl = el({
+      key: "span.addr",
+      scrollWidth: 300,
+      clientWidth: 150,
+      styles: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "clip", position: "static", opacity: "1", visibility: "visible" },
+      hasDirectTextNode: true,
+    });
+    const findings = run([textEl]);
+    expect(findings.filter((f) => f.type === "HARD-CLIP")).toHaveLength(1);
   });
 });

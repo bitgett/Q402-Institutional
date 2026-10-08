@@ -119,6 +119,11 @@ export function checkContentIntegrity(elements, opts = {}) {
     if (el.rect.width <= 0 || el.rect.height <= 0) continue;
     if (isAllowed(el)) continue;
 
+    // HARD-CLIP (and ELLIPSIS-ENGAGED) only applies to elements with direct
+    // text content. Containers that clip their children via overflow:hidden
+    // are intentional layout choices — those are covered by OVERFLOW-CONTAINER.
+    if (!el.hasDirectTextNode) continue;
+
     const hasNowrap = el.styles.whiteSpace === 'nowrap';
     const hasOverflowHidden = el.styles.overflow === 'hidden';
     if (!hasNowrap && !hasOverflowHidden) continue;

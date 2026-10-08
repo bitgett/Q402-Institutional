@@ -362,6 +362,7 @@ const DEMO = {
 
 export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, custodial }: WalletsViewProps) {
   const isMobile = useIsMobile();
+  const isNarrow = useIsMobile(1024);
   // Custodial (apiKey-driven, no EOA) primitives — destructured to stable
   // string values so dependency arrays don't thrash on the per-render custodial
   // object. custodialActive is false for every EOA user → every branch below
@@ -1245,7 +1246,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       style={{ ...styles.address, ...(demoMode ? { cursor: "default" } : null) }}
                       title={demoMode ? "Sample address" : "Copy address"}
                     >
-                      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{isMobile ? shortAddr(vmAddress) : vmAddress}</span>
+                      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{isNarrow ? shortAddr(vmAddress) : vmAddress}</span>
                       {!demoMode && (
                         <span style={{ color: copied ? v2.mint : v2.cyan, flexShrink: 0 }}>{copied ? "Copied!" : "copy"}</span>
                       )}
@@ -2542,7 +2543,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   actionsWrap: {
     display: "grid",
-    gridTemplateColumns: "minmax(168px, 1.35fr) minmax(0, 3fr)",
+    gridTemplateColumns: "minmax(200px, 1.35fr) minmax(0, 3fr)",
     gap: 10,
     marginTop: 20,
     position: "relative",
@@ -2697,8 +2698,8 @@ const styles: Record<string, React.CSSProperties> = {
     gridTemplateColumns: "31px minmax(0,1fr) auto",
     gap: 11,
     alignItems: "center",
-    padding: "11px 8px",
-    margin: "0 -8px",
+    padding: "11px 0",
+    margin: "0",
     borderBottom: "1px solid rgba(15,29,53,.06)",
     borderRadius: 8,
     transition: "background-color .15s ease",
