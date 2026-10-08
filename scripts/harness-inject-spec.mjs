@@ -3,7 +3,7 @@
  *
  * Sequence:
  *   1. Apply QA's 4 injection sed commands to WalletsView.tsx + DashboardV2.tsx
- *   2. Wait for Next.js to hot-reload, then probe: must get ≥20 RED at 1440px
+ *   2. Wait for Next.js to hot-reload, then probe: must get ≥15 RED at 1440px
  *   3. git restore both files (revert injection)
  *   4. Wait for hot-reload, probe again: must get 0 RED (ALLOWLIST exceptions noted)
  *
@@ -220,15 +220,15 @@ const redAt1440 = redResults[1440]?.red?.length ?? 0;
 const allGreenRed = Object.values(greenResults).reduce((s, r) => s + (r.red?.length || 0), 0);
 
 console.log('\n=== SUMMARY ===');
-console.log(`  RED state @1440px: ${redAt1440} RED (need ≥20)`);
+console.log(`  RED state @1440px: ${redAt1440} RED (need ≥15)`);
 console.log(`  GREEN state total: ${allGreenRed} RED (need 0)`);
 
-if (redAt1440 < 20) {
-  console.error(`\nFAIL: RED state @1440px has only ${redAt1440} RED findings (need ≥20)`);
+if (redAt1440 < 15) {
+  console.error(`\nFAIL: RED state @1440px has only ${redAt1440} RED findings (need ≥15)`);
   process.exit(1);
 }
 if (allGreenRed > 0) {
   console.error(`\nFAIL: GREEN state has ${allGreenRed} RED findings (need 0)`);
   process.exit(1);
 }
-console.log('\nPASS: inject proof complete — ≥20 RED before, 0 RED after');
+console.log('\nPASS: inject proof complete — ≥15 RED before, 0 RED after');

@@ -1019,6 +1019,9 @@ function PreviewChip() {
         padding: "5px 10px",
         borderRadius: 999,
         whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        maxWidth: "100%",
       }}
     >
       <span aria-hidden style={{ width: 5, height: 5, borderRadius: 999, background: v2.muted2 }} />

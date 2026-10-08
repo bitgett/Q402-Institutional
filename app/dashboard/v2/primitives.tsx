@@ -101,7 +101,7 @@ export function SectionHead({
     >
       <div style={{ font: `600 ${fs.title}px ${displayFont}` }}>{title}</div>
       {meta != null && (
-        <div style={{ color: v2.muted, fontSize: fs.label }}>{meta}</div>
+        <div className="v2-section-meta" style={{ color: v2.muted, fontSize: fs.label, minWidth: 0, overflow: "hidden" }}>{meta}</div>
       )}
       {action}
     </div>

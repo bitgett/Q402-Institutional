@@ -1245,9 +1245,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       style={{ ...styles.address, ...(demoMode ? { cursor: "default" } : null) }}
                       title={demoMode ? "Sample address" : "Copy address"}
                     >
-                      <span style={{ overflowWrap: "anywhere" }}>{isMobile ? shortAddr(vmAddress) : vmAddress}</span>
+                      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{isMobile ? shortAddr(vmAddress) : vmAddress}</span>
                       {!demoMode && (
-                        <span style={{ color: copied ? v2.mint : v2.cyan, marginLeft: 6 }}>{copied ? "Copied!" : "copy"}</span>
+                        <span style={{ color: copied ? v2.mint : v2.cyan, flexShrink: 0 }}>{copied ? "Copied!" : "copy"}</span>
                       )}
                     </button>
                     {/* Owner line — the EOA that controls this Agent Wallet.
@@ -1559,12 +1559,12 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 {/* Capital overview — Stablecoins + Gas Tank on one row, Yield below */}
                 <section>
                   <SectionHead title="Capital overview" meta="12 networks monitored" />
-                  <div style={{ ...styles.allocation, gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr" }}>
+                  <div style={{ ...styles.allocation, gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1fr) minmax(0,1fr)" }}>
                     <div style={{ ...subCard(13), padding: 14, height: "100%", display: "flex", flexDirection: "column" }}>
                       <div style={styles.assetTop}>
                         <div style={styles.token}>
                           <StablePair size={26} />
-                          <div>
+                          <div style={{ minWidth: 0 }}>
                             Stablecoins
                             <div style={styles.sub}>USDT · USDC · available to agents</div>
                           </div>
@@ -1634,7 +1634,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         <div style={styles.assetTop}>
                           <div style={styles.token}>
                             <Q402Mark size={27} />
-                            <div>
+                            <div style={{ minWidth: 0 }}>
                               Q402 Yield
                               <div style={{ ...styles.sub, display: "inline-flex", alignItems: "center", gap: 5 }}>
                                 <TokenIcon src="/aave.svg" size={13} /> <TokenIcon src="/lista.svg" size={13} /> <TokenIcon src="/logos/morpho.png" size={13} /> Aave, Lista, Morpho · paid plans
@@ -1669,7 +1669,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         <span style={{ ...styles.coin, background: gasTankCoinGradient, color: v2.mint }}>
                           <GasTankIcon size={16} />
                         </span>
-                        <div>
+                        <div style={{ minWidth: 0 }}>
                           Gas Tank
                           <div style={styles.sub}>Relayer gas · pre-funded · sponsors every settlement</div>
                         </div>
@@ -2494,8 +2494,12 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 0,
     cursor: "pointer",
     textAlign: "left",
-    display: "block",
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    width: "100%",
     maxWidth: 420,
+    minWidth: 0,
   },
   ownerEoa: { color: v2.muted2, fontSize: fs.label, marginTop: 8, letterSpacing: ".01em" },
   badges: { display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" },
@@ -2661,10 +2665,10 @@ const styles: Record<string, React.CSSProperties> = {
     textDecoration: "none",
     whiteSpace: "nowrap",
   },
-  content: { padding: "19px 25px 23px", display: "grid", gap: 18 },
+  content: { padding: "19px 25px 23px", display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 18 },
   allocation: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "stretch" },
   assetTop: { display: "flex", justifyContent: "space-between", alignItems: "flex-start" },
-  token: { display: "flex", gap: 9, alignItems: "center", fontSize: fs.cardTitle, fontWeight: 600 },
+  token: { display: "flex", gap: 9, alignItems: "center", fontSize: fs.cardTitle, fontWeight: 600, minWidth: 0 },
   coin: {
     width: 27,
     height: 27,

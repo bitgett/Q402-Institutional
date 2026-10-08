@@ -47,17 +47,30 @@
 
 /**
  * @param {object[]} elements  Array of ElementDescriptor objects.
- * @param {{ allowlist?: string[], widthBand?: number, tileLabelWidths?: number[] }} [opts]
+ * @param {{ allowlist?: string[], ancestorAllowlist?: string[], widthBand?: number, tileLabelWidths?: number[] }} [opts]
  * @returns {object[]} Array of Finding objects.
  */
 export function checkContentIntegrity(elements, opts = {}) {
   const {
     allowlist = [],
+    ancestorAllowlist = [],
     widthBand = 0,
     tileLabelWidths = [1024, 1280, 1366],
   } = opts;
 
   const allowSet = new Set(allowlist);
+
+  // Build set of element IDs whose key matches the ancestor allowlist.
+  // Elements whose ancestorIds includes any of these IDs are excluded from
+  // COLLISION and OVERFLOW-CONTAINER checks (same as isExcluded, not isAllowed).
+  const ancestorAllowSet = new Set(ancestorAllowlist);
+  const ancestorAllowIds = new Set();
+  if (ancestorAllowSet.size > 0) {
+    for (const el of elements) {
+      if (ancestorAllowSet.has(el.key)) ancestorAllowIds.add(el.id);
+    }
+  }
+
   const findings = [];
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -77,6 +90,12 @@ export function checkContentIntegrity(elements, opts = {}) {
   // Shared exclusions for COLLISION and OVERFLOW-CONTAINER (per spec).
   function isExcluded(el) {
     if (isAllowed(el)) return true;
+    // Ancestor allowlist: element is inside an allowlisted container.
+    if (ancestorAllowIds.size > 0 && el.ancestorIds) {
+      for (const aid of el.ancestorIds) {
+        if (ancestorAllowIds.has(aid)) return true;
+      }
+    }
     const pos = el.styles.position;
     if (pos === 'absolute' || pos === 'fixed') return true;
     // Elements inside a positioned (absolute/fixed) ancestor are part of a
