@@ -27,6 +27,7 @@
  *   },
  *   hasDirectTextNode: boolean,
  *   isTileLabel: boolean,  // span inside a v2-tile button (label or sub-label)
+ *   hasPositionedAncestor: boolean,  // any ancestor has position absolute|fixed
  *   parentOverflow: string | null,
  *   parentPaddingBox: { top, right, bottom, left } | null,
  *   nearestClipRect: Rect | null,
@@ -78,6 +79,10 @@ export function checkContentIntegrity(elements, opts = {}) {
     if (isAllowed(el)) return true;
     const pos = el.styles.position;
     if (pos === 'absolute' || pos === 'fixed') return true;
+    // Elements inside a positioned (absolute/fixed) ancestor are part of a
+    // float layer (dropdown, tooltip, modal) and must not participate in
+    // collision or overflow checks against the normal flow.
+    if (el.hasPositionedAncestor === true) return true;
     if (parseFloat(el.styles.opacity) === 0) return true;
     if (el.styles.visibility === 'hidden') return true;
     if (el.rect.width <= 0 || el.rect.height <= 0) return true;

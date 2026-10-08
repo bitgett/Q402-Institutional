@@ -220,6 +220,16 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
             return ids;
           }
 
+          function hasPositionedAncestorFn(el) {
+            let p = el.parentElement;
+            while (p && p !== document.documentElement) {
+              const pos = window.getComputedStyle(p).position;
+              if (pos === 'absolute' || pos === 'fixed') return true;
+              p = p.parentElement;
+            }
+            return false;
+          }
+
           function isTileLabelEl(el) {
             if (el.tagName !== 'SPAN') return false;
             const pe = el.parentElement;
@@ -271,6 +281,7 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
               },
               hasDirectTextNode: hasDirectTextNode(el),
               isTileLabel: isTileLabelEl(el),
+              hasPositionedAncestor: hasPositionedAncestorFn(el),
               parentOverflow,
               parentPaddingBox,
               nearestClipRect: findNearestClipRect(el),

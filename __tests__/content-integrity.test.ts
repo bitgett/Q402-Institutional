@@ -12,6 +12,7 @@ interface ElementDescriptor {
   styles: { whiteSpace: string; overflow: string; textOverflow: string; position: string; opacity: string; visibility: string };
   hasDirectTextNode: boolean;
   isTileLabel: boolean;
+  hasPositionedAncestor: boolean;
   parentOverflow: string | null;
   parentPaddingBox: PaddingBox | null;
   nearestClipRect: Partial<Rect> | null;
@@ -44,6 +45,7 @@ function el(overrides: Partial<ElementDescriptor> = {}): ElementDescriptor {
     },
     hasDirectTextNode: false,
     isTileLabel: false,
+    hasPositionedAncestor: false,
     parentOverflow: "visible",
     parentPaddingBox: { top: -10, right: 200, bottom: 30, left: -10 },
     nearestClipRect: null,
@@ -210,6 +212,31 @@ describe("COLLISION detection", () => {
       ancestorIds: [20],
     });
     const findings = run([parent, child]);
+    const collisions = findings.filter((f) => f.type === "COLLISION");
+    expect(collisions).toHaveLength(0);
+  });
+
+  it("skips elements with a positioned ancestor (dropdown/toast/modal text)", () => {
+    // Normal flow element and an element inside an absolute-positioned ancestor
+    // (e.g. dropdown label). Their rects overlap — but the dropdown text must
+    // not trigger COLLISION because it lives in a float layer.
+    const normal = el({
+      id: 40,
+      key: "span.normal",
+      rect: { top: 0, right: 100, bottom: 20, left: 0, width: 100, height: 20 },
+      hasDirectTextNode: true,
+      hasPositionedAncestor: false,
+      ancestorIds: [],
+    });
+    const dropdownText = el({
+      id: 41,
+      key: "span.dropdown-item",
+      rect: { top: 0, right: 80, bottom: 20, left: 20, width: 60, height: 20 },
+      hasDirectTextNode: true,
+      hasPositionedAncestor: true,  // inside an absolute-positioned dropdown
+      ancestorIds: [],
+    });
+    const findings = run([normal, dropdownText]);
     const collisions = findings.filter((f) => f.type === "COLLISION");
     expect(collisions).toHaveLength(0);
   });
