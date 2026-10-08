@@ -2,9 +2,21 @@
 // Also asserts no literal [PLACEHOLDER] in the hydrated DOM for auth-flow pages
 // (post-hydration check that catches client-side injection SSR guards miss).
 // Also asserts hydrated body is non-empty (catches null/blank renders).
+// Also runs content-integrity checks (HARD-CLIP / COLLISION / OVERFLOW-CONTAINER)
+// on every authenticated view at every width, including the new laptop bands.
 // Run: node scripts/scroll-harness.mjs
 // Run against staging: BASE_URL=https://... node scripts/scroll-harness.mjs
 import { chromium } from 'playwright';
+import { checkContentIntegrity } from './content-integrity.mjs';
+
+// ALLOWLIST — element keys that are known-OK for content-integrity checks.
+// Format: "tag.class1.class2" (matched against el.key in content-integrity.mjs).
+// Add entries here instead of scattering inline ignores in the check logic.
+// Keep this list short; each entry needs a one-line rationale in a comment.
+const ALLOWLIST = [
+  // home-page logo marquee intentionally overflows its container via translateX animation
+  // (identified by overflow-container check on the marquee track element)
+];
 
 const PAGES = [
   '/pay/rct_000000000000000001',
@@ -37,8 +49,15 @@ const PAGES = [
 // Only exercised when E2E_TEST_SESSION_SECRET is set in the local env (AC-13).
 // The harness mints the session first (sets q402_sid cookie) then navigates
 // to the page; Playwright preserves cookies within the browser context.
+// All five console views are exercised so the content-integrity check covers
+// the full authenticated surface (AC-7). The 900→1440 band was wholly
+// untested; 1024/1280/1366 are the three laptop widths Lynn and users hit.
 const AUTHED_PAGES = [
-  '/dashboard', // logged-in dashboard console (AC-13)
+  '/dashboard?view=wallets',
+  '/dashboard?view=activity',
+  '/dashboard?view=treasury',
+  '/dashboard?view=developer',
+  '/dashboard?view=escrow',
 ];
 
 // Auth-flow pages must have zero literal [PLACEHOLDER] in their hydrated DOM.
@@ -65,10 +84,14 @@ const PLACEHOLDER_GUARD_PAGES = new Set([
 // (/dashboard unauthenticated redirects to the homepage, which passes this.)
 const NONEMPTY_BODY_MIN = 10;
 
-const WIDTHS = [320, 390, 560, 900, 1440];
+// Width bands: original [320, 390, 560, 900, 1440] plus 1024/1280/1366 —
+// the 900→1440 gap was wholly untested and is exactly where laptops live.
+// 1366 = most common laptop logical width, 1280 = width Lynn hit, 1024 = small-laptop lower bound.
+const WIDTHS = [320, 390, 560, 900, 1024, 1280, 1366, 1440];
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
 const failures = [];
+const infoLines = [];  // ELLIPSIS-ENGAGED findings (INFO, not red)
 
 const browser = await chromium.launch();
 
@@ -156,6 +179,121 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
           failures.push({ page: label, width, bodyLen, error: `body text too short (${bodyLen} chars < ${NONEMPTY_BODY_MIN})` });
           console.error(`EMPTY     ${label}  @${width}px  body text length=${bodyLen}`);
         }
+
+        // ── Content-integrity check (AC-6) ────────────────────────────────────
+        // Collect element descriptors from the live DOM, then run the pure
+        // checkContentIntegrity function in Node.js against the collected data.
+        const elements = await tab.evaluate(() => {
+          const out = [];
+          const allEls = Array.from(document.querySelectorAll('*'));
+          const elToId = new Map(allEls.map((el, i) => [el, i]));
+
+          function hasDirectTextNode(el) {
+            for (const child of el.childNodes) {
+              if (child.nodeType === 3 && child.textContent.trim()) return true;
+            }
+            return false;
+          }
+
+          function findNearestClipRect(el) {
+            let p = el.parentElement;
+            while (p && p !== document.documentElement) {
+              const cs = window.getComputedStyle(p);
+              const ov = cs.overflow;
+              if (ov !== 'visible') {
+                const r = p.getBoundingClientRect();
+                return { top: r.top, right: r.right, bottom: r.bottom, left: r.left, width: r.width, height: r.height };
+              }
+              p = p.parentElement;
+            }
+            return null;
+          }
+
+          function getAncestorIds(el) {
+            const ids = [];
+            let p = el.parentElement;
+            while (p) {
+              const id = elToId.get(p);
+              if (id !== undefined) ids.push(id);
+              p = p.parentElement;
+            }
+            return ids;
+          }
+
+          function isTileLabelEl(el) {
+            if (el.tagName !== 'SPAN') return false;
+            const pe = el.parentElement;
+            if (!pe) return false;
+            const cls = pe.className;
+            return typeof cls === 'string' && (cls.includes('v2-tile') || cls.includes('actionTile'));
+          }
+
+          for (const el of allEls) {
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) continue;
+
+            const cs = window.getComputedStyle(el);
+            const id = elToId.get(el) ?? -1;
+
+            let parentOverflow = null;
+            let parentPaddingBox = null;
+            if (el.parentElement && el.parentElement !== document.documentElement) {
+              const pe = el.parentElement;
+              const pr = pe.getBoundingClientRect();
+              const pcs = window.getComputedStyle(pe);
+              parentOverflow = pcs.overflow;
+              parentPaddingBox = {
+                top:    pr.top    + (parseFloat(pcs.paddingTop)    || 0),
+                right:  pr.right  - (parseFloat(pcs.paddingRight)  || 0),
+                bottom: pr.bottom - (parseFloat(pcs.paddingBottom) || 0),
+                left:   pr.left   + (parseFloat(pcs.paddingLeft)   || 0),
+              };
+            }
+
+            const tag = el.tagName.toLowerCase();
+            const rawCls = el.className && typeof el.className === 'string' ? el.className.trim() : '';
+            const shortCls = rawCls.split(/\s+/).slice(0, 2).join('.');
+            const key = shortCls ? `${tag}.${shortCls}` : tag;
+
+            out.push({
+              id,
+              key,
+              rect: { top: r.top, right: r.right, bottom: r.bottom, left: r.left, width: r.width, height: r.height },
+              scrollWidth: el.scrollWidth,
+              clientWidth: el.clientWidth,
+              styles: {
+                whiteSpace: cs.whiteSpace,
+                overflow: cs.overflow,
+                textOverflow: cs.textOverflow,
+                position: cs.position,
+                opacity: cs.opacity,
+                visibility: cs.visibility,
+              },
+              hasDirectTextNode: hasDirectTextNode(el),
+              isTileLabel: isTileLabelEl(el),
+              parentOverflow,
+              parentPaddingBox,
+              nearestClipRect: findNearestClipRect(el),
+              ancestorIds: getAncestorIds(el),
+            });
+          }
+          return out;
+        });
+
+        const ciFindings = checkContentIntegrity(elements, {
+          allowlist: ALLOWLIST,
+          widthBand: width,
+        });
+
+        for (const f of ciFindings) {
+          if (f.level === 'RED') {
+            failures.push({ page: label, width, error: f.message });
+            console.error(`${f.type.padEnd(20)} ${label}  @${width}px  ${f.message}`);
+          } else {
+            infoLines.push(`${f.type.padEnd(20)} ${label}  @${width}px  ${f.message}`);
+            console.log(`${f.type.padEnd(20)} ${label}  @${width}px  ${f.message}`);
+          }
+        }
       } catch (err) {
         console.error(`ERROR     ${label}  @${width}px  ${err.message}`);
       } finally {
@@ -169,9 +307,13 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
 
 await browser.close();
 
+if (infoLines.length > 0) {
+  console.log(`\n${infoLines.length} ELLIPSIS-ENGAGED (INFO) — truncation working by design; listed in PR description.`);
+}
+
 if (failures.length > 0) {
-  console.error(`\n${failures.length} failure(s) detected (overflow or [PLACEHOLDER] in DOM). Failing.`);
+  console.error(`\n${failures.length} failure(s) detected (overflow, [PLACEHOLDER] in DOM, or content-integrity). Failing.`);
   process.exit(1);
 }
 
-console.log('\nAll pages pass — no horizontal overflow and no [PLACEHOLDER] in hydrated DOM (auth-flow pages).');
+console.log('\nAll pages pass — no horizontal overflow, no [PLACEHOLDER] in hydrated DOM, no content-integrity violations.');

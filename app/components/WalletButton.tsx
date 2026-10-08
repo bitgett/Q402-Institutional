@@ -106,10 +106,15 @@ export default function WalletButton() {
   // Off the dashboard: a navigating "Agent Wallet" chip → /dashboard.
   // On the dashboard: a non-navigating identity chip (short address) so the
   // user isn't offered a redundant link to the page they're already on.
+  // AC-4: dashboard topbar is light (rgba(255,255,255,0.86)), so use dark ink
+  // text + border. The old text-white/80 was invisible on the light background,
+  // producing the empty yellow pill (white on white, only the animate-mypage
+  // yellow glow was visible). Fix: dark text + dark border appropriate for the
+  // console's light topbar context.
   const myPage = onDashboard ? (
     <div
-      className="animate-mypage flex items-center gap-1.5 border text-white/80 text-xs font-bold px-3.5 py-2 rounded-full"
-      style={{ borderColor: "rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.06)" }}
+      className="animate-mypage flex items-center gap-1.5 border text-xs font-bold px-3.5 py-2 rounded-full"
+      style={{ borderColor: "rgba(15,29,53,0.2)", background: "rgba(15,29,53,0.05)", color: "var(--ink-80, rgba(15,29,53,0.8))" }}
       aria-label="Agent Wallet"
     >
       {address ? shortAddr(address) : "Agent Wallet"}

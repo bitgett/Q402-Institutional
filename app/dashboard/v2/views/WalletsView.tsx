@@ -2227,7 +2227,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 const styles: Record<string, React.CSSProperties> = {
   workspace: {
     display: "grid",
-    gridTemplateColumns: "230px minmax(0, 1fr) 338px",
+    gridTemplateColumns: "230px minmax(0, 1fr) minmax(280px, 338px)",
     gap: 16,
     alignItems: "start",
   },
@@ -2571,10 +2571,12 @@ const styles: Record<string, React.CSSProperties> = {
   },
   heroTitle: { fontSize: fs.cardTitle, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.12, whiteSpace: "nowrap" },
   heroSub: { fontSize: fs.label, fontWeight: 600, opacity: 0.6, whiteSpace: "nowrap" },
-  // Utility tile cluster — 5 compact white tiles (icon top, label, sub).
+  // Utility tile cluster — six compact white tiles (icon top, label, sub).
+  // repeat(auto-fit, minmax(96px, 1fr)): 6×1 at wide, 3×2 at narrow, no media queries.
+  // Icon+tooltip collapse is forbidden — fund-operation entry points must always show labels.
   utilGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(5, minmax(0,1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))",
     gap: 8,
   },
   actionTile: {
@@ -2585,6 +2587,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "center",
     gap: 4,
     minHeight: 60,
+    minWidth: 0,
     padding: "9px 10px",
     borderRadius: 10,
     border: "1px solid rgba(15,29,53,.12)",
@@ -2603,8 +2606,8 @@ const styles: Record<string, React.CSSProperties> = {
     placeItems: "center",
     background: "rgba(15,29,53,.06)",
   },
-  tileLabel: { fontSize: fs.body, fontWeight: 600, color: v2.text, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  tileSub: { fontSize: 10, color: v2.muted2, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  tileLabel: { fontSize: fs.body, fontWeight: 600, color: v2.text, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" },
+  tileSub: { fontSize: 10, color: v2.muted2, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" },
   paidChip: {
     position: "absolute",
     top: 8,

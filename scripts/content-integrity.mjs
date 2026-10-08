@@ -1,0 +1,196 @@
+/**
+ * content-integrity.mjs — pure content-integrity checker for the scroll harness.
+ *
+ * Accepts an array of ElementDescriptor objects (collected via Playwright or
+ * constructed synthetically in unit tests) and returns an array of Finding objects.
+ *
+ * Three RED shapes + one INFO shape:
+ *   HARD-CLIP        (RED)  — nowrap/overflow-hidden text clipped without ellipsis
+ *   ELLIPSIS-ENGAGED (INFO) — ellipsis actively truncating (acceptable, listed in PR)
+ *   COLLISION        (RED)  — two sibling text elements whose rects intersect
+ *   OVERFLOW-CONTAINER (RED) — element extends >1px outside parent's padding box
+ *
+ * ElementDescriptor shape:
+ * {
+ *   id: number,
+ *   key: string,          // human label, e.g. "span.tileLabel"
+ *   rect: Rect,           // getBoundingClientRect()-like: { top, right, bottom, left, width, height }
+ *   scrollWidth: number,
+ *   clientWidth: number,
+ *   styles: {
+ *     whiteSpace: string,
+ *     overflow: string,
+ *     textOverflow: string,
+ *     position: string,   // "static"|"relative"|"absolute"|"fixed"|"sticky"
+ *     opacity: string,    // CSS computed, e.g. "1" or "0"
+ *     visibility: string,
+ *   },
+ *   hasDirectTextNode: boolean,
+ *   isTileLabel: boolean,  // span inside a v2-tile button (label or sub-label)
+ *   parentOverflow: string | null,
+ *   parentPaddingBox: { top, right, bottom, left } | null,
+ *   nearestClipRect: Rect | null,
+ *   ancestorIds: number[],
+ * }
+ *
+ * Finding shape:
+ * {
+ *   type: 'HARD-CLIP' | 'ELLIPSIS-ENGAGED' | 'COLLISION' | 'OVERFLOW-CONTAINER',
+ *   level: 'RED' | 'INFO',
+ *   message: string,
+ *   element?: ElementDescriptor,   // for HARD-CLIP, ELLIPSIS-ENGAGED, OVERFLOW-CONTAINER
+ *   elementA?: ElementDescriptor,  // for COLLISION
+ *   elementB?: ElementDescriptor,  // for COLLISION
+ * }
+ */
+
+/**
+ * @param {object[]} elements  Array of ElementDescriptor objects.
+ * @param {object}   opts
+ * @param {string[]} opts.allowlist      Keys that bypass all checks.
+ * @param {number}   opts.widthBand      Current viewport width (number).
+ * @param {number[]} opts.tileLabelWidths Widths at which tile-label hard assertion fires.
+ * @returns {object[]} Array of Finding objects.
+ */
+export function checkContentIntegrity(elements, opts = {}) {
+  const {
+    allowlist = [],
+    widthBand = 0,
+    tileLabelWidths = [1024, 1280, 1366],
+  } = opts;
+
+  const allowSet = new Set(allowlist);
+  const findings = [];
+
+  // ── Helpers ──────────────────────────────────────────────────────────────────
+
+  function isAllowed(el) {
+    return allowSet.has(el.key) || allowSet.has(String(el.id));
+  }
+
+  // Returns true if the element is entirely outside its nearest clipping ancestor.
+  function isFullyClippedAway(el) {
+    if (!el.nearestClipRect) return false;
+    const c = el.nearestClipRect;
+    const r = el.rect;
+    return r.bottom <= c.top || r.top >= c.bottom || r.right <= c.left || r.left >= c.right;
+  }
+
+  // Shared exclusions for COLLISION and OVERFLOW-CONTAINER (per spec).
+  function isExcluded(el) {
+    if (isAllowed(el)) return true;
+    const pos = el.styles.position;
+    if (pos === 'absolute' || pos === 'fixed') return true;
+    if (parseFloat(el.styles.opacity) === 0) return true;
+    if (el.styles.visibility === 'hidden') return true;
+    if (el.rect.width <= 0 || el.rect.height <= 0) return true;
+    if (isFullyClippedAway(el)) return true;
+    return false;
+  }
+
+  function rectsIntersect(a, b) {
+    return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+  }
+
+  // ── (a) HARD-CLIP + ELLIPSIS-ENGAGED ─────────────────────────────────────────
+
+  for (const el of elements) {
+    if (el.rect.width <= 0 || el.rect.height <= 0) continue;
+    if (isAllowed(el)) continue;
+
+    const hasNowrap = el.styles.whiteSpace === 'nowrap';
+    const hasOverflowHidden = el.styles.overflow === 'hidden';
+    if (!hasNowrap && !hasOverflowHidden) continue;
+
+    const isClipped = el.scrollWidth > el.clientWidth + 1;
+    if (!isClipped) continue;
+
+    const hasEllipsis = el.styles.textOverflow === 'ellipsis';
+    if (hasEllipsis) {
+      findings.push({
+        type: 'ELLIPSIS-ENGAGED',
+        level: 'INFO',
+        element: el,
+        message: `ELLIPSIS-ENGAGED ${el.key} scrollWidth=${el.scrollWidth} > clientWidth=${el.clientWidth}`,
+      });
+    } else {
+      findings.push({
+        type: 'HARD-CLIP',
+        level: 'RED',
+        element: el,
+        message: `HARD-CLIP ${el.key} scrollWidth=${el.scrollWidth} > clientWidth+1=${el.clientWidth + 1}, no ellipsis`,
+      });
+    }
+  }
+
+  // Tile-label extra hard assertion at specified width bands.
+  if (tileLabelWidths.includes(Number(widthBand))) {
+    for (const el of elements) {
+      if (!el.isTileLabel) continue;
+      if (isAllowed(el)) continue;
+      if (el.scrollWidth > el.clientWidth) {
+        findings.push({
+          type: 'HARD-CLIP',
+          level: 'RED',
+          element: el,
+          message: `TILE-LABEL-OVERFLOW ${el.key} at ${widthBand}px: scrollWidth=${el.scrollWidth} > clientWidth=${el.clientWidth} (must fit outright, not via ellipsis)`,
+        });
+      }
+    }
+  }
+
+  // ── (b) COLLISION ─────────────────────────────────────────────────────────────
+
+  const collisionCandidates = elements.filter(el => el.hasDirectTextNode && !isExcluded(el));
+
+  for (let i = 0; i < collisionCandidates.length; i++) {
+    for (let j = i + 1; j < collisionCandidates.length; j++) {
+      const a = collisionCandidates[i];
+      const b = collisionCandidates[j];
+
+      // Exclude ancestor/descendant pairs.
+      if (b.ancestorIds && b.ancestorIds.includes(a.id)) continue;
+      if (a.ancestorIds && a.ancestorIds.includes(b.id)) continue;
+
+      if (rectsIntersect(a.rect, b.rect)) {
+        findings.push({
+          type: 'COLLISION',
+          level: 'RED',
+          elementA: a,
+          elementB: b,
+          message: `COLLISION ${a.key} ∩ ${b.key}`,
+        });
+      }
+    }
+  }
+
+  // ── (c) OVERFLOW-CONTAINER ────────────────────────────────────────────────────
+
+  for (const el of elements) {
+    if (isExcluded(el)) continue;
+    if (!el.parentPaddingBox) continue;
+    // Skip when parent has overflow !== visible (intentional overflow region).
+    if (el.parentOverflow && el.parentOverflow !== 'visible') continue;
+
+    const pb = el.parentPaddingBox;
+    const r = el.rect;
+
+    const overshoot = Math.max(
+      pb.top - r.top,
+      r.right - pb.right,
+      r.bottom - pb.bottom,
+      pb.left - r.left,
+    );
+
+    if (overshoot > 1) {
+      findings.push({
+        type: 'OVERFLOW-CONTAINER',
+        level: 'RED',
+        element: el,
+        message: `OVERFLOW-CONTAINER ${el.key} extends ${overshoot.toFixed(1)}px outside parent padding box`,
+      });
+    }
+  }
+
+  return findings;
+}
