@@ -245,6 +245,12 @@ curl -X POST https://q402.quackai.ai/api/x402/governance/analyze \
 
 ---
 
+## Public Base Settlement Hashes
+
+`GET /api/settlements/public` — credential-free endpoint that returns the most recent Base mainnet (eip155:8453) settlement tx hashes for external auditors to verify ERC-8021 Builder Code attribution via any public RPC; response fields: `txHash` + `block` (null for relay path) + `timestamp` + `chain`.
+
+---
+
 ## Links
 
 - SDK: [public/q402-sdk.js](public/q402-sdk.js)
