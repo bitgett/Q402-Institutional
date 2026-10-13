@@ -1,0 +1,57 @@
+name: CI Red Watchdog
+
+on:
+  schedule:
+    # Every hour on the hour
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (print evaluation result, skip Telegram send)'
+        required: false
+        default: 'false'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  watchdog:
+    name: Check main CI health
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Restore the latest saved state. restore-keys prefix-matches so the
+      # most recent save (keyed with run_id) is always picked up.
+      - name: Restore watchdog state cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-watchdog-state.json
+          key: ci-watchdog-state-v1-${{ github.run_id }}
+          restore-keys: ci-watchdog-state-v1-
+
+      - name: Run watchdog
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WATCHDOG_STATE_FILE: .ci-watchdog-state.json
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: node scripts/ci-watchdog.mjs
+
+      # Save state with a unique key each run; restore-keys prefix will always
+      # find the most recent entry on the next invocation.
+      - name: Save watchdog state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-watchdog-state.json
+          key: ci-watchdog-state-v1-${{ github.run_id }}
