@@ -214,7 +214,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
   const refreshUserBalance = useCallback(
     async (addr: string) => {
       const auth = await getAuthCreds(addr, signMessage);
-      if (!auth) return;
+      if (!auth.ok) return;
       const qs = new URLSearchParams({ address: addr, nonce: auth.nonce, sig: auth.signature }).toString();
       try {
         const res = await fetch(`/api/gas-tank/user-balance?${qs}`);
@@ -278,7 +278,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
     // Agent Wallet list — pick the first wallet for Earn/Bridge wiring.
     void (async () => {
       const auth = await getAuthCreds(addr, signMessage);
-      if (!auth) return;
+      if (!auth.ok) return;
       const qs = new URLSearchParams({ address: addr, nonce: auth.nonce, sig: auth.signature }).toString();
       try {
         const res = await fetch(`/api/wallet/agentic?${qs}`);

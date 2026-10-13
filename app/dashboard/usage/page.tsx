@@ -40,7 +40,7 @@ export default function UsagePage() {
   const fetchUsage = useCallback(async () => {
     if (!address || !signMessage) return;
     const creds = await getAuthCreds(address, signMessage);
-    if (!creds) { setLoading(false); return; }
+    if (!creds.ok) { setLoading(false); return; }
     try {
       const resp = await fetch(
         `/api/watchlist/usage?address=${encodeURIComponent(address)}&nonce=${encodeURIComponent(creds.nonce)}&signature=${encodeURIComponent(creds.signature)}`,

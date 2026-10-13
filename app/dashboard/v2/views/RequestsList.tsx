@@ -106,7 +106,7 @@ export function RequestsList({ ownerAddress, signMessage }: RequestsListProps) {
       setLoadError(null);
       try {
         let auth = await getAuthCreds(ownerAddress, signMessage);
-        if (!auth) {
+        if (!auth.ok) {
           setLoading(false);
           return;
         }
@@ -116,7 +116,7 @@ export function RequestsList({ ownerAddress, signMessage }: RequestsListProps) {
         if (res.status === 401) {
           clearAuthCache(ownerAddress);
           auth = await getAuthCreds(ownerAddress, signMessage);
-          if (!auth) {
+          if (!auth.ok) {
             setLoading(false);
             return;
           }
@@ -151,7 +151,7 @@ export function RequestsList({ ownerAddress, signMessage }: RequestsListProps) {
       setCancelErr(null);
       try {
         const auth = await getAuthCreds(ownerAddress, signMessage);
-        if (!auth) {
+        if (!auth.ok) {
           setCancelErr({ id, msg: "Wallet signature needed to cancel." });
           return;
         }

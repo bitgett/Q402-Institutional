@@ -161,7 +161,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
       // Positions — authed read with the cached session sig (no popup
       // if a session already exists), exactly like the Hooks modal.
       const creds = await getAuthCreds(ownerAddress, signMessage);
-      if (!creds) {
+      if (!creds.ok) {
         setError("Sign in to load your Earn positions.");
         setLoading(false);
         return;

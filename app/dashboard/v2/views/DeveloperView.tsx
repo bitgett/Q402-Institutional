@@ -251,7 +251,7 @@ function useDeveloperData(
     (async () => {
       setLoading(true);
       const auth = await getAuthCreds(addr, signMessage);
-      if (!auth || cancelled) {
+      if (!auth.ok || cancelled) {
         setLoading(false);
         return;
       }
@@ -1228,8 +1228,8 @@ function WebhookConfig({
     if (!address) return null;
     if (credsRef.current) return credsRef.current;
     const auth = await getAuthCreds(address, signMessage);
-    if (auth) credsRef.current = auth;
-    return auth;
+    if (auth.ok) credsRef.current = { nonce: auth.nonce, signature: auth.signature };
+    return credsRef.current;
   }
 
   async function saveWebhook() {

@@ -84,7 +84,7 @@ export function AgenticWalletStakeModal({
   const loadPositions = useCallback(async () => {
     try {
       const auth = await getAuthCreds(ownerAddress, signMessage);
-      if (!auth) return;
+      if (!auth.ok) return;
       const qs = new URLSearchParams({ address: ownerAddress, nonce: auth.nonce, sig: auth.signature, walletId }).toString();
       const res = await fetch(`/api/wallet/agentic/stake/positions?${qs}`);
       if (res.ok) setPos((await res.json()) as PositionsResp);

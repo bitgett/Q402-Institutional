@@ -92,7 +92,7 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
     let cancelled = false;
     (async () => {
       const auth = await getAuthCreds(ownerAddress, signMessage);
-      if (!auth || cancelled) return;
+      if (!auth.ok || cancelled) return;
       try {
         const res = await fetch(`/api/wallet/agentic?address=${ownerAddress}&nonce=${encodeURIComponent(auth.nonce)}&sig=${encodeURIComponent(auth.signature)}`);
         if (!res.ok || cancelled) return;
@@ -146,7 +146,7 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
     setCreating(true);
     try {
       const auth = await getAuthCreds(ownerAddress, signMessage);
-      if (!auth) {
+      if (!auth.ok) {
         setCreating(false);
         return;
       }

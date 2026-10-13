@@ -77,6 +77,7 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
     trialCap: 1,
   });
   const [error, setError] = useState<string | null>(null);
+  const [retryFn, setRetryFn] = useState<(() => void) | null>(null);
   const [creating, setCreating] = useState(false);
   /**
    * Counter the Card listens to via a useEffect — bumping it forces a
@@ -100,9 +101,17 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
 
   const reload = useCallback(async (): Promise<ListResponse | null> => {
     setError(null);
+    setRetryFn(null);
     const auth = await getAuthCreds(address, signMessage);
-    if (!auth) {
-      setError("Sign the auth challenge to load your Agent Wallets.");
+    if (!auth.ok) {
+      if (auth.reason === "no_provider") {
+        setError("Unlock your wallet or check your wallet extension to load Agent Wallets.");
+      } else if (auth.reason === "nonce_fetch_failed") {
+        setError("Auth service temporarily unavailable — try again in a moment.");
+        setRetryFn(() => () => { void reload(); });
+      } else {
+        setError("Sign the challenge in your wallet to load Agent Wallets.");
+      }
       setWallets([]);
       return null;
     }
@@ -112,8 +121,7 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
       const data = await res.json();
       if (res.status === 401 && data.code === "NONCE_EXPIRED") {
         clearAuthCache(address);
-        setError("Session expired — sign in again to refresh.");
-        setWallets([]);
+        void reload();
         return null;
       }
       if (!res.ok) {
@@ -151,10 +159,18 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
   const create = useCallback(async () => {
     setCreating(true);
     setError(null);
+    setRetryFn(null);
     try {
       const auth = await getAuthCreds(address, signMessage);
-      if (!auth) {
-        setError("Sign the auth challenge to create a wallet.");
+      if (!auth.ok) {
+        if (auth.reason === "no_provider") {
+          setError("Unlock your wallet or check your wallet extension to create a wallet.");
+        } else if (auth.reason === "nonce_fetch_failed") {
+          setError("Auth service temporarily unavailable — try again in a moment.");
+          setRetryFn(() => () => { void create(); });
+        } else {
+          setError("Sign the challenge in your wallet to create a wallet.");
+        }
         return;
       }
       const res = await fetch("/api/wallet/agentic", {
@@ -191,6 +207,7 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
         {error && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-200/85">
             {error}
+            {retryFn && <button type="button" onClick={retryFn} style={{ marginLeft: 8, textDecoration: "underline", cursor: "pointer" }}>Retry</button>}
           </div>
         )}
         <AgenticWalletPreview onCreate={create} creating={creating} />
@@ -208,6 +225,7 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
       {error && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-200/85">
           {error}
+          {retryFn && <button type="button" onClick={retryFn} style={{ marginLeft: 8, textDecoration: "underline", cursor: "pointer" }}>Retry</button>}
         </div>
       )}
 

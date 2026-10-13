@@ -125,8 +125,14 @@ export function AgenticWalletWithdrawModal({
     setLoading(true);
     try {
       const auth = await getAuthCreds(ownerAddress, signMessage);
-      if (!auth) {
-        setError("Sign the auth challenge to load balances.");
+      if (!auth.ok) {
+        if (auth.reason === "no_provider") {
+          setError("Unlock your wallet or check your wallet extension to load balances.");
+        } else if (auth.reason === "nonce_fetch_failed") {
+          setError("Auth service temporarily unavailable — try again in a moment.");
+        } else {
+          setError("Sign the challenge in your wallet to load balances.");
+        }
         return;
       }
       const qs = new URLSearchParams({

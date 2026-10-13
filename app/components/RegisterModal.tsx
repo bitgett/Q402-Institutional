@@ -64,7 +64,7 @@ export default function RegisterModal({ onClose }: Props) {
     setPayError(null);
     try {
       const creds = await getAuthCreds(address, signMessage);
-      if (!creds) {
+      if (!creds.ok) {
         setPayError("Signature required to provision your API key. Please try again.");
         setPaying(false);
         return;

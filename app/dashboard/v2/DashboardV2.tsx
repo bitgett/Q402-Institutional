@@ -241,7 +241,6 @@ export default function DashboardV2({
           </div>
           <div className="who">
             <div className="n">{shortAddress ?? "Not connected"}</div>
-            <div className="e">Agent Wallet</div>
           </div>
         </div>
       </aside>

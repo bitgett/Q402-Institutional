@@ -46,7 +46,7 @@ export default function AddressHistoryPage() {
       if (!walletAddress || !signMessage) return;
       const creds = await getAuthCreds(walletAddress, signMessage);
       if (!active) return;
-      if (!creds) { setStatus("empty"); return; }
+      if (!creds.ok) { setStatus("empty"); return; }
       try {
         const resp = await fetch(
           `/api/watchlist/history/${encodeURIComponent(targetAddress)}?address=${encodeURIComponent(walletAddress)}&nonce=${encodeURIComponent(creds.nonce)}&signature=${encodeURIComponent(creds.signature)}`,

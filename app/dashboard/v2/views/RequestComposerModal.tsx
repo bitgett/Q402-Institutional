@@ -115,7 +115,7 @@ export function RequestComposerModal({
     setCreating(true);
     try {
       const auth = await getAuthCreds(ownerAddress, signMessage);
-      if (!auth) {
+      if (!auth.ok) {
         setCreating(false);
         return;
       }

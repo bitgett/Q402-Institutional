@@ -32,7 +32,7 @@ export default function WatchlistPage() {
   const fetchList = useCallback(async () => {
     if (!address || !signMessage) return;
     const creds = await getAuthCreds(address, signMessage);
-    if (!creds) return;
+    if (!creds.ok) return;
     const resp = await fetch(
       `/api/watchlist?address=${encodeURIComponent(address)}&nonce=${encodeURIComponent(creds.nonce)}&signature=${encodeURIComponent(creds.signature)}`,
     );
@@ -58,7 +58,7 @@ export default function WatchlistPage() {
     setAddLoading(true);
     try {
       const creds = await getAuthCreds(address, signMessage);
-      if (!creds) { setAddError("Auth failed. Reconnect your wallet."); return; }
+      if (!creds.ok) { setAddError("Auth failed. Reconnect your wallet."); return; }
       const resp = await fetch("/api/watchlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -84,7 +84,7 @@ export default function WatchlistPage() {
     setDeleteLoading(true);
     try {
       const creds = await getAuthCreds(address, signMessage);
-      if (!creds) return;
+      if (!creds.ok) return;
       await fetch(`/api/watchlist/${encodeURIComponent(deleteTarget)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },

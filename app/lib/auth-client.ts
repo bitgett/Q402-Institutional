@@ -17,6 +17,8 @@
  *   const chal = await getFreshChallenge(address, signMessage); // fresh challenge
  */
 
+import { getActiveProvider } from "./wallet";
+
 // Must stay in sync with auth.ts on the server
 const CACHE_TTL_MS = 55 * 60 * 1000; // 55 minutes (server TTL: 1h)
 
@@ -80,23 +82,34 @@ export async function fetchNonce(addr: string): Promise<string | null> {
 }
 
 /**
+ * Tagged result from getAuthCreds — callers must switch on `ok` to distinguish
+ * the three failure modes from a successful credential pair.
+ *
+ *   { ok: true, nonce, signature }               — ready to use
+ *   { ok: false, reason: "nonce_fetch_failed" }  — server/network error fetching nonce
+ *   { ok: false, reason: "no_provider" }         — no wallet extension / provider unlocked
+ *   { ok: false, reason: "user_rejected" }       — user dismissed the sign prompt
+ */
+export type AuthCredsResult =
+  | { ok: true; nonce: string; signature: string }
+  | { ok: false; reason: "nonce_fetch_failed" | "no_provider" | "user_rejected" };
+
+/**
  * In-flight de-dup. The sessionStorage cache only collapses SEQUENTIAL calls —
  * but on first dashboard load several views call getAuthCreds CONCURRENTLY
  * before any has cached, so each would prompt its OWN wallet signature (the
  * "5 popups on connect" bug). Sharing the first in-flight sign across all
  * concurrent callers for the same address collapses that to one prompt.
  */
-const inFlightAuth = new Map<
-  string,
-  Promise<{ nonce: string; signature: string } | null>
->();
+const inFlightAuth = new Map<string, Promise<AuthCredsResult>>();
 
 /**
- * Returns a valid { nonce, signature } pair for `addr`.
+ * Returns a tagged AuthCredsResult for `addr`.
  *
  * 1. Returns cached pair if still fresh.
  * 2. Otherwise fetches a new nonce, asks the wallet to sign, caches result.
- * 3. Returns null if the user rejects the signature request or on network error.
+ * 3. Returns a tagged failure with one of three reasons so callers can show
+ *    the right message without parsing error strings.
  *
  * Concurrent callers during step 2 share ONE signature prompt (see inFlightAuth).
  *
@@ -106,22 +119,26 @@ const inFlightAuth = new Map<
 export async function getAuthCreds(
   addr: string,
   signMessage: (msg: string) => Promise<string | null>,
-): Promise<{ nonce: string; signature: string } | null> {
+): Promise<AuthCredsResult> {
   const cached = loadCache(addr);
-  if (cached) return { nonce: cached.nonce, signature: cached.signature };
+  if (cached) return { ok: true, nonce: cached.nonce, signature: cached.signature };
 
   const key = addr.toLowerCase();
   const pending = inFlightAuth.get(key);
   if (pending) return pending; // a sign is already in flight for this addr
 
-  const task = (async () => {
+  const task = (async (): Promise<AuthCredsResult> => {
     const nonce = await fetchNonce(addr);
-    if (!nonce) return null;
+    if (!nonce) return { ok: false, reason: "nonce_fetch_failed" };
+    // Probe the active wallet provider before prompting the user to sign.
+    // A null provider means no wallet extension is present or unlocked,
+    // which is distinct from the user actively rejecting the sign request.
+    if (!getActiveProvider()) return { ok: false, reason: "no_provider" };
     const msg = `Q402 Institutional\nSign in to prove wallet ownership.\n\nAddress: ${addr.toLowerCase()}\nNonce: ${nonce}`;
     const signature = await signMessage(msg);
-    if (!signature) return null;
+    if (!signature) return { ok: false, reason: "user_rejected" };
     saveCache(addr, nonce, signature);
-    return { nonce, signature };
+    return { ok: true, nonce, signature };
   })();
   inFlightAuth.set(key, task);
   try {

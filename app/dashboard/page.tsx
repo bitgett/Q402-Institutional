@@ -368,7 +368,7 @@ export default function DashboardPage() {
     let cancelled = false;
     async function load() {
       const auth = await getAuthCreds(addr, signMessage);
-      if (!auth || cancelled) return;
+      if (!auth.ok || cancelled) return;
       const { nonce, signature } = auth;
       try {
         const qs  = new URLSearchParams({ address: addr, nonce, sig: signature }).toString();
@@ -432,7 +432,7 @@ export default function DashboardPage() {
       // getAuthCreds caches {nonce, signature} in sessionStorage for 7.5h.
       // On 401 NONCE_EXPIRED the caller clears the cache and the user re-signs on next load.
       const auth = await getAuthCreds(addr, signMessage);
-      if (!auth) return; // user rejected wallet prompt
+      if (!auth.ok) return; // user rejected wallet prompt
 
       const { nonce, signature } = auth;
 
@@ -1036,7 +1036,7 @@ export default function DashboardPage() {
   async function saveAlertEmail() {
     if (!address || !alertEmailInput) return;
     const auth = await getAuthCreds(address, signMessage);
-    if (!auth) return;
+    if (!auth.ok) return;
     const { nonce, signature } = auth;
     setAlertSaving(true);
     try {
@@ -1057,7 +1057,7 @@ export default function DashboardPage() {
   async function deleteAlertEmail() {
     if (!address) return;
     const auth = await getAuthCreds(address, signMessage);
-    if (!auth) return;
+    if (!auth.ok) return;
     const { nonce, signature } = auth;
     setAlertDeleting(true);
     try {

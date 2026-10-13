@@ -479,7 +479,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
   const loadProvision = useCallback(async () => {
     if (!ownerAddress) return;
     const auth = await getAuthCreds(ownerAddress, signMessage);
-    if (!auth) return;
+    if (!auth.ok) return;
     try {
       const res = await fetch("/api/keys/provision", {
         method: "POST",
@@ -542,7 +542,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
     }
     if (!ownerAddress) return;
     const auth = await getAuthCreds(ownerAddress, signMessage);
-    if (!auth) return;
+    if (!auth.ok) return;
     const res = await fetch(
       `/api/transactions?address=${ownerAddress}&nonce=${encodeURIComponent(auth.nonce)}&sig=${encodeURIComponent(auth.signature)}`,
     );
@@ -566,7 +566,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
   const loadBridges = useCallback(async () => {
     if (!ownerAddress) return;
     const auth = await getAuthCreds(ownerAddress, signMessage);
-    if (!auth) return;
+    if (!auth.ok) return;
     const owner = ownerAddress;
     const creds = auth;
 
@@ -618,7 +618,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
   const loadWallets = useCallback(async () => {
     if (!ownerAddress) return;
     const auth = await getAuthCreds(ownerAddress, signMessage);
-    if (!auth) return;
+    if (!auth.ok) return;
     const qs = new URLSearchParams({
       address: ownerAddress,
       nonce: auth.nonce,

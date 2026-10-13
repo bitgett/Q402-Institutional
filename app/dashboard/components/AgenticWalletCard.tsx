@@ -180,7 +180,7 @@ export function AgenticWalletCard({
     setBalanceLoading(true);
     try {
       const auth = await getAuthCreds(address, signMessage);
-      if (!auth) return;
+      if (!auth.ok) return;
       const qs = new URLSearchParams({
         address,
         nonce: auth.nonce,

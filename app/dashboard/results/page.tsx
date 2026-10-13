@@ -54,7 +54,7 @@ export default function ResultsPage() {
       if (!address || !signMessage) return;
       const creds = await getAuthCreds(address, signMessage);
       if (!active) return;
-      if (!creds) { setStatus("error"); return; }
+      if (!creds.ok) { setStatus("error"); return; }
       try {
         const resp = await fetch(
           `/api/watchlist/results?address=${encodeURIComponent(address)}&nonce=${encodeURIComponent(creds.nonce)}&signature=${encodeURIComponent(creds.signature)}`,

@@ -397,6 +397,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
     trialCap: 1,
   });
   const [error, setError] = useState<string | null>(null);
+  const [retryFn, setRetryFn] = useState<(() => void) | null>(null);
   const [creating, setCreating] = useState(false);
 
   // Per-wallet balance cache (walletId → payload). Lazily filled; the
@@ -533,8 +534,15 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       return;
     }
     const auth = await getAuthCreds(addr, signMessage);
-    if (!auth) {
-      setError("Sign the auth challenge to load your Agent Wallets.");
+    if (!auth.ok) {
+      if (auth.reason === "no_provider") {
+        setError("Unlock your wallet or check your wallet extension to load Agent Wallets.");
+      } else if (auth.reason === "nonce_fetch_failed") {
+        setError("Auth service temporarily unavailable — try again in a moment.");
+        setRetryFn(() => () => { void reload(); });
+      } else {
+        setError("Sign the challenge in your wallet to load Agent Wallets.");
+      }
       setWallets([]);
       return;
     }
@@ -544,8 +552,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       const data = await res.json();
       if (res.status === 401 && data.code === "NONCE_EXPIRED") {
         clearAuthCache(addr);
-        setError("Session expired — sign in again to refresh.");
-        setWallets([]);
+        void reload();
         return;
       }
       if (!res.ok) {
@@ -584,10 +591,18 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
     if (!addr) return;
     setCreating(true);
     setError(null);
+    setRetryFn(null);
     try {
       const auth = await getAuthCreds(addr, signMessage);
-      if (!auth) {
-        setError("Sign the auth challenge to create a wallet.");
+      if (!auth.ok) {
+        if (auth.reason === "no_provider") {
+          setError("Unlock your wallet or check your wallet extension to create a wallet.");
+        } else if (auth.reason === "nonce_fetch_failed") {
+          setError("Auth service temporarily unavailable — try again in a moment.");
+          setRetryFn(() => () => { void create(); });
+        } else {
+          setError("Sign the challenge in your wallet to create a wallet.");
+        }
         return;
       }
       const res = await fetch("/api/wallet/agentic", {
@@ -661,7 +676,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       if (opts?.active) setActiveBalanceLoading(true);
       try {
         const auth = await getAuthCreds(addr, signMessage);
-        if (!auth) return;
+        if (!auth.ok) return;
         const qs = new URLSearchParams({
           address: addr,
           nonce: auth.nonce,
@@ -714,7 +729,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
     let cancelled = false;
     (async () => {
       const auth = await getAuthCreds(addr, signMessage);
-      if (!auth) return;
+      if (!auth.ok) return;
       const res = await fetch(
         `/api/transactions?address=${addr}&nonce=${encodeURIComponent(auth.nonce)}&sig=${encodeURIComponent(auth.signature)}`,
       );
@@ -739,7 +754,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       return;
     }
     const auth = await getAuthCreds(addr, signMessage);
-    if (!auth) return;
+    if (!auth.ok) return;
     const qs = new URLSearchParams({
       walletId: activeWallet.walletId,
       address: addr,
@@ -812,7 +827,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
     void (async () => {
       try {
         const auth = await getAuthCreds(addr, signMessage);
-        if (!auth || cancelled) return;
+        if (!auth.ok || cancelled) return;
         const qs = new URLSearchParams({ address: addr, nonce: auth.nonce, sig: auth.signature }).toString();
         const [balRes, priceRes] = await Promise.all([
           fetch(`/api/gas-tank/user-balance?${qs}`),
@@ -1124,7 +1139,10 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
         {/* ── Col 2 · Console ─────────────────────────────────────────── */}
         <div className="card v2-console" style={styles.console}>
           {error && (
-            <div style={styles.errorBanner}>{error}</div>
+            <div style={styles.errorBanner}>
+              {error}
+              {retryFn && <button type="button" onClick={retryFn} style={{ marginLeft: 8, textDecoration: "underline", cursor: "pointer", background: "none", border: "none", color: "inherit", font: "inherit" }}>Retry</button>}
+            </div>
           )}
 
           {/* ── First-run (connected · no wallets) ──────────────────────────

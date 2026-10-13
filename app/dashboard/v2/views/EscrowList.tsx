@@ -144,14 +144,14 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
       setLoadError(null);
       try {
         let auth = await getAuthCreds(ownerAddress, signMessage);
-        if (!auth) { setLoading(false); return; }
+        if (!auth.ok) { setLoading(false); return; }
         const url = (a: { nonce: string; signature: string }) =>
           `/api/escrow?address=${ownerAddress}&nonce=${encodeURIComponent(a.nonce)}&sig=${encodeURIComponent(a.signature)}&limit=${PAGE_SIZE}&offset=${pageOffset}`;
         let res = await fetch(url(auth));
         if (res.status === 401) {
           clearAuthCache(ownerAddress);
           auth = await getAuthCreds(ownerAddress, signMessage);
-          if (!auth) { setLoading(false); return; }
+          if (!auth.ok) { setLoading(false); return; }
           res = await fetch(url(auth));
         }
         if (!res.ok) { setLoadError("Could not load escrows."); setLoading(false); return; }

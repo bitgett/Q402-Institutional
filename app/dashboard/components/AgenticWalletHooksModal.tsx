@@ -80,7 +80,7 @@ export function AgenticWalletHooksModal({ ownerAddress, walletId, signMessage, o
     (async () => {
       try {
         const creds = await getAuthCreds(ownerAddress, signMessage);
-        if (!creds) { if (!cancelled) { setError("Sign in to load hook config."); setLoading(false); } return; }
+        if (!creds.ok) { if (!cancelled) { setError("Sign in to load hook config."); setLoading(false); } return; }
         const qs = new URLSearchParams({ walletId, address: ownerAddress, nonce: creds.nonce, signature: creds.signature });
         const res = await fetch(`/api/wallet/agentic/hooks?${qs.toString()}`);
         const data = await res.json().catch(() => ({}));

@@ -192,7 +192,7 @@ export function AgenticWalletRecurringSection({
       const creds = await import("@/app/lib/auth-client").then((m) =>
         m.getAuthCreds(ownerAddress, signMessage),
       );
-      if (!creds) {
+      if (!creds.ok) {
         setError("Wallet signature required to load schedules.");
         setRules([]);
         return;
@@ -431,7 +431,7 @@ function RuleRow({
     try {
       const { getAuthCreds } = await import("@/app/lib/auth-client");
       const creds = await getAuthCreds(ownerAddress, signMessage);
-      if (!creds) {
+      if (!creds.ok) {
         setFiresError("Sign the wallet challenge to view fire history.");
         return;
       }
