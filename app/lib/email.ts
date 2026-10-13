@@ -102,7 +102,7 @@ export function renderUsageAlertHtml(opts: {
     Relay calls will be suspended once your credits reach zero. Top up to keep traffic flowing:
   </p>
   <p>
-    <a href="${opts.paymentUrl}" style="background:#F5C518;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Top up credits →</a>
+    <a href="${opts.paymentUrl}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Top up credits →</a>
   </p>
   <p style="font-size:12px;color:#888;margin-top:24px;">
     Dashboard: <a href="${opts.dashboardUrl}" style="color:#888;">${opts.dashboardUrl}</a><br/>
@@ -160,7 +160,7 @@ export function renderTrialExpiryHtml(opts: {
     Your Q402 free trial expires on <strong>${expiryLine}</strong>. Upgrade to a paid plan to keep your live API key + gasless transactions running without interruption.
   </p>
   <p>
-    <a href="${opts.paymentUrl}" style="background:#F5C518;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Upgrade now →</a>
+    <a href="${opts.paymentUrl}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Upgrade now →</a>
   </p>
   <p style="font-size:12px;color:#888;margin-top:24px;">
     Dashboard: <a href="${opts.dashboardUrl}" style="color:#888;">${opts.dashboardUrl}</a><br/>
@@ -207,7 +207,7 @@ export function renderMagicLinkHtml(opts: {
     The link expires in ${opts.ttlMinutes} minutes and can only be used once.
   </p>
   <p>
-    <a href="${opts.magicLinkUrl}" style="background:#F5C518;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Confirm email →</a>
+    <a href="${opts.magicLinkUrl}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Confirm email →</a>
   </p>
   <p style="font-size:12px;color:#888;margin-top:24px;">
     If the button doesn't work, copy this URL into your browser:<br/>

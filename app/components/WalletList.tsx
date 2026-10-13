@@ -197,8 +197,8 @@ export default function WalletList({ onConnected }: Props) {
               }}
               onMouseEnter={(e) => {
                 if (loading) return;
-                e.currentTarget.style.borderColor = "rgba(245,197,24,0.35)";
-                e.currentTarget.style.background = "rgba(245,197,24,0.04)";
+                e.currentTarget.style.borderColor = "rgba(255,218,0,0.35)";
+                e.currentTarget.style.background = "rgba(255,218,0,0.04)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)";

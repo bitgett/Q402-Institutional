@@ -51,9 +51,9 @@ function htmlResponse(status: number, message: string): NextResponse {
 <title>Q402 — Email confirmation</title>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#080E1C;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;">
   <div style="max-width:480px;padding:32px;border:1px solid rgba(255,255,255,0.08);border-radius:16px;background:rgba(255,255,255,0.02);">
-    <h1 style="font-size:18px;margin:0 0 12px;color:#F5C518;">Email confirmation</h1>
+    <h1 style="font-size:18px;margin:0 0 12px;color:#FFDA00;">Email confirmation</h1>
     <p style="font-size:14px;color:rgba(255,255,255,0.7);margin:0 0 24px;">${message}</p>
-    <a href="/dashboard" style="display:inline-block;background:#F5C518;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Go to dashboard →</a>
+    <a href="/dashboard" style="display:inline-block;background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Go to dashboard →</a>
   </div>
 </body>`;
   return new NextResponse(body, {

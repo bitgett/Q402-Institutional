@@ -111,7 +111,7 @@ export default function RegisterModal({ onClose }: Props) {
           variants={panel} initial="hidden" animate="visible" exit="hidden"
           transition={{ type: "spring", damping: 28, stiffness: 300 }}
           className="w-full max-w-xl rounded-2xl overflow-hidden border shadow-2xl shadow-black"
-          style={{ background: "#090E1A", borderColor: "rgba(245,197,24,0.12)" }}
+          style={{ background: "#090E1A", borderColor: "rgba(255,218,0,0.12)" }}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-7 py-4 border-b" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
@@ -127,7 +127,7 @@ export default function RegisterModal({ onClose }: Props) {
             <div className="flex items-center gap-3">
               <div className="flex gap-1.5">
                 {[1,2,3,4].map(s => (
-                  <div key={s} className="w-1.5 h-1.5 rounded-full transition-all" style={{ background: s <= step ? "#F5C518" : "rgba(255,255,255,0.15)" }} />
+                  <div key={s} className="w-1.5 h-1.5 rounded-full transition-all" style={{ background: s <= step ? "#FFDA00" : "rgba(255,255,255,0.15)" }} />
                 ))}
               </div>
               <button onClick={onClose} className="text-white/30 hover:text-white text-lg leading-none">×</button>
@@ -302,7 +302,7 @@ export default function RegisterModal({ onClose }: Props) {
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
                 <h2 className="text-lg font-bold mb-1">Pick a plan</h2>
                 <div className="flex items-center gap-2 mb-5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-yellow" style={{ boxShadow: "0 0 5px #F5C518" }} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-yellow" style={{ boxShadow: "0 0 5px #FFDA00" }} />
                   <p className="text-white/40 text-sm">We&apos;ll provision a <span className="text-yellow font-medium">sandbox API key</span> right now. For a live key, either activate the Free Trial at <span className="text-white/70 font-mono">/event</span> ({getTrialChainLabel()}, sponsored) or complete on-chain payment on <span className="text-white/70 font-mono">/payment</span> (Multichain).</p>
                 </div>
 

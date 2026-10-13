@@ -107,7 +107,7 @@ export default function ConnectModal({ onClose }: Props) {
         className="fixed inset-0 z-[60] flex items-center justify-center px-4 py-6 overflow-y-auto"
         style={{
           background:
-            "radial-gradient(60% 60% at 20% 30%, rgba(245,197,24,0.10) 0%, rgba(0,0,0,0) 60%), " +
+            "radial-gradient(60% 60% at 20% 30%, rgba(255,218,0,0.10) 0%, rgba(0,0,0,0) 60%), " +
             "radial-gradient(50% 60% at 80% 80%, rgba(99,102,241,0.12) 0%, rgba(0,0,0,0) 60%), " +
             "rgba(0,0,0,0.78)",
           backdropFilter: "blur(14px)",
@@ -128,7 +128,7 @@ export default function ConnectModal({ onClose }: Props) {
             aria-hidden="true"
             style={{
               background:
-                "radial-gradient(40% 40% at 20% 20%, rgba(245,197,24,0.30) 0%, rgba(0,0,0,0) 70%), " +
+                "radial-gradient(40% 40% at 20% 20%, rgba(255,218,0,0.30) 0%, rgba(0,0,0,0) 70%), " +
                 "radial-gradient(40% 40% at 80% 80%, rgba(99,102,241,0.30) 0%, rgba(0,0,0,0) 70%)",
             }}
           />
@@ -139,7 +139,7 @@ export default function ConnectModal({ onClose }: Props) {
             aria-hidden="true"
             style={{
               background:
-                "linear-gradient(135deg, rgba(245,197,24,0.45) 0%, rgba(245,197,24,0.05) 30%, rgba(99,102,241,0.05) 70%, rgba(99,102,241,0.35) 100%)",
+                "linear-gradient(135deg, rgba(255,218,0,0.45) 0%, rgba(255,218,0,0.05) 30%, rgba(99,102,241,0.05) 70%, rgba(99,102,241,0.35) 100%)",
               padding: 1,
             }}
           >
