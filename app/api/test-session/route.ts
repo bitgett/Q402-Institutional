@@ -155,6 +155,33 @@ export async function GET(req: NextRequest) {
     { ex: SESSION_TTL_SEC },
   );
 
+  // ── 4d. Seed multichain subscription so hasMultichainScope() returns true ───
+  // plan="starter" + txHash="admin_grant:e2e-test" satisfies hasMultichainScope()
+  // (see db.ts: plan !== "trial" && apiKey non-null && txHash.startsWith("admin_grant:")).
+  // This unlocks the Batch/Stake/Withdraw tiles and modal guards in WalletsView
+  // that check hasMultichainScope. Seeded inside previewGuard only; no real plan
+  // or apiKey capability is granted — isSandbox=true on the apikey: record above
+  // ensures the relay route never executes real transactions.
+  await kv.set(
+    `sub:${markerOwner}`,
+    {
+      paidAt: new Date().toISOString(),
+      apiKey: SYNTHETIC_SANDBOX_KEY,
+      plan: "starter",
+      txHash: "admin_grant:e2e-test",
+      amountUSD: 0,
+    },
+    { ex: SESSION_TTL_SEC },
+  );
+
+  // ── 4e. Seed non-exhausted trial quota ────────────────────────────────────
+  // email-sandbox returns credits=0 hardcoded for the synthetic identity (no
+  // subscription lookup). The scoped quota:trial:{addr} KV key is read by the
+  // relay route's credit check and by getScopedCredits(). Seeding 500 here
+  // prevents the "used all 500 credits" display and unblocks modal tiles that
+  // gate on custodialSendBlocked. Expires with the session (AC-11).
+  await kv.set(`quota:trial:${markerOwner}`, 500, { ex: SESSION_TTL_SEC });
+
   // ── 5. Attach session cookie and respond ─────────────────────────────────
   const resp = NextResponse.json({ ok: true, email: SYNTHETIC_EMAIL });
   attachSessionCookie(resp, sid);

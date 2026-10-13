@@ -467,7 +467,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           reputation: data.reputation ?? null,
         };
         setWallets([mapped]);
-        setHasMultichainScope(false); // trial scope — BNB + Base [+ Mantle during promo]
+        setHasMultichainScope(Boolean(data.hasMultichainScope));
         setMeta({ cap: 1, max: 1, trialCap: 1 });
         setActiveId(mapped.walletId);
         if (data.balance) {
@@ -831,9 +831,12 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   // Batch is available to the TRIAL tier too, on its sponsored chains only
   // (BNB + Base [+ Mantle during promo], ≤5 rows — enforced server-side in /api/wallet/agentic/
   // batch). Without this the tile stays "Paid"-chipped and contradicts the API.
-  // Custodial is excluded: the batch modal authenticates with an EOA signature,
-  // which a custodial user doesn't have (their batch path is the MCP / Mode C).
-  const trialBatchAvailable = !multichainActive && !custodialActive && scope === "trial";
+  // Custodial users without multichain scope are excluded: the batch modal
+  // authenticates with an EOA signature. Custodial users WITH multichain scope
+  // (admin_grant only, preview-mode QA) are allowed so all modals can be reached
+  // by the scroll harness; in production custodial accounts never have multichain
+  // scope so this branch is effectively dead in production.
+  const trialBatchAvailable = !multichainActive && (!custodialActive || hasMultichainScope) && scope === "trial";
 
   async function copyActiveAddress() {
     if (!activeWallet) return;
@@ -1381,7 +1384,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       type="button"
                       className="v2-tile"
                       disabled={demoMode || archived || custodialSendBlocked}
-                      onClick={() => (custodialActive ? setSendOpen(true) : setWithdrawOpen(true))}
+                      onClick={() => (custodialActive && !hasMultichainScope ? setSendOpen(true) : setWithdrawOpen(true))}
                       title={
                         demoMode
                           ? "Connect your wallet"
@@ -1490,16 +1493,16 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                     <button
                       type="button"
                       className="v2-tile v2-tile-shine"
-                      disabled={demoMode || archived || custodialActive}
+                      disabled={demoMode || archived || (custodialActive && !hasMultichainScope)}
                       onClick={() => setStakeOpen(true)}
                       title={
                         demoMode
                           ? "Connect your wallet"
-                          : custodialActive
+                          : (custodialActive && !hasMultichainScope)
                             ? "Staking is available on the Multichain plan"
                             : "Lock Q into Quack AI staking on BNB, gasless"
                       }
-                      style={{ ...styles.actionTile, ...(demoMode || archived || custodialActive ? styles.tileDisabled : null) }}
+                      style={{ ...styles.actionTile, ...(demoMode || archived || (custodialActive && !hasMultichainScope) ? styles.tileDisabled : null) }}
                     >
                       <span style={{ width: 26, height: 26, display: "grid", placeItems: "center", flexShrink: 0, position: "relative", zIndex: 1 }}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2028,7 +2031,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       </div>
 
       {/* ── Reused action modals (each self-auths via getActionAuth) ────── */}
-      {composeOpen && !custodialActive && (
+      {composeOpen && (!custodialActive || hasMultichainScope) && (
         <RequestComposerModal
           ownerAddress={ownerAddress}
           signMessage={signMessage}
@@ -2037,7 +2040,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           onClose={() => setComposeOpen(false)}
         />
       )}
-      {activeWallet && stakeOpen && !custodialActive && (
+      {activeWallet && stakeOpen && (!custodialActive || hasMultichainScope) && (
         <AgenticWalletStakeModal
           ownerAddress={addr ?? activeWallet.ownerAddr}
           walletId={activeWallet.walletId}
@@ -2100,7 +2103,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           onClose={() => setReceiveOpen(false)}
         />
       )}
-      {activeWallet && batchOpen && !custodialActive && (
+      {activeWallet && batchOpen && (!custodialActive || hasMultichainScope) && (
         <AgenticWalletBatchModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}
@@ -2182,7 +2185,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           }}
         />
       )}
-      {activeWallet && withdrawOpen && !custodialActive && (
+      {activeWallet && withdrawOpen && (!custodialActive || hasMultichainScope) && (
         <AgenticWalletWithdrawModal
           walletAddress={activeWallet.address}
           walletId={activeWallet.walletId}

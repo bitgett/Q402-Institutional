@@ -19,19 +19,21 @@ const ALLOWLIST = [
 ];
 
 // Buttons whose trimmed text matches this pattern must never be clicked by the
-// modal-state loop — they are submit/confirm/destructive actions inside modals
-// or other non-entry controls. Apply both inside modals and for any non-entry
-// button outside modals.
+// modal-state loop — only applied to buttons INSIDE an open overlay (not to the
+// entry buttons themselves, which are matched by explicit MODAL_ENTRY_LABELS).
 const FORBIDDEN_CLICK_PATTERN = /^(confirm|send|deposit|withdraw|submit|pay|approve|sign|create(\s+request)?|proceed|continue|execute|done|cancel|×|×|new\s+another)$/i;
 
-// Buttons whose trimmed text matches this pattern are "entry" actions — they
-// open a modal (Receive drawer, Batch compose, New payment request, Stake Q).
-// These are the only buttons the modal-state loop is allowed to click.
-const MODAL_ENTRY_PATTERN = /^(receive|batch|new\s+request|stake\s+q?|payment\s+request)$/i;
+// Explicit allowlist of first-span labels that are safe entry-point buttons.
+// Matches the first <span> child's trimmed text (or the button's own text when
+// no span child exists) — tile buttons have composite textContent like
+// "ReceiveShow address" but their first span reads just "Receive".
+const MODAL_ENTRY_LABELS = ['Receive', 'Batch', 'Stake', 'Withdraw', 'New request'];
 
-// Viewport fraction a new position:fixed element must cover to be treated as a
-// modal overlay (and therefore trigger the modal-state check + Escape assert).
-const MODAL_VIEWPORT_FRACTION = 0.30;
+// Viewport fraction a NEW position:fixed element must cover (vs pre-click
+// snapshot) to be treated as a modal overlay. Using diff-based detection so a
+// modal that is smaller than 30% viewport (e.g. New request at narrow widths)
+// is still detected.
+const MODAL_VIEWPORT_FRACTION = 0.15;
 
 // Ancestor allowlist — elements inside these containers are excluded from
 // COLLISION and OVERFLOW-CONTAINER. Use for pre-existing chart/diagram layouts
@@ -118,6 +120,10 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
 const failures = [];
 const infoLines = [];  // ELLIPSIS-ENGAGED findings (INFO, not red)
+// AC-7 RED signature — every RED finding keyed by { page, width, key } for
+// baseline comparison. Emitted as JSON at the end; diff against main baseline
+// to verify (c) no new RED in other views, and (d) categorise existing RED.
+const redSignature = [];
 
 const browser = await chromium.launch();
 
@@ -385,6 +391,7 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
         for (const f of ciFindings) {
           if (f.level === 'RED') {
             failures.push({ page: label, width, error: f.message });
+            redSignature.push({ page: label, width, type: f.type, key: f.key ?? f.message, message: f.message });
             console.error(`${f.type.padEnd(20)} ${label}  @${width}px  ${f.message}`);
           } else {
             infoLines.push(`${f.type.padEnd(20)} ${label}  @${width}px  ${f.message}`);
@@ -400,6 +407,7 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
         for (const f of tcFindings) {
           if (f.level === 'RED') {
             failures.push({ page: label, width, error: f.message });
+            redSignature.push({ page: label, width, type: 'TEXT-CONTRAST', key: f.key ?? f.message, message: f.message });
             console.error(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  ${f.message}`);
           } else {
             infoLines.push(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  ${f.message}`);
@@ -438,10 +446,11 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
     }
   }
   // ── Modal-state enumeration (AC-5) ──────────────────────────────────────────
-  // For each authed view at 1280px, find entry buttons (MODAL_ENTRY_PATTERN),
-  // click each one, check if a modal overlay appeared (new position:fixed
-  // element ≥ MODAL_VIEWPORT_FRACTION), run TEXT-CONTRAST on modal elements,
-  // then Escape and verify the modal is gone.
+  // For each authed view at 1280px, find entry buttons (MODAL_ENTRY_LABELS match
+  // against first-span text), click each one, check if a modal overlay appeared
+  // via diff-based detection (new fixed element ≥ MODAL_VIEWPORT_FRACTION OR
+  // has backdrop-filter), run TEXT-CONTRAST on modal elements, then Escape and
+  // verify the modal is gone.
   console.log('\n-- Modal state checks (AC-5) --');
   for (const page of AUTHED_PAGES) {
     const width = 1280;
@@ -455,26 +464,22 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
       await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
       try { await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 }); } catch { continue; }
 
-      // Snapshot fixed elements before any click (baseline)
-      const getFixedRects = () => tab.evaluate(() =>
-        Array.from(document.querySelectorAll('*'))
-          .filter(e => window.getComputedStyle(e).position === 'fixed')
-          .map(e => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; })
-      );
-      await getFixedRects(); // baseline snapshot (unused result; presence check only)
-
-      // Find entry buttons (visible, not disabled, text matches MODAL_ENTRY_PATTERN)
-      const entryBtns = await tab.evaluate((entryPat, forbidPat) => {
-        const er = new RegExp(entryPat, 'i');
-        const fr = new RegExp(forbidPat, 'i');
+      // Find entry buttons by matching first-span label against explicit allowlist.
+      // Tile buttons have composite textContent (e.g. "ReceiveShow address") but
+      // their first <span> reads just "Receive" — use that for matching.
+      const entryBtns = await tab.evaluate(({ allowlist }) => {
         return Array.from(document.querySelectorAll('button'))
           .filter(b => {
-            const text = (b.textContent ?? '').trim();
+            const firstSpan = b.querySelector('span');
+            const label = (firstSpan ? firstSpan.textContent : b.textContent ?? '').trim();
             const r = b.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 && !b.disabled && er.test(text) && !fr.test(text);
+            return r.width > 0 && r.height > 0 && !b.disabled && allowlist.includes(label);
           })
-          .map(b => ({ text: (b.textContent ?? '').trim() }));
-      }, MODAL_ENTRY_PATTERN.source, FORBIDDEN_CLICK_PATTERN.source);
+          .map(b => {
+            const firstSpan = b.querySelector('span');
+            return { label: (firstSpan ? firstSpan.textContent : b.textContent ?? '').trim() };
+          });
+      }, { allowlist: MODAL_ENTRY_LABELS });
 
       if (entryBtns.length === 0) {
         console.log(`MODAL-SKIP   ${label}  no entry buttons found`);
@@ -486,34 +491,54 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
         await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
         try { await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 }); } catch { continue; }
 
-        // Click the entry button by text content
-        await tab.evaluate((text, forbidPat) => {
-          const fr = new RegExp(forbidPat, 'i');
+        // Snapshot fixed elements BEFORE clicking (diff-based modal detection).
+        const beforeFixed = await tab.evaluate(() =>
+          Array.from(document.querySelectorAll('*'))
+            .filter(e => window.getComputedStyle(e).position === 'fixed')
+            .map(e => {
+              const r = e.getBoundingClientRect();
+              return { w: r.width, h: r.height, t: Math.round(r.top), l: Math.round(r.left) };
+            })
+        );
+
+        // Click the entry button by first-span label
+        await tab.evaluate(({ label }) => {
           const btn = Array.from(document.querySelectorAll('button')).find(b => {
-            const t = (b.textContent ?? '').trim();
+            const firstSpan = b.querySelector('span');
+            const l = (firstSpan ? firstSpan.textContent : b.textContent ?? '').trim();
             const r = b.getBoundingClientRect();
-            return t === text && r.width > 0 && r.height > 0 && !b.disabled && !fr.test(t);
+            return l === label && r.width > 0 && r.height > 0 && !b.disabled;
           });
           if (btn) btn.click();
-        }, btn.text, FORBIDDEN_CLICK_PATTERN.source);
+        }, { label: btn.label });
 
         // Wait for potential modal to appear
         await tab.waitForTimeout(800);
 
-        // Detect modal: new position:fixed element covering ≥ MODAL_VIEWPORT_FRACTION
-        const newFixed = await tab.evaluate((threshold, vpArea) =>
-          Array.from(document.querySelectorAll('*'))
+        // Detect modal: diff fixed elements — any NEW element with area ≥ 15%
+        // viewport OR with a backdrop-filter counts as a modal.
+        const modalOpened = await tab.evaluate(({ before, vpArea, thresh }) => {
+          const isNew = (a) => !before.some(b =>
+            Math.abs(b.w - a.w) < 4 && Math.abs(b.h - a.h) < 4 &&
+            Math.abs(b.t - a.t) < 4 && Math.abs(b.l - a.l) < 4
+          );
+          const fixed = Array.from(document.querySelectorAll('*'))
             .filter(e => window.getComputedStyle(e).position === 'fixed')
-            .some(e => { const r = e.getBoundingClientRect(); return (r.width * r.height) >= threshold * vpArea; }),
-          MODAL_VIEWPORT_FRACTION, viewportArea
-        );
+            .map(e => {
+              const r = e.getBoundingClientRect();
+              const cs = window.getComputedStyle(e);
+              return { w: r.width, h: r.height, t: Math.round(r.top), l: Math.round(r.left), bdrop: cs.backdropFilter };
+            });
+          const newEls = fixed.filter(isNew);
+          return newEls.some(e => (e.w * e.h) >= thresh * vpArea || (e.bdrop && e.bdrop !== 'none'));
+        }, { before: beforeFixed, vpArea: viewportArea, thresh: MODAL_VIEWPORT_FRACTION });
 
-        if (!newFixed) {
-          console.log(`MODAL-NONE   ${label}  @${width}px  btn="${btn.text}" (no modal detected)`);
+        if (!modalOpened) {
+          console.log(`MODAL-NONE   ${label}  @${width}px  btn="${btn.label}" (no modal detected)`);
           continue;
         }
 
-        console.log(`MODAL-OPEN   ${label}  @${width}px  btn="${btn.text}"`);
+        console.log(`MODAL-OPEN   ${label}  @${width}px  btn="${btn.label}"`);
 
         // Collect elements inside the modal and run TEXT-CONTRAST
         const modalElements = await tab.evaluate(() => {
@@ -577,30 +602,40 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
         const mtcFindings = checkTextContrast(modalElements);
         for (const f of mtcFindings) {
           if (f.level === 'RED') {
-            failures.push({ page: label, width, error: `modal="${btn.text}" ${f.message}` });
-            console.error(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  modal="${btn.text}" ${f.message}`);
+            failures.push({ page: label, width, error: `modal="${btn.label}" ${f.message}` });
+            redSignature.push({ page: label, width, type: 'MODAL-TEXT-CONTRAST', modal: btn.label, key: f.key ?? f.message, message: f.message });
+            console.error(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  modal="${btn.label}" ${f.message}`);
           } else {
-            infoLines.push(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  modal="${btn.text}" ${f.message}`);
+            infoLines.push(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  modal="${btn.label}" ${f.message}`);
           }
         }
         if (mtcFindings.filter(f => f.level === 'RED').length === 0) {
-          console.log(`MODAL-OK     ${label}  @${width}px  btn="${btn.text}" TEXT-CONTRAST RED=0`);
+          console.log(`MODAL-OK     ${label}  @${width}px  btn="${btn.label}" TEXT-CONTRAST RED=0`);
         }
 
-        // Close modal and verify it's gone
+        // Close modal and verify it's gone — check against pre-click snapshot
         await tab.keyboard.press('Escape');
         await tab.waitForTimeout(300);
-        const stillOpen = await tab.evaluate((threshold, vpArea) =>
-          Array.from(document.querySelectorAll('*'))
+        const stillOpen = await tab.evaluate(({ before, vpArea, thresh }) => {
+          const isNew = (a) => !before.some(b =>
+            Math.abs(b.w - a.w) < 4 && Math.abs(b.h - a.h) < 4 &&
+            Math.abs(b.t - a.t) < 4 && Math.abs(b.l - a.l) < 4
+          );
+          const fixed = Array.from(document.querySelectorAll('*'))
             .filter(e => window.getComputedStyle(e).position === 'fixed')
-            .some(e => { const r = e.getBoundingClientRect(); return (r.width * r.height) >= threshold * vpArea; }),
-          MODAL_VIEWPORT_FRACTION, viewportArea
-        );
+            .map(e => {
+              const r = e.getBoundingClientRect();
+              const cs = window.getComputedStyle(e);
+              return { w: r.width, h: r.height, t: Math.round(r.top), l: Math.round(r.left), bdrop: cs.backdropFilter };
+            });
+          const newEls = fixed.filter(isNew);
+          return newEls.some(e => (e.w * e.h) >= thresh * vpArea || (e.bdrop && e.bdrop !== 'none'));
+        }, { before: beforeFixed, vpArea: viewportArea, thresh: MODAL_VIEWPORT_FRACTION });
         if (stillOpen) {
-          failures.push({ page: label, width, error: `modal="${btn.text}" still open after Escape` });
-          console.error(`MODAL-STUCK  ${label}  @${width}px  btn="${btn.text}" modal did not close on Escape`);
+          failures.push({ page: label, width, error: `modal="${btn.label}" still open after Escape` });
+          console.error(`MODAL-STUCK  ${label}  @${width}px  btn="${btn.label}" modal did not close on Escape`);
         } else {
-          console.log(`MODAL-CLOSED ${label}  @${width}px  btn="${btn.text}"`);
+          console.log(`MODAL-CLOSED ${label}  @${width}px  btn="${btn.label}"`);
         }
       }
     } catch (err) {
@@ -618,6 +653,27 @@ await browser.close();
 if (infoLines.length > 0) {
   console.log(`\n${infoLines.length} ELLIPSIS-ENGAGED (INFO) — truncation working by design; listed in PR description.`);
 }
+
+// ── AC-7 RED signature (baseline comparison) ─────────────────────────────────
+// Emit a structured JSON block so CI logs can be diff'd against the main-branch
+// baseline (240 existing RED entries). AC-7 acceptance:
+//   (a) wallets Yield card entries → RED=0
+//   (b) modal state entries → RED=0
+//   (c) other-view entries ⊆ main baseline (no new keys)
+//   (d) all existing RED entries categorised below by element key
+//
+// Injection proof procedure (Fix 6 — manual step, not automated):
+//   1. In app/components/modal-kit.tsx line ~34, temporarily change MODAL_MUTED
+//      from its current value to rgba(15,29,53,.62)
+//   2. Run: E2E_TEST_SESSION_SECRET=<secret> BASE_URL=<url> node scripts/scroll-harness.mjs
+//   3. Verify Receive-modal TEXT-CONTRAST RED ≥ 9 in output
+//   4. Revert MODAL_MUTED to the correct value
+//   5. Re-run harness — verify Receive-modal TEXT-CONTRAST RED=0
+//   Paste both run logs + screenshots as PR comment (AC-7 injection proof).
+console.log('\nRED-SIGNATURE-START');
+console.log(JSON.stringify(redSignature, null, 2));
+console.log('RED-SIGNATURE-END');
+console.log(`\nRED-SIGNATURE total=${redSignature.length} entries`);
 
 if (failures.length > 0) {
   console.error(`\n${failures.length} failure(s) detected (overflow, [PLACEHOLDER] in DOM, or content-integrity). Failing.`);
