@@ -52,7 +52,7 @@ export function buildErc8021Suffix(builderCode: string): Hex {
 const NONCE_RACE_RE =
   /nonce too low|replacement transaction underpriced|replacement underpriced|already known|known transaction|nonce has already been used|tx already in mempool|invalid nonce|OldNonce/i;
 
-async function sendWithNonceRetry(send: () => Promise<Hex>, maxAttempts = 6): Promise<Hex> {
+export async function sendWithNonceRetry(send: () => Promise<Hex>, maxAttempts = 6): Promise<Hex> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
@@ -408,7 +408,8 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
 
     const { v, r, s } = ethers.Signature.from(params.sig);
 
-    let tx: { hash: string; wait: () => Promise<{ status: number | null; gasUsed: bigint; gasPrice: bigint; blockNumber: number } | null> };
+    type TxLike = { hash: string; wait: () => Promise<{ status: number | null; gasUsed: bigint; gasPrice: bigint; blockNumber: number } | null> };
+    let lastTx: TxLike | undefined;
 
     if (Q402_BUILDER_CODE && params.chainKey === "base") {
       // Append ERC-8021 schema 0 suffix: encode calldata manually so we can
@@ -420,33 +421,40 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
         params.nonce, v, r, s,
       ]);
       const txData = callData + buildErc8021Suffix(Q402_BUILDER_CODE).slice(2);
-      tx = await relayer.sendTransaction({
-        to: tokenCfg.address,
-        data: txData,
-        gasLimit: 200000n,
+      await sendWithNonceRetry(async () => {
+        lastTx = await relayer.sendTransaction({
+          to: tokenCfg.address,
+          data: txData,
+          gasLimit: 200000n,
+        });
+        return lastTx.hash as Hex;
       });
     } else {
       const usdc = new ethers.Contract(tokenCfg.address, USDC_EIP3009_ABI, relayer);
-      tx = await usdc.transferWithAuthorization(
-        params.from,
-        params.to,
-        params.amount,
-        params.validAfter,
-        params.validBefore,
-        params.nonce,
-        v, r, s,
-        { gasLimit: 200000n }
-      );
+      await sendWithNonceRetry(async () => {
+        lastTx = await usdc.transferWithAuthorization(
+          params.from,
+          params.to,
+          params.amount,
+          params.validAfter,
+          params.validBefore,
+          params.nonce,
+          v, r, s,
+          { gasLimit: 200000n }
+        ) as TxLike;
+        return lastTx.hash as Hex;
+      });
     }
 
-    const receipt = await tx.wait();
+    if (!lastTx) throw new Error("internal: send did not produce a transaction");
+    const receipt = await lastTx.wait();
     const gasUsed  = receipt?.gasUsed  ?? 0n;
     const gasPrice = receipt?.gasPrice ?? 0n;
     const gasCostNative = parseFloat(ethers.formatEther(gasUsed * gasPrice));
 
     return {
       success: receipt?.status === 1,
-      txHash:      tx.hash,
+      txHash:      lastTx.hash,
       blockNumber: BigInt(receipt?.blockNumber ?? 0),
       gasCostNative,
       error: receipt?.status !== 1 ? "Transaction reverted on-chain" : undefined,
