@@ -15,8 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { kv } from "@vercel/kv";
 
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
-import { getApiKeyRecord, getRelayedTxs, getSubscription, hasMultichainScope, type RelayedTx } from "@/app/lib/db";
-import { previewGuard, SYNTHETIC_SANDBOX_KEY, SYNTHETIC_MARKER_WALLET } from "@/app/lib/preview-guard";
+import { getApiKeyRecord, getRelayedTxs, type RelayedTx } from "@/app/lib/db";
 import {
   getActiveAgenticWallet,
   listAgenticWallets,
@@ -96,19 +95,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (typeof body.apiKey !== "string" || body.apiKey.length === 0) {
     return NextResponse.json({ error: "API_KEY_REQUIRED" }, { status: 400 });
   }
-  // Preview-mode bypass for the synthetic sandbox key — allows the scroll harness
-  // (test session) to exercise the WalletsView custodial path for modal QA.
-  // ONLY active when previewGuard() === "enabled" (preview/local, never production).
-  // This bypass never reaches production because previewGuard() hard-blocks there.
-  // All other sandbox keys are still rejected in all environments.
-  const isSyntheticKey =
-    body.apiKey === SYNTHETIC_SANDBOX_KEY && previewGuard() === "enabled";
-
   // Reject BOTH sandbox prefixes (q402_test_ and the legacy q402_sandbox_)
   // — db.ts treats both as sandbox, and rec.isSandbox is the defence-in-depth
   // backstop for any record flagged sandbox regardless of prefix. Mirrors the
   // send / bridge / recurring / yield routes (which all gate both).
-  if (!isSyntheticKey && (body.apiKey.startsWith("q402_test_") || body.apiKey.startsWith("q402_sandbox_"))) {
+  if (body.apiKey.startsWith("q402_test_") || body.apiKey.startsWith("q402_sandbox_")) {
     return NextResponse.json(
       { error: "SANDBOX_KEY_REJECTED", message: "Use a live apiKey to read wallet info." },
       { status: 401 },
@@ -116,10 +107,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   const rec = await getApiKeyRecord(body.apiKey);
-  if (!rec || !rec.active || (rec.isSandbox && !isSyntheticKey)) {
+  if (!rec || !rec.active || rec.isSandbox) {
     return NextResponse.json({ error: "INVALID_API_KEY" }, { status: 401 });
   }
-  const owner = isSyntheticKey ? SYNTHETIC_MARKER_WALLET.toLowerCase() : rec.address.toLowerCase();
+  const owner = rec.address.toLowerCase();
 
   // ── List mode ─────────────────────────────────────────────────────────
   if (body.list === true) {
@@ -219,10 +210,5 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return rest;
   });
 
-  // Surface hasMultichainScope so the custodial WalletsView reload can use it
-  // to gate Batch/Stake/Withdraw tiles and modals without a second round-trip.
-  const sub = await getSubscription(owner);
-  const multichainScope = hasMultichainScope(sub);
-
-  return NextResponse.json({ wallet: publicWallet, balance, reputation, txs: publicTxs, hasMultichainScope: multichainScope });
+  return NextResponse.json({ wallet: publicWallet, balance, reputation, txs: publicTxs });
 }
