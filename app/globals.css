@@ -505,10 +505,12 @@ img { display: block; max-width: 100%; }
 @media (max-width: 1439px) {
   .v2-workspace { grid-template-columns: 200px minmax(0,1fr) !important; }
   .v2-view-shell { grid-template-columns: 200px minmax(0,1fr) !important; }
-  .v2-right { grid-column: 1 / -1 !important; display: grid !important; grid-template-columns: repeat(3,1fr) !important; gap: 12px; }
-}
-@media (max-width: 900px) {
-  .v2-right { grid-template-columns: repeat(2,1fr) !important; }
+  /* Keep aside as flex-column (inline styles) — only force it to span full
+     workspace width. Removing display:grid here eliminates the 2 empty grid
+     columns (columns 2–3) that previously created a ghost hit-area inside the
+     aside's bounding box, causing real pointer events to hit the aside container
+     instead of the buttons inside it. */
+  .v2-right { grid-column: 1 / -1 !important; }
 }
 @media (max-width: 760px) {
   .v2-topbar > div { height: auto !important; flex-wrap: wrap !important; row-gap: 9px !important; padding-top: 9px !important; padding-bottom: 9px !important; }

@@ -2731,7 +2731,7 @@ const styles: Record<string, React.CSSProperties> = {
   rowStatus: { fontSize: fs.label, marginTop: 3, textDecoration: "none", display: "inline-block" },
 
   // Col 3 — right rail
-  right: { display: "flex", flexDirection: "column", gap: 15 },
+  right: { display: "flex", flexDirection: "column", gap: 15, alignSelf: "start" },
   sideCard: { padding: 16 },
   policyScore: { display: "flex", gap: 12, alignItems: "center", margin: "13px 0 15px" },
   ring: {
