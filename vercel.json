@@ -1,4 +1,13 @@
 {
+  "headers": [
+    {
+      "source": "/api/settlements/public",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, s-maxage=60, stale-while-revalidate=120" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    }
+  ],
   "crons": [
     {
       "path": "/api/cron/gas-alert",
