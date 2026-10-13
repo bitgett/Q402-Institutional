@@ -25,7 +25,14 @@ const GOLD_LINE = "rgba(255,218,0,.34)";
 const GOLD_BORDER = "rgba(255,218,0,.22)";
 const PANEL = "#0c1829";
 export const INPUT_FILL = "#07111f";
-const HAIR = v2.line; // rgba(255,255,255,.085)
+const HAIR = "rgba(255,255,255,.085)"; // light separator on dark PANEL
+
+// Modal-safe text colours — used on the dark PANEL (#0c1829) background.
+// v2.text / v2.muted are light-mode ink tokens (dark navy) and are invisible
+// on this dark panel; these replacements give ≥4.5 WCAG contrast.
+const MODAL_TEXT  = "rgba(255,255,255,.90)"; // title — ~14.6:1 on PANEL
+const MODAL_MUTED = "rgba(255,255,255,.60)"; // labels/subtitle — ~7.4:1
+const MODAL_MUTED2 = "rgba(255,255,255,.45)"; // hints/secondary — ~4.9:1
 
 const SIZE: Record<"sm" | "md" | "lg", number> = { sm: 444, md: 524, lg: 684 };
 
@@ -120,8 +127,8 @@ export function ModalShell({
             </span>
           )}
           <div style={{ minWidth: 0, flex: 1, paddingTop: 1 }}>
-            <div style={{ fontSize: fs.title, fontWeight: 650, color: v2.text, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{title}</div>
-            {subtitle != null && <div style={{ fontSize: fs.label, color: v2.muted, marginTop: 4, lineHeight: 1.45 }}>{subtitle}</div>}
+            <div style={{ fontSize: fs.title, fontWeight: 650, color: MODAL_TEXT, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{title}</div>
+            {subtitle != null && <div style={{ fontSize: fs.label, color: MODAL_MUTED, marginTop: 4, lineHeight: 1.45 }}>{subtitle}</div>}
           </div>
           <button
             type="button"
@@ -129,7 +136,7 @@ export function ModalShell({
             disabled={closeDisabled}
             aria-label="Close"
             className="transition-colors disabled:opacity-40"
-            style={{ flexShrink: 0, width: 30, height: 30, marginTop: -2, marginRight: -4, display: "grid", placeItems: "center", borderRadius: 8, color: v2.muted, background: "transparent" }}
+            style={{ flexShrink: 0, width: 30, height: 30, marginTop: -2, marginRight: -4, display: "grid", placeItems: "center", borderRadius: 8, color: MODAL_MUTED, background: "transparent" }}
           >
             <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
               <path d="M6 6l12 12M18 6L6 18" />
@@ -156,8 +163,8 @@ export function Field({ label, hint, children, htmlFor }: { label: string; hint?
   return (
     <div>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 7 }}>
-        <label htmlFor={htmlFor} style={{ fontSize: fs.micro, fontWeight: 600, letterSpacing: "0.09em", textTransform: "uppercase", color: v2.muted }}>{label}</label>
-        {hint != null && <span style={{ fontSize: fs.micro, color: v2.muted2 }}>{hint}</span>}
+        <label htmlFor={htmlFor} style={{ fontSize: fs.micro, fontWeight: 600, letterSpacing: "0.09em", textTransform: "uppercase", color: MODAL_MUTED }}>{label}</label>
+        {hint != null && <span style={{ fontSize: fs.micro, color: MODAL_MUTED2 }}>{hint}</span>}
       </div>
       {children}
     </div>
@@ -173,7 +180,7 @@ export function inputStyle(opts?: { mono?: boolean; invalid?: boolean }): CSSPro
     borderRadius: 10,
     padding: "10px 12px",
     fontSize: fs.body,
-    color: v2.text,
+    color: MODAL_TEXT,
     outline: "none",
     fontFamily: opts?.mono ? "ui-monospace, SFMono-Regular, Menlo, monospace" : undefined,
   };
@@ -226,7 +233,7 @@ export function Segmented<V extends string | number>({
               borderRadius: 9,
               border: `1px solid ${active ? accLine : HAIR}`,
               background: active ? accSoft : "rgba(255,255,255,.02)",
-              color: active ? GOLD_TEXT : v2.muted,
+              color: active ? GOLD_TEXT : MODAL_MUTED,
               fontSize: fs.body,
               fontWeight: active ? 600 : 500,
               cursor: o.disabled ? "not-allowed" : "pointer",
@@ -236,7 +243,7 @@ export function Segmented<V extends string | number>({
             {o.sub != null ? (
               <span style={{ minWidth: 0, lineHeight: 1.25 }}>
                 <span style={{ display: "block", fontWeight: 600 }}>{o.label}</span>
-                <span style={{ display: "block", fontSize: fs.micro, color: active ? "rgba(255,218,0,.7)" : v2.muted2 }}>{o.sub}</span>
+                <span style={{ display: "block", fontSize: fs.micro, color: active ? "rgba(255,218,0,.7)" : MODAL_MUTED2 }}>{o.sub}</span>
               </span>
             ) : (
               o.label

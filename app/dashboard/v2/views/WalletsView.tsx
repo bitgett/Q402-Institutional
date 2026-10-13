@@ -1656,6 +1656,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                           walletId={activeWallet.walletId}
                           signMessage={signMessage}
                           canDeposit={identity.hasPaid === true}
+                          theme="light"
                         />
                       </div>
                     )}

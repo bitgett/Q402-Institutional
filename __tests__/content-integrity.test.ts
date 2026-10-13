@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { checkContentIntegrity } from "../scripts/content-integrity.mjs";
+import { checkContentIntegrity, checkTextContrast } from "../scripts/content-integrity.mjs";
 
 interface Rect { top: number; right: number; bottom: number; left: number; width: number; height: number }
 interface PaddingBox { top: number; right: number; bottom: number; left: number }
@@ -352,6 +352,73 @@ describe("clean case", () => {
     const findings = run(elements);
     const red = findings.filter((f) => f.level === "RED");
     expect(red).toHaveLength(0);
+  });
+});
+
+// ── TEXT-CONTRAST ──────────────────────────────────────────────────────────────
+
+interface ContrastElement {
+  key: string;
+  color: { r: number; g: number; b: number };
+  effectiveBg: { r: number; g: number; b: number };
+  disabled: boolean;
+  styles?: { opacity?: string; visibility?: string };
+}
+
+describe("checkTextContrast", () => {
+  it("flags RED when white text is rendered on a near-white background (ratio ~1.08)", () => {
+    // v2 Yield card bug: text-white/90 on #F5F6F8 background = invisible
+    const elements: ContrastElement[] = [{
+      key: "span.yieldTitle",
+      color: { r: 255, g: 255, b: 255 },      // white
+      effectiveBg: { r: 245, g: 246, b: 248 }, // #F5F6F8 subCard
+      disabled: false,
+    }];
+    const findings = checkTextContrast(elements) as Array<{ type: string; level: string; ratio: number }>;
+    expect(findings).toHaveLength(1);
+    expect(findings[0].level).toBe("RED");
+    expect(findings[0].type).toBe("TEXT-CONTRAST-RED");
+    expect(findings[0].ratio).toBeLessThan(3.0);
+  });
+
+  it("flags RED when dark ink is used on a dark modal panel (ratio ~1.01)", () => {
+    // modal-kit bug: v2.text (#0F1D35) on PANEL (#0c1829) = invisible
+    const elements: ContrastElement[] = [{
+      key: "div.modalTitle",
+      color: { r: 15, g: 29, b: 53 },   // #0F1D35 v2.text
+      effectiveBg: { r: 12, g: 24, b: 41 }, // #0c1829 PANEL
+      disabled: false,
+    }];
+    const findings = checkTextContrast(elements) as Array<{ type: string; level: string; ratio: number }>;
+    expect(findings).toHaveLength(1);
+    expect(findings[0].level).toBe("RED");
+    expect(findings[0].ratio).toBeLessThan(3.0);
+  });
+
+  it("computes correct contrast ratio for alpha-composited colours", () => {
+    // rgba(255,255,255,0.90) on #0c1829 — should produce ~14.6:1 (pass, no finding)
+    // Composite: effectiveBg = #0c1829, color already composited = ~(242,242,242) approx
+    // We supply already-composited values here (the harness does the compositing):
+    const elements: ContrastElement[] = [{
+      key: "span.fixedTitle",
+      color: { r: 242, g: 242, b: 242 },      // ~rgba(255,255,255,0.90) on #0c1829
+      effectiveBg: { r: 12, g: 24, b: 41 },
+      disabled: false,
+    }];
+    const findings = checkTextContrast(elements) as Array<{ type: string; level: string; ratio: number }>;
+    // ratio ≥ 4.5 → no finding at all
+    expect(findings).toHaveLength(0);
+  });
+
+  it("skips disabled elements regardless of contrast", () => {
+    const elements: ContrastElement[] = [{
+      key: "button.disabled",
+      color: { r: 200, g: 200, b: 200 },      // light gray
+      effectiveBg: { r: 210, g: 210, b: 210 }, // nearly same — terrible contrast
+      disabled: true,
+    }];
+    const findings = checkTextContrast(elements) as Array<unknown>;
+    expect(findings).toHaveLength(0);
   });
 });
 

@@ -46,6 +46,78 @@
  */
 
 /**
+ * WCAG 2.1 relative luminance for a premultiplied RGB triple (0-255 each).
+ * @param {{ r: number, g: number, b: number }} rgb
+ * @returns {number}
+ */
+function relativeLuminance({ r, g, b }) {
+  const lin = (v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/**
+ * WCAG 2.1 contrast ratio between two luminance values.
+ * @param {number} l1
+ * @param {number} l2
+ * @returns {number}
+ */
+function contrastRatio(l1, l2) {
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * Check text contrast for an array of text-bearing elements.
+ *
+ * Each element must have:
+ *   color:      { r, g, b }   — effective foreground (alpha-composited)
+ *   effectiveBg: { r, g, b }  — effective background (alpha-composited)
+ *   disabled:   boolean
+ *   key:        string        — human label
+ *   styles?:    { opacity?: string, visibility?: string }
+ *
+ * Returns findings:
+ *   type  TEXT-CONTRAST-RED  level RED   — ratio < 3.0
+ *   type  TEXT-CONTRAST-INFO level INFO  — ratio 3.0–4.49 (below WCAG AA but not invisible)
+ *
+ * @param {object[]} elements
+ * @returns {object[]}
+ */
+export function checkTextContrast(elements) {
+  const findings = [];
+  for (const el of elements) {
+    if (el.disabled) continue;
+    if (el.styles) {
+      if (parseFloat(el.styles.opacity) === 0) continue;
+      if (el.styles.visibility === 'hidden') continue;
+    }
+    const ratio = contrastRatio(relativeLuminance(el.color), relativeLuminance(el.effectiveBg));
+    if (ratio < 3.0) {
+      findings.push({
+        type: 'TEXT-CONTRAST-RED',
+        level: 'RED',
+        element: el,
+        ratio,
+        message: `TEXT-CONTRAST-RED ${el.key} ratio=${ratio.toFixed(2)}:1 (< 3.0)`,
+      });
+    } else if (ratio < 4.5) {
+      findings.push({
+        type: 'TEXT-CONTRAST-INFO',
+        level: 'INFO',
+        element: el,
+        ratio,
+        message: `TEXT-CONTRAST-INFO ${el.key} ratio=${ratio.toFixed(2)}:1 (< WCAG AA 4.5)`,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
  * @param {object[]} elements  Array of ElementDescriptor objects.
  * @param {{ allowlist?: string[], ancestorAllowlist?: string[], widthBand?: number, tileLabelWidths?: number[] }} [opts]
  * @returns {object[]} Array of Finding objects.

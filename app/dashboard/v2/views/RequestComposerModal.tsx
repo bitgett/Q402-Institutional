@@ -171,9 +171,9 @@ export function RequestComposerModal({
 
         {created ? (
           <div style={{ marginTop: 14 }}>
-            <div style={{ color: v2.muted, fontSize: fs.body, lineHeight: 1.5, marginBottom: 12 }}>
+            <div style={{ color: "rgba(255,255,255,.70)", fontSize: fs.body, lineHeight: 1.5, marginBottom: 12 }}>
               Request for{" "}
-              <b style={{ color: v2.text }}>
+              <b style={{ color: "rgba(255,255,255,.90)" }}>
                 {created.amount} {created.token}
               </b>{" "}
               on {CHAIN_LABEL[created.chain] ?? created.chain} is live. Share this link — a person can
@@ -185,7 +185,7 @@ export function RequestComposerModal({
                 {copied ? "copied" : "copy"}
               </button>
             </div>
-            <div style={{ color: v2.muted2, fontSize: fs.label, marginTop: 10 }}>
+            <div style={{ color: "rgba(255,255,255,.55)", fontSize: fs.label, marginTop: 10 }}>
               Track it in Activity → Requests.
             </div>
             <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
@@ -302,7 +302,7 @@ export function RequestComposerModal({
               {creating ? "Creating..." : "Create request"}
             </button>
             {!ownerAddress && (
-              <div style={{ color: v2.muted2, fontSize: fs.label, marginTop: 8 }}>Connect your wallet first.</div>
+              <div style={{ color: "rgba(255,255,255,.55)", fontSize: fs.label, marginTop: 8 }}>Connect your wallet first.</div>
             )}
           </div>
         )}
@@ -315,7 +315,7 @@ export function RequestComposerModal({
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label style={{ display: "block" }}>
-      <span style={{ display: "block", color: v2.muted, fontSize: fs.label, marginBottom: 6 }}>{label}</span>
+      <span style={{ display: "block", color: "rgba(255,255,255,.60)", fontSize: fs.label, marginBottom: 6 }}>{label}</span>
       {children}
     </label>
   );
@@ -351,7 +351,7 @@ const closeBtn: React.CSSProperties = {
   right: 16,
   background: "transparent",
   border: "none",
-  color: v2.muted,
+  color: "rgba(255,255,255,.55)",
   fontSize: 20,
   cursor: "pointer",
   lineHeight: 1,
@@ -368,17 +368,17 @@ const eyebrow: React.CSSProperties = {
 const title: React.CSSProperties = {
   font: `600 20px ${displayFont}`,
   letterSpacing: "-.02em",
-  color: v2.text,
+  color: "rgba(255,255,255,.90)",
   marginTop: 6,
 };
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
   background: "rgba(255,255,255,.03)",
-  border: `1px solid ${v2.line}`,
+  border: "1px solid rgba(255,255,255,.10)",
   borderRadius: 10,
   padding: "10px 12px",
-  color: v2.text,
+  color: "rgba(255,255,255,.87)",
   fontSize: fs.base,
   outline: "none",
 };
@@ -397,7 +397,7 @@ const linkRow: React.CSSProperties = {
   gap: 8,
   alignItems: "center",
   background: "rgba(255,255,255,.04)",
-  border: `1px solid ${v2.line}`,
+  border: "1px solid rgba(255,255,255,.10)",
   borderRadius: 10,
   padding: "10px 12px",
 };
@@ -407,7 +407,7 @@ const linkText: React.CSSProperties = {
   minWidth: 0,
   fontSize: fs.label,
   fontFamily: "var(--font-jetbrains), monospace",
-  color: v2.text,
+  color: "rgba(255,255,255,.85)",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
@@ -431,9 +431,9 @@ function primaryBtn(disabled: boolean): React.CSSProperties {
 const secondaryBtn: React.CSSProperties = {
   flex: 1,
   background: "rgba(255,255,255,.03)",
-  border: `1px solid ${v2.line}`,
+  border: "1px solid rgba(255,255,255,.10)",
   borderRadius: 10,
-  color: v2.text,
+  color: "rgba(255,255,255,.85)",
   fontSize: fs.base,
   fontWeight: 600,
   padding: "11px 16px",

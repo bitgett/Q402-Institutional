@@ -7,7 +7,7 @@
 // Run: node scripts/scroll-harness.mjs
 // Run against staging: BASE_URL=https://... node scripts/scroll-harness.mjs
 import { chromium } from 'playwright';
-import { checkContentIntegrity } from './content-integrity.mjs';
+import { checkContentIntegrity, checkTextContrast } from './content-integrity.mjs';
 
 // ALLOWLIST — element keys that are known-OK for content-integrity checks.
 // Format: "tag.class1.class2" (matched against el.key in content-integrity.mjs).
@@ -17,6 +17,21 @@ const ALLOWLIST = [
   // All entries removed: HARD-CLIP now requires hasDirectTextNode, so container
   // elements with overflow:hidden no longer produce false-positive HARD-CLIP findings.
 ];
+
+// Buttons whose trimmed text matches this pattern must never be clicked by the
+// modal-state loop — they are submit/confirm/destructive actions inside modals
+// or other non-entry controls. Apply both inside modals and for any non-entry
+// button outside modals.
+const FORBIDDEN_CLICK_PATTERN = /^(confirm|send|deposit|withdraw|submit|pay|approve|sign|create(\s+request)?|proceed|continue|execute|done|cancel|×|×|new\s+another)$/i;
+
+// Buttons whose trimmed text matches this pattern are "entry" actions — they
+// open a modal (Receive drawer, Batch compose, New payment request, Stake Q).
+// These are the only buttons the modal-state loop is allowed to click.
+const MODAL_ENTRY_PATTERN = /^(receive|batch|new\s+request|stake\s+q?|payment\s+request)$/i;
+
+// Viewport fraction a new position:fixed element must cover to be treated as a
+// modal overlay (and therefore trigger the modal-state check + Escape assert).
+const MODAL_VIEWPORT_FRACTION = 0.30;
 
 // Ancestor allowlist — elements inside these containers are excluded from
 // COLLISION and OVERFLOW-CONTAINER. Use for pre-existing chart/diagram layouts
@@ -273,6 +288,36 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
             return typeof cls === 'string' && (cls.includes('v2-tile') || cls.includes('actionTile'));
           }
 
+          // ── Text-contrast helpers (for checkTextContrast) ────────────────────
+          function parseCssColor(str) {
+            const m = str && str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+            if (!m) return null;
+            return { r: +m[1], g: +m[2], b: +m[3], a: m[4] !== undefined ? +m[4] : 1 };
+          }
+          function compositeOver(fg, bg) {
+            const a = fg.a;
+            return { r: Math.round(fg.r * a + bg.r * (1 - a)), g: Math.round(fg.g * a + bg.g * (1 - a)), b: Math.round(fg.b * a + bg.b * (1 - a)) };
+          }
+          function getEffectiveBg(el) {
+            let bg = { r: 255, g: 255, b: 255 };
+            const layers = [];
+            let p = el.parentElement;
+            while (p && p !== document.documentElement) {
+              const c = parseCssColor(window.getComputedStyle(p).backgroundColor);
+              if (c && c.a > 0) layers.unshift(c);
+              p = p.parentElement;
+            }
+            for (const layer of layers) bg = compositeOver(layer, bg);
+            return bg;
+          }
+          function getEffectiveColor(el, cs) {
+            const c = parseCssColor(cs.color);
+            if (!c) return { r: 0, g: 0, b: 0 };
+            const opacity = parseFloat(cs.opacity) || 1;
+            const bg = getEffectiveBg(el);
+            return compositeOver({ r: c.r, g: c.g, b: c.b, a: c.a * opacity }, bg);
+          }
+
           for (const el of allEls) {
             const r = el.getBoundingClientRect();
             if (r.width < 1 || r.height < 1) continue;
@@ -299,6 +344,7 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
             const rawCls = el.className && typeof el.className === 'string' ? el.className.trim() : '';
             const shortCls = rawCls.split(/\s+/).slice(0, 2).join('.');
             const key = shortCls ? `${tag}.${shortCls}` : tag;
+            const hasDTN = hasDirectTextNode(el);
 
             out.push({
               id,
@@ -314,13 +360,17 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
                 opacity: cs.opacity,
                 visibility: cs.visibility,
               },
-              hasDirectTextNode: hasDirectTextNode(el),
+              hasDirectTextNode: hasDTN,
               isTileLabel: isTileLabelEl(el),
               hasPositionedAncestor: hasPositionedAncestorFn(el),
               parentOverflow,
               parentPaddingBox,
               nearestClipRect: findNearestClipRect(el),
               ancestorIds: getAncestorIds(el),
+              // Extra fields for checkTextContrast (only populated for text-bearing elements)
+              color: hasDTN ? getEffectiveColor(el, cs) : null,
+              effectiveBg: hasDTN ? getEffectiveBg(el) : null,
+              disabled: el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true',
             });
           }
           return out;
@@ -342,35 +392,19 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
           }
         }
 
-        // ── TOPBAR-CONTRAST check ─────────────────────────────────────────
-        // Elements inside .topbar with direct text must not have white computed
-        // color (r,g,b all ≥ 240 = effectively white on the light dashboard bar).
-        const topbarContrast = await tab.evaluate(() => {
-          const topbar = document.querySelector('.topbar');
-          if (!topbar) return [];
-          const bad = [];
-          for (const el of topbar.querySelectorAll('*')) {
-            let hasText = false;
-            for (const child of el.childNodes) {
-              if (child.nodeType === 3 && child.textContent.trim()) { hasText = true; break; }
-            }
-            if (!hasText) continue;
-            const cs = window.getComputedStyle(el);
-            const m = cs.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-            if (!m) continue;
-            const r = parseInt(m[1]), g = parseInt(m[2]), b = parseInt(m[3]);
-            if (r >= 240 && g >= 240 && b >= 240) {
-              const tag = el.tagName.toLowerCase();
-              const cls = el.className && typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
-              bad.push({ key: cls ? `${tag}.${cls}` : tag, color: cs.color, text: el.textContent?.slice(0, 40) });
-            }
+        // ── TEXT-CONTRAST check (AC-6) ────────────────────────────────────
+        // Generic WCAG contrast check — replaces the old TOPBAR-CONTRAST inline
+        // heuristic. Runs on all text-bearing elements collected above.
+        const tcElements = elements.filter(e => e.hasDirectTextNode && e.color && e.effectiveBg);
+        const tcFindings = checkTextContrast(tcElements);
+        for (const f of tcFindings) {
+          if (f.level === 'RED') {
+            failures.push({ page: label, width, error: f.message });
+            console.error(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  ${f.message}`);
+          } else {
+            infoLines.push(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  ${f.message}`);
+            console.log(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  ${f.message}`);
           }
-          return bad;
-        });
-        for (const b of topbarContrast) {
-          const msg = `TOPBAR-CONTRAST ${b.key} color=${b.color} text="${b.text}"`;
-          failures.push({ page: label, width, error: msg });
-          console.error(`TOPBAR-CONTRAST      ${label}  @${width}px  ${msg}`);
         }
 
         // ── Hero title / sub assertion at ≥1280px ─────────────────────────
@@ -401,6 +435,178 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
       } finally {
         await ctx.close();
       }
+    }
+  }
+  // ── Modal-state enumeration (AC-5) ──────────────────────────────────────────
+  // For each authed view at 1280px, find entry buttons (MODAL_ENTRY_PATTERN),
+  // click each one, check if a modal overlay appeared (new position:fixed
+  // element ≥ MODAL_VIEWPORT_FRACTION), run TEXT-CONTRAST on modal elements,
+  // then Escape and verify the modal is gone.
+  console.log('\n-- Modal state checks (AC-5) --');
+  for (const page of AUTHED_PAGES) {
+    const width = 1280;
+    const height = 800;
+    const viewportArea = width * height;
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    const tab = await ctx.newPage();
+    const label = `${page} [modal]`;
+    try {
+      await tab.goto(`${BASE_URL}/api/test-session?secret=${encodedSecret}`, { waitUntil: 'load', timeout: 10_000 });
+      await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
+      try { await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 }); } catch { continue; }
+
+      // Snapshot fixed elements before any click (baseline)
+      const getFixedRects = () => tab.evaluate(() =>
+        Array.from(document.querySelectorAll('*'))
+          .filter(e => window.getComputedStyle(e).position === 'fixed')
+          .map(e => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; })
+      );
+      await getFixedRects(); // baseline snapshot (unused result; presence check only)
+
+      // Find entry buttons (visible, not disabled, text matches MODAL_ENTRY_PATTERN)
+      const entryBtns = await tab.evaluate((entryPat, forbidPat) => {
+        const er = new RegExp(entryPat, 'i');
+        const fr = new RegExp(forbidPat, 'i');
+        return Array.from(document.querySelectorAll('button'))
+          .filter(b => {
+            const text = (b.textContent ?? '').trim();
+            const r = b.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && !b.disabled && er.test(text) && !fr.test(text);
+          })
+          .map(b => ({ text: (b.textContent ?? '').trim() }));
+      }, MODAL_ENTRY_PATTERN.source, FORBIDDEN_CLICK_PATTERN.source);
+
+      if (entryBtns.length === 0) {
+        console.log(`MODAL-SKIP   ${label}  no entry buttons found`);
+        continue;
+      }
+
+      for (const btn of entryBtns) {
+        // Re-navigate to a clean state for each button
+        await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
+        try { await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 }); } catch { continue; }
+
+        // Click the entry button by text content
+        await tab.evaluate((text, forbidPat) => {
+          const fr = new RegExp(forbidPat, 'i');
+          const btn = Array.from(document.querySelectorAll('button')).find(b => {
+            const t = (b.textContent ?? '').trim();
+            const r = b.getBoundingClientRect();
+            return t === text && r.width > 0 && r.height > 0 && !b.disabled && !fr.test(t);
+          });
+          if (btn) btn.click();
+        }, btn.text, FORBIDDEN_CLICK_PATTERN.source);
+
+        // Wait for potential modal to appear
+        await tab.waitForTimeout(800);
+
+        // Detect modal: new position:fixed element covering ≥ MODAL_VIEWPORT_FRACTION
+        const newFixed = await tab.evaluate((threshold, vpArea) =>
+          Array.from(document.querySelectorAll('*'))
+            .filter(e => window.getComputedStyle(e).position === 'fixed')
+            .some(e => { const r = e.getBoundingClientRect(); return (r.width * r.height) >= threshold * vpArea; }),
+          MODAL_VIEWPORT_FRACTION, viewportArea
+        );
+
+        if (!newFixed) {
+          console.log(`MODAL-NONE   ${label}  @${width}px  btn="${btn.text}" (no modal detected)`);
+          continue;
+        }
+
+        console.log(`MODAL-OPEN   ${label}  @${width}px  btn="${btn.text}"`);
+
+        // Collect elements inside the modal and run TEXT-CONTRAST
+        const modalElements = await tab.evaluate(() => {
+          function parseCssColor(str) {
+            const m = str && str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+            if (!m) return null;
+            return { r: +m[1], g: +m[2], b: +m[3], a: m[4] !== undefined ? +m[4] : 1 };
+          }
+          function compositeOver(fg, bg) {
+            const a = fg.a;
+            return { r: Math.round(fg.r * a + bg.r * (1 - a)), g: Math.round(fg.g * a + bg.g * (1 - a)), b: Math.round(fg.b * a + bg.b * (1 - a)) };
+          }
+          function getEffectiveBg(el) {
+            let bg = { r: 255, g: 255, b: 255 };
+            const layers = [];
+            let p = el.parentElement;
+            while (p && p !== document.documentElement) {
+              const c = parseCssColor(window.getComputedStyle(p).backgroundColor);
+              if (c && c.a > 0) layers.unshift(c);
+              p = p.parentElement;
+            }
+            for (const layer of layers) bg = compositeOver(layer, bg);
+            return bg;
+          }
+          // Find the topmost modal overlay (largest fixed element)
+          const fixedEls = Array.from(document.querySelectorAll('*')).filter(e => window.getComputedStyle(e).position === 'fixed');
+          if (fixedEls.length === 0) return [];
+          const modal = fixedEls.reduce((best, e) => {
+            const r = e.getBoundingClientRect();
+            const br = best.getBoundingClientRect();
+            return (r.width * r.height > br.width * br.height) ? e : best;
+          }, fixedEls[0]);
+          const out = [];
+          for (const el of modal.querySelectorAll('*')) {
+            let hasDTN = false;
+            for (const child of el.childNodes) { if (child.nodeType === 3 && child.textContent.trim()) { hasDTN = true; break; } }
+            if (!hasDTN) continue;
+            const cs = window.getComputedStyle(el);
+            if (cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) continue;
+            const tag = el.tagName.toLowerCase();
+            const rawCls = el.className && typeof el.className === 'string' ? el.className.trim() : '';
+            const shortCls = rawCls.split(/\s+/).slice(0, 2).join('.');
+            const key = shortCls ? `${tag}.${shortCls}` : tag;
+            const fgColor = parseCssColor(cs.color);
+            const opacity = parseFloat(cs.opacity) || 1;
+            const effectiveBg = getEffectiveBg(el);
+            const color = fgColor ? compositeOver({ r: fgColor.r, g: fgColor.g, b: fgColor.b, a: fgColor.a * opacity }, effectiveBg) : { r: 0, g: 0, b: 0 };
+            out.push({
+              key,
+              color,
+              effectiveBg,
+              disabled: el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true',
+              styles: { opacity: cs.opacity, visibility: cs.visibility },
+            });
+          }
+          return out;
+        });
+
+        const mtcFindings = checkTextContrast(modalElements);
+        for (const f of mtcFindings) {
+          if (f.level === 'RED') {
+            failures.push({ page: label, width, error: `modal="${btn.text}" ${f.message}` });
+            console.error(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  modal="${btn.text}" ${f.message}`);
+          } else {
+            infoLines.push(`${'TEXT-CONTRAST'.padEnd(20)} ${label}  @${width}px  modal="${btn.text}" ${f.message}`);
+          }
+        }
+        if (mtcFindings.filter(f => f.level === 'RED').length === 0) {
+          console.log(`MODAL-OK     ${label}  @${width}px  btn="${btn.text}" TEXT-CONTRAST RED=0`);
+        }
+
+        // Close modal and verify it's gone
+        await tab.keyboard.press('Escape');
+        await tab.waitForTimeout(300);
+        const stillOpen = await tab.evaluate((threshold, vpArea) =>
+          Array.from(document.querySelectorAll('*'))
+            .filter(e => window.getComputedStyle(e).position === 'fixed')
+            .some(e => { const r = e.getBoundingClientRect(); return (r.width * r.height) >= threshold * vpArea; }),
+          MODAL_VIEWPORT_FRACTION, viewportArea
+        );
+        if (stillOpen) {
+          failures.push({ page: label, width, error: `modal="${btn.text}" still open after Escape` });
+          console.error(`MODAL-STUCK  ${label}  @${width}px  btn="${btn.text}" modal did not close on Escape`);
+        } else {
+          console.log(`MODAL-CLOSED ${label}  @${width}px  btn="${btn.text}"`);
+        }
+      }
+    } catch (err) {
+      console.error(`ERROR     ${label}  @${width}px  ${err.message}`);
+    } finally {
+      await ctx.close();
     }
   }
 } else {

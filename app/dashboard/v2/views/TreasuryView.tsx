@@ -598,6 +598,7 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                     walletId={agentWallet.walletId}
                     signMessage={signMessage}
                     canDeposit={identity.hasPaid === true}
+                    theme="light"
                   />
                 ) : demoMode ? (
                   // Demo: show a populated, $0.00 supplied position with the best

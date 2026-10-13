@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getAuthCreds, getActionAuth, clearAuthCache } from "@/app/lib/auth-client";
+import { v2 } from "@/app/dashboard/v2/theme";
 
 interface Position {
   protocol: string;
@@ -65,6 +66,10 @@ interface Props {
    *  without a plan signal doesn't regress, but the dashboard passes the real
    *  hasPaid so trial users see the gate BEFORE signing. */
   canDeposit?: boolean;
+  /** "light" when the card is on a light-bg v2 surface (subCard white/grey).
+   *  Switches text colours from white (dark-card default) to dark ink so
+   *  they match the Stablecoins / Gas Tank card scheme. Default: dark. */
+  theme?: "light";
 }
 
 // Human chain label for the partial-read notice. Yield spans BNB (Aave + Lista) and
@@ -108,7 +113,7 @@ function formatUsd(n: number): string {
   return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, canDeposit = true }: Props) {
+export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, canDeposit = true, theme }: Props) {
   const [positions, setPositions] = useState<PositionsPayload | null>(null);
   const [markets, setMarkets] = useState<Market[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -191,6 +196,26 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerAddress, walletId]);
 
+  // Colour table — switches between dark-card (default) and light-card (v2 subCard) schemes.
+  // "light" must match the Stablecoins / Gas Tank card palette (v2 ink tokens on #F5F6F8).
+  const tc = theme === "light" ? {
+    title:     v2.text,                  // #0F1D35 — 16.7:1 on #F5F6F8
+    muted:     v2.muted,                 // rgba(15,29,53,.62) — ~4.3:1 INFO
+    faint:     "rgba(15,29,53,.45)",     // ~3.7:1 INFO
+    dim:       "rgba(15,29,53,.40)",     // ~3.2:1 INFO (placeholder $0.00)
+    accent:    v2.mint,                  // #1C7C54 dark green — ~4.4:1 INFO
+    error:     v2.red,                   // #B42318 dark red — ~5.9:1 on #F5F6F8
+    noBalance: "rgba(15,29,53,.35)",     // ~2.8:1 INFO
+  } : {
+    title:     "rgba(255,255,255,.90)",
+    muted:     "rgba(255,255,255,.55)",
+    faint:     "rgba(255,255,255,.45)",
+    dim:       "rgba(255,255,255,.30)",
+    accent:    "#6ee7b7",
+    error:     "rgba(251,191,36,.80)",
+    noBalance: "rgba(255,255,255,.28)",
+  };
+
   const hasPositions = (positions?.positions.length ?? 0) > 0;
 
   // Partial read: at least one chain's on-chain balances couldn't be read, so
@@ -252,8 +277,8 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
             })}
           </div>
           <div className="min-w-0 leading-tight">
-            <div className="text-[15px] font-semibold text-white/90">Q402 Yield</div>
-            <div className="text-[12px] text-white/55 mt-0.5 truncate">
+            <div className="text-[15px] font-semibold" style={{ color: tc.title }}>Q402 Yield</div>
+            <div className="text-[12px] mt-0.5 truncate" style={{ color: tc.muted }}>
               {venues.length === 0
                 ? "Lending vaults"
                 : venues.length <= 3
@@ -264,20 +289,20 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
         </div>
         <div className="text-[19px] font-semibold font-mono shrink-0 leading-none">
           {hasPositions && positions ? (
-            <span className="text-emerald-300">
+            <span style={{ color: tc.accent }}>
               {formatUsd(positions.totalSuppliedUsd)}
               {partialRead ? "+" : ""}
             </span>
           ) : (
-            <span className="text-white/30">$0.00</span>
+            <span style={{ color: tc.dim }}>$0.00</span>
           )}
         </div>
       </div>
 
       {loading ? (
-        <div className="text-white/50 text-[12px] py-3 text-center">Loading Earn positions…</div>
+        <div className="text-[12px] py-3 text-center" style={{ color: tc.faint }}>Loading Earn positions…</div>
       ) : error ? (
-        <div className="text-[11.5px] text-amber-300/80 py-1">{error}</div>
+        <div className="text-[11.5px] py-1" style={{ color: tc.error }}>{error}</div>
       ) : (
         <>
           {/* Partial read — some chains' on-chain balances couldn't be read this
@@ -301,6 +326,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
             onChanged={() => { void loadPositions(); }}
             canDeposit={canDeposit}
             rows={marketRows}
+            theme={theme}
           />
         </>
       )}
@@ -331,6 +357,7 @@ function AgenticWalletEarnActions({
   onChanged,
   canDeposit,
   rows,
+  theme,
 }: {
   ownerAddress: string;
   walletId: string;
@@ -342,6 +369,7 @@ function AgenticWalletEarnActions({
    *  action, so there's no separate chain/venue/token control and the rate you're
    *  choosing is in view. */
   rows: EarnMarketRow[];
+  theme?: "light";
 }) {
   const [mode, setMode] = useState<"deposit" | "withdraw">("deposit");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -475,9 +503,34 @@ function AgenticWalletEarnActions({
     }
   }
 
-  const inputStyle = { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)" } as const;
+  // Colour table for EarnActions — mirrors AgenticWalletEarnSection's tc.
+  const atc = theme === "light" ? {
+    title:     v2.text,
+    muted:     v2.muted,
+    faint:     "rgba(15,29,53,.45)",
+    dim:       "rgba(15,29,53,.40)",
+    accent:    v2.mint,
+    noBalance: "rgba(15,29,53,.35)",
+    error:     v2.red,
+    success:   v2.mint,
+  } : {
+    title:     "rgba(255,255,255,.90)",
+    muted:     "rgba(255,255,255,.55)",
+    faint:     "rgba(255,255,255,.45)",
+    dim:       "rgba(255,255,255,.30)",
+    accent:    "#6ee7b7",
+    noBalance: "rgba(255,255,255,.28)",
+    error:     "rgba(248,113,113,.90)",
+    success:   "#6ee7b7",
+  };
+
+  const inputStyle = theme === "light"
+    ? { background: "rgba(15,29,53,.03)", borderColor: "rgba(15,29,53,.12)", color: v2.text }
+    : { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)", color: "rgba(255,255,255,.85)" };
   const segSel = { background: "rgba(255,218,0,0.14)", color: "#FFDA00", border: "1px solid rgba(255,218,0,0.35)" } as const;
-  const segUnsel = { background: "rgba(255,255,255,0.02)", color: "rgba(255,255,255,0.55)", border: "1px solid rgba(255,255,255,0.07)" } as const;
+  const segUnsel = theme === "light"
+    ? { background: "rgba(15,29,53,.03)", color: v2.muted, border: "1px solid rgba(15,29,53,.12)" }
+    : { background: "rgba(255,255,255,0.02)", color: "rgba(255,255,255,0.55)", border: "1px solid rgba(255,255,255,0.07)" };
 
   // Chain groups for the selectable list (one compact row per market).
   const groups: [string, EarnMarketRow[]][] = [];
@@ -488,7 +541,7 @@ function AgenticWalletEarnActions({
   }
 
   return (
-    <div className="mt-3 pt-3 border-t space-y-2" style={{ borderColor: "rgba(255,255,255,0.08)" }}>
+    <div className="mt-3 pt-3 border-t space-y-2" style={{ borderColor: theme === "light" ? "rgba(15,29,53,0.10)" : "rgba(255,255,255,0.08)" }}>
       {/* Mode toggle — governs the list (deposit = all markets to choose from;
           withdraw = only the venues this wallet holds). */}
       <div className="flex items-center gap-1.5">
@@ -508,7 +561,7 @@ function AgenticWalletEarnActions({
       {/* Selectable market list. Tap a row to set chain + venue + token; the APY is
           right there so the choice is made by rate, not by a blind selector. */}
       {listRows.length === 0 ? (
-        <div className="text-[11.5px] text-white/45 py-1">
+        <div className="text-[11.5px] py-1" style={{ color: atc.faint }}>
           {mode === "withdraw"
             ? "No positions to withdraw yet. Deposit to start earning."
             : "No markets available right now. Refresh to retry."}
@@ -518,8 +571,8 @@ function AgenticWalletEarnActions({
           {groups.map(([c, rs], gi) => (
             <div key={c} className={gi === 0 ? "" : "pt-0.5"}>
               <div className="flex items-center gap-2 mb-0.5">
-                <span className="text-[9.5px] font-semibold uppercase tracking-wider text-white/35 shrink-0">{chainLabel(c)}</span>
-                <div className="flex-1 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />
+                <span className="text-[9.5px] font-semibold uppercase tracking-wider shrink-0" style={{ color: atc.dim }}>{chainLabel(c)}</span>
+                <div className="flex-1 h-px" style={{ background: theme === "light" ? "rgba(15,29,53,0.10)" : "rgba(255,255,255,0.06)" }} />
               </div>
               <div className="space-y-0.5">
                 {rs.map((r) => {
@@ -538,27 +591,27 @@ function AgenticWalletEarnActions({
                       {/* radio */}
                       <span
                         className="w-3 h-3 rounded-full shrink-0 grid place-items-center"
-                        style={{ border: sel ? "1.5px solid #FFDA00" : "1.5px solid rgba(255,255,255,0.25)" }}
+                        style={{ border: sel ? "1.5px solid #FFDA00" : `1.5px solid ${theme === "light" ? "rgba(15,29,53,0.30)" : "rgba(255,255,255,0.25)"}` }}
                       >
                         {sel && <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#FFDA00" }} />}
                       </span>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={`/${r.asset.toLowerCase()}.svg`} alt={r.asset} width={17} height={17} className="rounded-full shrink-0" />
-                      <span className="text-white/90 font-medium font-mono text-[12.5px] w-[40px] shrink-0">{r.asset}</span>
+                      <span className="font-medium font-mono text-[12.5px] w-[40px] shrink-0" style={{ color: atc.title }}>{r.asset}</span>
                       <span className="flex items-center gap-1.5 min-w-0 flex-1">
                         {vm.logo && (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={vm.logo} alt={vm.label} width={14} height={14} className="rounded-full shrink-0" />
                         )}
-                        <span className="text-white/65 text-[11px] truncate">{vm.label}</span>
+                        <span className="text-[11px] truncate" style={{ color: atc.muted }}>{vm.label}</span>
                       </span>
                       {/* APY + balance are FIXED-WIDTH right-aligned columns so they line
                           up vertically across every row (venue flex-1 absorbs the slack);
                           otherwise a wider balance pushes that row's APY out of column. */}
-                      <span className="w-[46px] text-right text-emerald-300 font-mono text-[12.5px] font-semibold shrink-0">{pct(r.apy)}</span>
+                      <span className="w-[46px] text-right font-mono text-[12.5px] font-semibold shrink-0" style={{ color: atc.accent }}>{pct(r.apy)}</span>
                       <span
                         className="w-[52px] text-right whitespace-nowrap font-mono text-[12px] shrink-0"
-                        style={{ color: r.balance != null ? "#6ee7b7" : "rgba(255,255,255,0.28)" }}
+                        style={{ color: r.balance != null ? atc.accent : atc.noBalance }}
                       >
                         {r.balance != null ? formatUsd(r.balance) : "—"}
                       </span>
@@ -574,9 +627,9 @@ function AgenticWalletEarnActions({
       {/* Action row — amount + the selected token (read-only chip) + submit. The
           "where" is the row tapped above, so no chain/venue/token control here. */}
       {selectedRow && (comingSoon ? (
-        <div className="text-[11.5px] text-white/45">
+        <div className="text-[11.5px]" style={{ color: atc.faint }}>
           Deposit / Withdraw on {chainLabel(chain)}:{" "}
-          <span className="text-emerald-300/70 font-medium">coming soon</span>. Q402 Yield isn&apos;t
+          <span className="font-medium" style={{ color: atc.accent }}>coming soon</span>. Q402 Yield isn&apos;t
           enabled on this chain yet.
         </div>
       ) : (
@@ -590,12 +643,12 @@ function AgenticWalletEarnActions({
                 inputMode="decimal"
                 placeholder={isMax ? "max (currently redeemable)" : "0.00"}
                 aria-label="Amount"
-                className="w-full rounded-md border px-2.5 py-1.5 text-[12.5px] font-mono text-white placeholder-white/25 disabled:opacity-50"
-                style={inputStyle}
+                className="w-full rounded-md border px-2.5 py-1.5 text-[12.5px] font-mono disabled:opacity-50"
+                style={{ ...inputStyle, color: atc.title }}
               />
             </div>
             {/* Token is fixed by the tapped market (read-only chip) */}
-            <div className="flex items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-mono text-white shrink-0" style={inputStyle}>
+            <div className="flex items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-mono shrink-0" style={{ ...inputStyle, color: atc.title }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`/${effToken.toLowerCase()}.svg`} alt={effToken} width={15} height={15} className="rounded-full" />
               {effToken}
@@ -620,22 +673,23 @@ function AgenticWalletEarnActions({
                 disabled={busy}
                 className="accent-emerald-400 w-3.5 h-3.5"
               />
-              <span className="text-[11px] text-white/55">Withdraw max currently redeemable</span>
+              <span className="text-[11px]" style={{ color: atc.muted }}>Withdraw max currently redeemable</span>
             </label>
           )}
         </>
       ))}
 
-      {err && <div className="text-[11px] text-red-300/85">{err}</div>}
+      {err && <div className="text-[11px]" style={{ color: atc.error }}>{err}</div>}
       {okMsg && (
-        <div className="text-[11px] text-emerald-300/90">
+        <div className="text-[11px]" style={{ color: atc.success }}>
           {okMsg.action}.{" "}
           {okMsg.txHash ? (
             <a
               href={`${okMsg.chain === "base" ? "https://basescan.org" : "https://bscscan.com"}/tx/${okMsg.txHash}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-mono text-emerald-300 hover:text-emerald-200 underline-offset-2 hover:underline"
+              className="font-mono underline-offset-2 hover:underline"
+              style={{ color: atc.accent }}
             >
               {okMsg.txHash.slice(0, 10)}…{okMsg.txHash.slice(-6)} ↗
             </a>
