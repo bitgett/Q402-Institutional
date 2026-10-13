@@ -60,6 +60,7 @@ import { AgenticWalletStakeModal } from "@/app/dashboard/components/AgenticWalle
 import { SendGlyph, ReceiveGlyph, BatchGlyph, WithdrawGlyph } from "@/app/dashboard/components/action-icons";
 import { AgenticWalletRecurringSection } from "@/app/dashboard/components/AgenticWalletRecurringSection";
 import { RequestComposerModal } from "./RequestComposerModal";
+import { NewWalletConfirmModal } from "./NewWalletConfirmModal";
 import { AgenticWalletSendModal } from "@/app/dashboard/components/AgenticWalletSendModal";
 import { AgenticWalletReceiveModal } from "@/app/dashboard/components/AgenticWalletReceiveModal";
 import { AgenticWalletBatchModal } from "@/app/dashboard/components/AgenticWalletBatchModal";
@@ -425,6 +426,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   // to the reused SendModal (the exact old-Card sweep flow).
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [newWalletOpen, setNewWalletOpen] = useState(false);
   const [withdrawBucket, setWithdrawBucket] = useState<WithdrawBucket | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -537,7 +539,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   }, [reload]);
 
   // ── Create — verbatim from AgenticWalletTab.create ───────────────────────
-  const create = useCallback(async () => {
+  const create = useCallback(async (label?: string) => {
     // Custodial wallets are auto-provisioned (trial cap 1) and have no EOA
     // signer to authorize a create, so the "+" action is inert here.
     if (custodialActive) return;
@@ -557,6 +559,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           address: addr,
           nonce: auth.nonce,
           signature: auth.signature,
+          ...(label ? { label } : {}),
         }),
       });
       const data = await res.json();
@@ -567,6 +570,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       const fresh = data.wallet as AgenticWalletPublic;
       setWallets((prev) => (prev ? [...prev, fresh] : [fresh]));
       setActiveId(fresh.walletId);
+      setNewWalletOpen(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1051,7 +1055,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 
           <button
             type="button"
-            onClick={create}
+            onClick={() => setNewWalletOpen(true)}
             disabled={creating || capReached || !addr}
             style={{ ...styles.newWallet, opacity: creating || capReached || !addr ? 0.4 : 1 }}
             title={
@@ -1143,11 +1147,11 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 ))}
               </div>
 
-              {/* Create CTA — wired to the EXISTING create() flow */}
+              {/* Create CTA — opens the new wallet confirmation dialog */}
               <div style={styles.firstRunCtaRow}>
                 <button
                   type="button"
-                  onClick={create}
+                  onClick={() => setNewWalletOpen(true)}
                   disabled={creating || capReached || !addr}
                   style={{
                     ...styles.firstRunCta,
@@ -2028,6 +2032,13 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       </div>
 
       {/* ── Reused action modals (each self-auths via getActionAuth) ────── */}
+      {newWalletOpen && !custodialActive && (
+        <NewWalletConfirmModal
+          onClose={() => setNewWalletOpen(false)}
+          creating={creating}
+          onCreate={create}
+        />
+      )}
       {composeOpen && !custodialActive && (
         <RequestComposerModal
           ownerAddress={ownerAddress}

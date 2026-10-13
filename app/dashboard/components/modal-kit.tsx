@@ -30,9 +30,9 @@ const HAIR = "rgba(255,255,255,.085)"; // light separator on dark PANEL
 // Modal-safe text colours — used on the dark PANEL (#0c1829) background.
 // v2.text / v2.muted are light-mode ink tokens (dark navy) and are invisible
 // on this dark panel; these replacements give ≥4.5 WCAG contrast.
-const MODAL_TEXT  = "rgba(255,255,255,.90)"; // title — ~14.6:1 on PANEL
-const MODAL_MUTED = "rgba(255,255,255,.60)"; // labels/subtitle — ~7.4:1
-const MODAL_MUTED2 = "rgba(255,255,255,.45)"; // hints/secondary — ~4.9:1
+export const MODAL_TEXT  = "rgba(255,255,255,.90)"; // title — ~14.6:1 on PANEL
+export const MODAL_MUTED = "rgba(255,255,255,.60)"; // labels/subtitle — ~7.4:1
+export const MODAL_MUTED2 = "rgba(255,255,255,.45)"; // hints/secondary — ~4.9:1
 
 const SIZE: Record<"sm" | "md" | "lg", number> = { sm: 444, md: 524, lg: 684 };
 
