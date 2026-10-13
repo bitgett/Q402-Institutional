@@ -30,6 +30,10 @@ import {
   runEscrowPrecheck,
   type EscrowPrecheckVerdict,
 } from "@/app/lib/escrow-trust-precheck";
+import { isSanctioned } from "@/app/lib/hooks/compliance";
+import { sendOpsAlert } from "@/app/lib/ops-alerts";
+import { runHooks } from "@/app/lib/hooks";
+import type { HookContext } from "@/app/lib/hooks";
 
 /**
  * POST /api/escrow/[id]/{lock|release|refund|dispute|resolve}
@@ -47,6 +51,42 @@ import {
 export const runtime = "nodejs";
 
 const ACTIONS = new Set(["lock", "release", "refund", "dispute", "resolve"]);
+
+/**
+ * OFAC fail-closed screen for escrow actions. Mirrors app/api/relay/route.ts:304-331:
+ * isSanctioned() throws on KV error → catch returns 503 (fail-closed, not 451).
+ * Returns a NextResponse to return immediately, or null to proceed.
+ */
+async function escrowOfacGate(
+  ...targets: { addr: string; label: string }[]
+): Promise<NextResponse | null> {
+  try {
+    for (const { addr, label } of targets) {
+      if (await isSanctioned(addr)) {
+        return NextResponse.json(
+          {
+            error: "COMPLIANCE_BLOCKED",
+            message: `${label} address is on the OFAC sanctioned-address list. This escrow action cannot be processed.`,
+          },
+          { status: 451 },
+        );
+      }
+    }
+    return null;
+  } catch (e) {
+    void sendOpsAlert(
+      `escrow OFAC screen READ failed (failing CLOSED, 503). Error: ${e instanceof Error ? e.message : String(e)}`,
+      "critical",
+    );
+    return NextResponse.json(
+      {
+        error: "compliance_screen_unavailable",
+        message: "Recipient compliance screening is temporarily unavailable. Retry shortly.",
+      },
+      { status: 503 },
+    );
+  }
+}
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string; action: string }> }) {
   if (!ESCROW_ENABLED) {
@@ -188,6 +228,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       if (!body.witnessSig || !body.authorization || !body.nonce || !deadline) {
         return NextResponse.json({ error: "lock needs { witnessSig, authorization, nonce, deadline }" }, { status: 400 });
       }
+      // OFAC: screen buyer (out-funder) and seller (counterparty) fail-closed.
+      const lockOfac = await escrowOfacGate(
+        { addr: rec.buyer, label: "Buyer" },
+        { addr: rec.seller, label: "Seller" },
+      );
+      if (lockOfac) return lockOfac;
       const facilitator = escrowFacilitator(rec.chain);
       if (!facilitator) return NextResponse.json({ error: "escrow relayer not configured" }, { status: 503 });
       // Server-derived params (tamper-safe) — client supplies only nonce/deadline/sig/auth.
@@ -241,12 +287,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (action === "release") {
       if (rec.status !== "open") return NextResponse.json({ error: `Escrow is ${rec.status}` }, { status: 409 });
       if (!body.sig || !body.nonce || !deadline) return NextResponse.json({ error: "release needs { sig, nonce, deadline }" }, { status: 400 });
+      // OFAC: screen seller (payout recipient) fail-closed.
+      const releaseOfac = await escrowOfacGate({ addr: rec.seller, label: "Seller" });
+      if (releaseOfac) return releaseOfac;
       outcome = "release";
       r = await settleEscrowRelease(rec.chain, eid, String(body.nonce), deadline, body.sig);
     } else if (action === "refund") {
       if (rec.status !== "open" && rec.status !== "disputed") {
         return NextResponse.json({ error: `Escrow is ${rec.status}` }, { status: 409 });
       }
+      // OFAC: screen buyer (refund recipient) fail-closed.
+      const refundOfac = await escrowOfacGate({ addr: rec.buyer, label: "Buyer" });
+      if (refundOfac) return refundOfac;
       outcome = "refund";
       r = await settleEscrowRefund(rec.chain, eid);
     } else {
@@ -255,6 +307,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       if (!body.sig || !body.nonce || !deadline || typeof body.toSeller !== "boolean") {
         return NextResponse.json({ error: "resolve needs { sig, nonce, deadline, toSeller }" }, { status: 400 });
       }
+      // OFAC: screen the actual payout recipient (seller if toSeller, buyer otherwise) fail-closed.
+      const resolveRecipient = body.toSeller ? rec.seller : rec.buyer;
+      const resolveLabel = body.toSeller ? "Seller" : "Buyer";
+      const resolveOfac = await escrowOfacGate({ addr: resolveRecipient, label: resolveLabel });
+      if (resolveOfac) return resolveOfac;
       outcome = body.toSeller ? "resolve-seller" : "resolve-buyer";
       r = await settleEscrowResolve(rec.chain, eid, body.toSeller, String(body.nonce), deadline, body.sig);
     }
@@ -468,6 +525,36 @@ async function agentEscrowLock(
     return NextResponse.json({ error: "PER_TX_LIMIT_EXCEEDED", limit: wallet.perTxMaxUsd, requested: amountUsd }, { status: 403 });
   }
 
+  // ── beforeAuthorize hooks: OFAC (ComplianceGate) + SpendCapPolicy (allowlist/window) ──
+  // Mirrors app/api/wallet/agentic/send/route.ts beforeAuthorize gate — same hooks,
+  // same context shape. recipient = seller (the counterparty who receives on release).
+  const hookCtx: HookContext = {
+    lifecycle: "beforeAuthorize",
+    owner,
+    walletId,
+    chain: rec.chain,
+    token: rec.token,
+    recipient: rec.seller.toLowerCase(),
+    amount: rec.amount,
+    amountUsd: Number(rec.amount),
+    source: "send",
+  };
+  const { outcome: authHookOutcome } = await runHooks("beforeAuthorize", hookCtx);
+  if (authHookOutcome.action === "deny") {
+    const { code, reason, status, meta } = authHookOutcome;
+    return NextResponse.json(
+      { error: code, message: reason, ...(meta ? { detail: meta } : {}) },
+      { status: status ?? 403 },
+    );
+  }
+  if (authHookOutcome.action === "require_approval") {
+    const { code, reason, status, meta } = authHookOutcome;
+    return NextResponse.json(
+      { error: code, message: reason, ...(meta ? { detail: meta } : {}) },
+      { status: status ?? 202 },
+    );
+  }
+
   // ── G5 serialize per (wallet, chain): the lock signs a fresh EIP-7702 auth
   // whose nonce is the wallet's tx count. Without this lease a concurrent send /
   // lock on the SAME wallet+chain reads the same nonce and one tx silently
@@ -560,6 +647,12 @@ async function agentEscrowVaultAction(
     return NextResponse.json({ error: e instanceof Error ? e.message : "signing failed" }, { status: 500 });
   }
 
+  // OFAC: release pays the seller — screen fail-closed before broadcasting.
+  if (action === "release") {
+    const releaseOfac = await escrowOfacGate({ addr: rec.seller, label: "Seller" });
+    if (releaseOfac) return releaseOfac;
+  }
+
   if (action === "dispute") {
     const r = await settleEscrowDispute(rec.chain, rec.onchainEscrowId, nonce, deadline, sig);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: 502 });
@@ -641,6 +734,14 @@ async function handleX402Lock(
     if (onchain !== null && onchain !== 0) {
       return NextResponse.json({ error: `Escrow already exists on-chain (state ${onchain}); cannot re-lock`, onchainState: onchain }, { status: 409 });
     }
+
+    // OFAC: screen buyer (out-funder) and seller (counterparty) fail-closed.
+    // After idempotency so reconcile paths are never blocked by a stale list.
+    const x402Ofac = await escrowOfacGate(
+      { addr: rec.buyer, label: "Buyer" },
+      { addr: rec.seller, label: "Seller" },
+    );
+    if (x402Ofac) return x402Ofac;
 
     // ── Cumulative daily limit (metered by chain + creatorOwner) ─────────────
     // Charged after idempotency checks so reconcile paths don't consume budget.

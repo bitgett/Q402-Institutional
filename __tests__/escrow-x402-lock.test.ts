@@ -304,6 +304,17 @@ vi.mock("@vercel/kv", () => ({
       return next;
     }),
     expire: vi.fn(async () => 1),
+    // sismember: used by isSanctioned() (OFAC compliance gate). Return 0 = not sanctioned
+    // for all test addresses unless a specific test seeds the sanctioned set.
+    sismember: vi.fn(async (key: string, member: string) => {
+      const set = store.get(key);
+      if (Array.isArray(set) && set.includes(member)) return 1;
+      return 0;
+    }),
+    scard: vi.fn(async (key: string) => {
+      const set = store.get(key);
+      return Array.isArray(set) ? set.length : 1; // 1 = non-empty (populated list)
+    }),
   },
 }));
 
