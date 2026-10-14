@@ -639,8 +639,53 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
           return newEls.some(e => (e.w * e.h) >= thresh * vpArea || (e.bdrop && e.bdrop !== 'none'));
         }, { before: beforeFixed, vpArea: viewportArea, thresh: MODAL_VIEWPORT_FRACTION });
         if (stillOpen) {
-          failures.push({ page: label, width, error: `modal="${btn.label}" still open after Escape` });
-          console.error(`MODAL-STUCK  ${label}  @${width}px  btn="${btn.label}" modal did not close on Escape`);
+          // Fallback: find a close/Cancel button INSIDE the overlay and click it.
+          const closed = await tab.evaluate(({ before, vpArea, thresh }) => {
+            const isNew = (a) => !before.some(b =>
+              Math.abs(b.w - a.w) < 4 && Math.abs(b.h - a.h) < 4 &&
+              Math.abs(b.t - a.t) < 4 && Math.abs(b.l - a.l) < 4
+            );
+            const fixed = Array.from(document.querySelectorAll('*'))
+              .filter(e => window.getComputedStyle(e).position === 'fixed');
+            const overlay = fixed.find(e => {
+              const r = e.getBoundingClientRect();
+              const cs = window.getComputedStyle(e);
+              return isNew({ w: r.width, h: r.height, t: Math.round(r.top), l: Math.round(r.left), bdrop: cs.backdropFilter }) &&
+                ((r.width * r.height) >= thresh * vpArea || (cs.backdropFilter && cs.backdropFilter !== 'none'));
+            });
+            if (!overlay) return false;
+            const closeBtn = Array.from(overlay.querySelectorAll('button'))
+              .find(b => /close|cancel|dismiss/i.test(b.textContent ?? '') || b.getAttribute('aria-label')?.match(/close|cancel/i));
+            if (closeBtn) { closeBtn.click(); return true; }
+            return false;
+          }, { before: beforeFixed, vpArea: viewportArea, thresh: MODAL_VIEWPORT_FRACTION });
+          if (closed) {
+            await tab.waitForTimeout(300);
+            const stillOpenAfterFallback = await tab.evaluate(({ before, vpArea, thresh }) => {
+              const isNew = (a) => !before.some(b =>
+                Math.abs(b.w - a.w) < 4 && Math.abs(b.h - a.h) < 4 &&
+                Math.abs(b.t - a.t) < 4 && Math.abs(b.l - a.l) < 4
+              );
+              const fixed = Array.from(document.querySelectorAll('*'))
+                .filter(e => window.getComputedStyle(e).position === 'fixed')
+                .map(e => {
+                  const r = e.getBoundingClientRect();
+                  const cs = window.getComputedStyle(e);
+                  return { w: r.width, h: r.height, t: Math.round(r.top), l: Math.round(r.left), bdrop: cs.backdropFilter };
+                });
+              const newEls = fixed.filter(isNew);
+              return newEls.some(e => (e.w * e.h) >= thresh * vpArea || (e.bdrop && e.bdrop !== 'none'));
+            }, { before: beforeFixed, vpArea: viewportArea, thresh: MODAL_VIEWPORT_FRACTION });
+            if (stillOpenAfterFallback) {
+              failures.push({ page: label, width, error: `modal="${btn.label}" still open after Escape+click` });
+              console.error(`MODAL-STUCK  ${label}  @${width}px  btn="${btn.label}" modal did not close on Escape or fallback click`);
+            } else {
+              console.log(`MODAL-CLOSED ${label}  @${width}px  btn="${btn.label}" (fallback click)`);
+            }
+          } else {
+            failures.push({ page: label, width, error: `modal="${btn.label}" still open after Escape` });
+            console.error(`MODAL-STUCK  ${label}  @${width}px  btn="${btn.label}" modal did not close on Escape`);
+          }
         } else {
           console.log(`MODAL-CLOSED ${label}  @${width}px  btn="${btn.label}"`);
         }

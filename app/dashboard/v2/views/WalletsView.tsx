@@ -432,6 +432,15 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
 
   const addr = ownerAddress;
 
+  // Identity context — read before reload so isSyntheticEoa is stable as a dep.
+  const identity = useDashboardIdentity();
+  // True only for synthetic EOA test sessions (previewGuard-gated server bypass).
+  // The server accepts a plain cookie fetch with no nonce+sig in that case.
+  const isSyntheticEoa =
+    !!identity.syntheticOwnerAddress &&
+    !!addr &&
+    identity.syntheticOwnerAddress.toLowerCase() === addr.toLowerCase();
+
   // ── List fetch — verbatim auth flow from AgenticWalletTab.reload ─────────
   const reload = useCallback(async () => {
     // Custodial: authenticate the read with the apiKey (info-by-key), no EOA
@@ -494,6 +503,35 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
     }
     if (!addr) return;
     setError(null);
+    // ── Synthetic EOA (test session): server bypass accepts session cookie, no nonce+sig ──
+    if (isSyntheticEoa) {
+      try {
+        const res = await fetch("/api/wallet/agentic");
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error ?? "Failed to load Agent Wallets.");
+          setWallets([]);
+          return;
+        }
+        const list = (data.wallets ?? []) as AgenticWalletPublic[];
+        setWallets(list);
+        setHasMultichainScope(Boolean(data.hasMultichainScope));
+        setMeta({
+          cap: typeof data.cap === "number" ? data.cap : 1,
+          max: typeof data.max === "number" ? data.max : 10,
+          trialCap: typeof data.trialCap === "number" ? data.trialCap : 1,
+        });
+        setActiveId((prev) => {
+          if (prev && list.some((w) => w.walletId === prev)) return prev;
+          const firstActive = list.find((w) => !w.deletedAt);
+          return firstActive?.walletId ?? list[0]?.walletId ?? null;
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        setWallets([]);
+      }
+      return;
+    }
     const auth = await getAuthCreds(addr, signMessage);
     if (!auth) {
       setError("Sign the auth challenge to load your Agent Wallets.");
@@ -532,7 +570,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       setError(e instanceof Error ? e.message : String(e));
       setWallets([]);
     }
-  }, [addr, signMessage, custodialActive, custodialApiKey, custodialWalletId, custodialAddress]);
+  }, [addr, signMessage, custodialActive, custodialApiKey, custodialWalletId, custodialAddress, isSyntheticEoa]);
 
   useEffect(() => {
     void reload();
@@ -899,8 +937,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
   // active paid subscription. Mirrors the legacy auto-pop eligibility
   // (app/dashboard/page.tsx) which skips paid users and existing trials. Reads
   // the canonical subscription facts published by the legacy page through the
-  // identity context (no extra fetch).
-  const identity = useDashboardIdentity();
+  // identity context (no extra fetch). `identity` is already declared above.
   const onActiveTrial =
     identity.subscription?.isTrialActive === true ||
     identity.subscription?.plan === "trial";
