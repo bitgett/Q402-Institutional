@@ -82,13 +82,15 @@ for (const width of WIDTHS) {
     });
     return prev;
   })();
-  await ctx.addCookies(cookieJar.map(c => ({ ...c, url: BASE_URL })));
+  await ctx.addCookies(cookieJar.map(c => c.domain ? c : { ...c, url: BASE_URL }));
 
   const page = await ctx.newPage();
   await page.goto(`${BASE_URL}/dashboard?view=wallets`, {
     waitUntil: 'networkidle',
     timeout: 20_000,
   });
+  await page.waitForSelector('.v2-right', { timeout: 20000 });
+  await page.waitForTimeout(500);
 
   const probe = await page.evaluate((w) => {
     const aside = document.querySelector('.v2-right');
