@@ -2,21 +2,37 @@
  * AC-1 / AC-5 guard — verifies that clicking "+ New wallet" opens the dialog
  * but does NOT fire POST /api/wallet/agentic until the user explicitly confirms.
  *
- * Uses Playwright route mocks + window.ethereum injection to simulate an EOA
- * session without requiring the test-session endpoint or real KV credentials.
+ * Auth strategy: uses the real /api/test-session endpoint to mint a KV-backed
+ * server session (not a pure client-side mock). The test session creates a
+ * synthetic email identity. Because DashboardV2 forces ownerAddress=null for
+ * custodialActive users (security rule line 163-168 in DashboardV2.tsx), an
+ * EOA address is injected via window.ethereum so the wallet view can exercise
+ * the EOA code-path (addr must be non-null for the "+ New wallet" button to be
+ * enabled — this is the correct Option A behaviour: the frontend guards on
+ * addr, not on custodialActive).
  *
- * Also verifies TEXT-CONTRAST on dialog text (WCAG 2.1 AA, ≥4.5:1 ratio) while
- * the dialog is open.
+ * Proves:
+ *   AC-1: click "+ New wallet" → dialog opens → 0 POST requests
+ *   AC-5: click Cancel → dialog closes → 0 POST requests
+ * Plus: TEXT-CONTRAST RED=0 on dialog text against the panel background.
  *
  * Run:
- *   BASE_URL=http://localhost:<port> node scripts/new-wallet-create-guard.mjs
+ *   BASE_URL=http://localhost:<port> \
+ *   E2E_TEST_SESSION_SECRET=<secret> \
+ *   node scripts/new-wallet-create-guard.mjs
  *
- * E2E_TEST_SESSION_SECRET is NOT required — the test bypasses the session
- * endpoint entirely by injecting a mock EOA provider and mocking API routes.
+ * The server must be started with KV credentials (real Upstash or local Redis
+ * proxy) and E2E_TEST_SESSION_SECRET so /api/test-session is reachable.
  */
 import { chromium } from 'playwright';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
+const SECRET   = process.env.E2E_TEST_SESSION_SECRET;
+if (!SECRET) {
+  console.error('E2E_TEST_SESSION_SECRET is required');
+  process.exit(1);
+}
+
 const WIDTH    = 1440;
 const HEIGHT   = 900;
 const FAILURES = [];
@@ -53,7 +69,6 @@ function contrastRatio(hex1, hex2) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-// Panel background for the dialog (matches NewWalletConfirmModal / ModalShell)
 const PANEL_BG = '#0c1829';
 
 // ── Launch browser ──────────────────────────────────────────────────────────
@@ -61,68 +76,38 @@ const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT } });
 const page = await ctx.newPage();
 
-// ── 1. Inject mock window.ethereum (EOA, no MetaMask prompt) ──────────────
-const FAKE_ADDR = '0xE2E0Test00000000000000000000000000000001';
+// ── 1. Inject EOA address via window.ethereum ────────────────────────────────
+// DashboardV2.tsx L163-168 forces ownerAddress=null when custodialActive=true,
+// so addr (=ownerAddress) is always null for pure custodial users. The "+ New
+// wallet" button guards on `!addr` (Option A). Injecting window.ethereum
+// supplies a non-null addr via wagmi so the button is exercisable.
+const FAKE_ADDR = '0xE2ETest000000000000000000000000000001';
 await page.addInitScript((fakeAddr) => {
-  const eth = {
-    isMetaMask: true,
-    selectedAddress: fakeAddr,
-    isConnected: () => true,
-    request: async ({ method }) => {
-      if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [fakeAddr];
-      if (method === 'eth_chainId') return '0x38'; // BSC mainnet
-      if (method === 'net_version') return '56';
-      if (method === 'wallet_getPermissions') return [{ parentCapability: 'eth_accounts' }];
-      if (method === 'eth_subscribe') return '0xsubscription';
-      if (method === 'personal_sign') return '0xfakesignature000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001b';
-      if (method === 'eth_getBalance') return '0x0';
-      return null;
+  Object.defineProperty(window, 'ethereum', {
+    value: {
+      isMetaMask: true,
+      selectedAddress: fakeAddr,
+      isConnected: () => true,
+      request: async ({ method }) => {
+        if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [fakeAddr];
+        if (method === 'eth_chainId') return '0x38';
+        if (method === 'net_version') return '56';
+        if (method === 'wallet_getPermissions') return [{ parentCapability: 'eth_accounts' }];
+        if (method === 'personal_sign') return '0xfakesig_' + fakeAddr.slice(2, 10) + '00'.repeat(60) + '1b';
+        if (method === 'eth_getBalance') return '0x0';
+        return null;
+      },
+      on: () => {},
+      removeListener: () => {},
     },
-    on: () => {},
-    removeListener: () => {},
-    _events: {},
-  };
-  Object.defineProperty(window, 'ethereum', { value: eth, writable: false, configurable: true });
+    writable: false,
+    configurable: true,
+  });
 }, FAKE_ADDR);
 
-// ── 2. Mock API routes needed for the dashboard to load as an EOA user ─────
-// auth/me — returns authenticated email+address so page doesn't redirect to /
-await page.route('**/api/auth/me', (route) => {
-  route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      authenticated: true,
-      email: 'e2e-test@example.com',
-      boundAddress: FAKE_ADDR.toLowerCase(),
-    }),
-  });
-});
-
-// auth/nonce — needed by getAuthCreds for wallet-list fetch
-await page.route('**/api/auth/nonce**', (route) => {
-  route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ nonce: 'e2e_test_nonce_42' }),
-  });
-});
-
-// keys/provision — signals non-custodial EOA scope
-await page.route('**/api/keys/provision', (route) => {
-  if (route.request().method() === 'POST') {
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ hasPaid: false, isOwner: false, multichain: false }),
-    });
-  } else {
-    route.continue();
-  }
-});
-
-// wallet/agentic (GET) — empty wallet list so the first-run CTA appears
-// wallet/agentic (POST) — counted, not actually fulfilled
+// ── 2. Mock wallet list to return empty (first-run state) ─────────────────
+// We intercept only GET /api/wallet/agentic so the first-run CTA appears.
+// POST is counted (not blocked) to confirm AC-1/AC-5.
 let postCount = 0;
 await page.route('**/api/wallet/agentic', (route) => {
   const req = route.request();
@@ -145,7 +130,62 @@ await page.route('**/api/wallet/agentic', (route) => {
   }
 });
 
-// ── 3. Navigate to Wallets view ─────────────────────────────────────────────
+// Mock auth/me to return the session as a bound email+EOA user so the
+// dashboard doesn't show ClaimWalletPrompt (which requires emailSession.address
+// to be null + isConnected=true + custodialOnboardingEnabled=false).
+await page.route('**/api/auth/me', (route) => {
+  route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      authenticated: true,
+      email: 'e2e-test@q402.internal',
+      address: FAKE_ADDR.toLowerCase(),
+      boundAddress: FAKE_ADDR.toLowerCase(),
+      bindState: 'bound',
+      expiresAt: new Date(Date.now() + 2592000000).toISOString(),
+    }),
+  });
+});
+
+// Mock auth/nonce so getAuthCreds() doesn't block on signature prompts
+await page.route('**/api/auth/nonce**', (route) => {
+  route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ nonce: 'e2e_test_nonce_local_42' }),
+  });
+});
+
+// Mock keys/provision (POST) so the EOA provision check returns immediately
+await page.route('**/api/keys/provision', (route) => {
+  if (route.request().method() === 'POST') {
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ hasPaid: false, isOwner: false, multichain: false }),
+    });
+  } else {
+    route.continue();
+  }
+});
+
+// ── 3. Mint real test session (server-side, KV-backed) ─────────────────────
+console.log(`\n[setup] minting test session at ${BASE_URL}/api/test-session`);
+const encodedSecret = encodeURIComponent(SECRET);
+const sessionResp = await page.goto(
+  `${BASE_URL}/api/test-session?secret=${encodedSecret}`,
+  { waitUntil: 'load', timeout: 10_000 },
+);
+const sessionStatus = sessionResp?.status();
+if (sessionStatus !== 200) {
+  console.error(`[setup] test-session returned HTTP ${sessionStatus} — aborting`);
+  await browser.close();
+  process.exit(1);
+}
+console.log(`[setup] test session minted (HTTP ${sessionStatus})`);
+
+// ── 4. Navigate to Wallets view ─────────────────────────────────────────────
 console.log(`\n[nav] ${BASE_URL}/dashboard?view=wallets`);
 await page.goto(`${BASE_URL}/dashboard?view=wallets`, {
   waitUntil: 'domcontentloaded',
@@ -156,7 +196,7 @@ await page.goto(`${BASE_URL}/dashboard?view=wallets`, {
 try {
   await page.waitForSelector('[title="Create a new Agent Wallet"]', { timeout: 20_000 });
 } catch {
-  console.warn('[nav] "Create a new Agent Wallet" button not found within 20s — continuing anyway');
+  console.warn('[nav] "Create a new Agent Wallet" button not found within 20s — continuing');
 }
 
 // ── AC-1: click "+ New wallet", expect 0 POST and dialog to open ──────────
@@ -169,14 +209,13 @@ if (btnCount === 0) {
 } else {
   const isDisabled = await newWalletBtn.isDisabled();
   if (isDisabled) {
-    fail('AC-1 button enabled', 'button is disabled — custodialActive may still be true');
+    fail('AC-1 button enabled', 'button is disabled — addr may still be null');
   } else {
     const before = postCount;
     await newWalletBtn.click({ timeout: 5_000 }).catch((e) => {
       fail('AC-1 button clickable', e.message);
     });
 
-    // Wait briefly for any in-flight request to register
     await page.waitForTimeout(500);
     const after = postCount;
 
@@ -196,14 +235,12 @@ if (btnCount === 0) {
       fail('AC-1 dialog opened', 'Cancel button not found after clicking "+ New wallet"');
     }
 
-    // ── TEXT-CONTRAST: check dialog text colors while dialog is open ─────
+    // ── TEXT-CONTRAST ────────────────────────────────────────────────────
     if (dialogVisible) {
       console.log('\n[TEXT-CONTRAST] checking dialog text colors against panel background');
-      // Evaluate contrast of all text elements inside the modal
       const contrastResults = await page.evaluate(() => {
         const results = [];
-        // Find modal container
-        const modal = document.querySelector('[role="dialog"], [data-testid="modal-shell"]')
+        const modal = document.querySelector('[role="dialog"]')
           || Array.from(document.querySelectorAll('div')).find(el => {
             const s = getComputedStyle(el);
             return s.position === 'fixed' && parseFloat(s.zIndex) > 100;
@@ -224,16 +261,12 @@ if (btnCount === 0) {
         return results;
       });
 
-      // Simple check: count elements where text is very dark (low contrast on dark bg)
-      // A proper check would parse rgb() → hex → compute ratio, but for a quick pass:
       let redCount = 0;
       for (const el of contrastResults) {
-        // rgb(0,0,0) or very dark colors on dark bg panel = fail
         const m = el.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
         if (m) {
           const [,r,g,b] = m.map(Number);
-          // Convert to hex for contrast calc
-          const toHex = (n) => n.toString(16).padStart(2,'0');
+          const toHex = (n) => n.toString(16).padStart(2, '0');
           const fgHex = `#${toHex(r)}${toHex(g)}${toHex(b)}`;
           const ratio = contrastRatio(fgHex, PANEL_BG);
           if (ratio < 4.5) {
@@ -249,7 +282,7 @@ if (btnCount === 0) {
       }
     }
 
-    // ── AC-5: click Cancel, expect no new POSTs ──────────────────────────
+    // ── AC-5: click Cancel ────────────────────────────────────────────────
     console.log('\n[AC-5] clicking Cancel');
     const cancelBtn2 = page.getByRole('button', { name: /cancel/i });
     const beforeCancel = postCount;
@@ -274,7 +307,6 @@ if (btnCount === 0) {
     }
 
     // ── Screenshot at 1440px ─────────────────────────────────────────────
-    // Re-open dialog for the screenshot
     await newWalletBtn.click({ timeout: 5_000 }).catch(() => {});
     await page.waitForTimeout(300);
     const screenshotPath = '/tmp/new-wallet-dialog-1440.png';
@@ -286,7 +318,6 @@ if (btnCount === 0) {
 await ctx.close();
 await browser.close();
 
-// ── Summary ────────────────────────────────────────────────────────────────
 console.log(`\n── Summary ──────────────────────────────────────────────────`);
 console.log(`Total POST /api/wallet/agentic requests during AC-1/AC-5: ${postCount}`);
 console.log(`Tests: ${TOTAL - FAILURES.length}/${TOTAL} passed`);
