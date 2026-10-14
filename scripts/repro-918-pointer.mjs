@@ -6,21 +6,24 @@
  * multi-column layout is on .v2-right > div instead. Pointer events anywhere
  * inside the aside's bounding box now land on card elements, not the aside.
  *
+ * Defaults to the EOA synthetic identity (?identity=eoa) so custodialActive=false
+ * — .v2-right's direct child no longer renders with opacity:0.5;pointer-events:none,
+ * and ghost-probe clicks land on card elements rather than the aside (SCA-921).
+ * Pass IDENTITY=custodial to use the legacy custodial session for comparison.
+ *
  * Usage:
  *   BASE_URL=http://localhost:3000 \
  *   E2E_TEST_SESSION_SECRET=<secret> \
  *   node scripts/repro-918-pointer.mjs
  *
+ *   BASE_URL=http://localhost:3000 \
+ *   E2E_TEST_SESSION_SECRET=<secret> \
+ *   IDENTITY=custodial \
+ *   node scripts/repro-918-pointer.mjs
+ *
  * BASE_URL is required and has no default — exit(1) if missing.
  * E2E_TEST_SESSION_SECRET must be set; the script mints a synthetic session
  * via /api/test-session so the wallets view renders fully.
- *
- * Note: the synthetic custodial session causes /api/keys/info-by-key to return
- * 401 (no real API key bound). This makes .v2-right's direct child render with
- * opacity:0.5; pointer-events:none (custodialActive=true). The probe measures
- * geometry regardless; the custodial dim is noted in output. Per SCA-921, a
- * real session or temporary style override is needed to test live click dispatch
- * through the cards.
  */
 
 import { chromium } from 'playwright';
@@ -37,6 +40,8 @@ if (!SECRET) {
 }
 
 const WIDTHS = [1280, 1366, 1440, 1920];
+// Default to EOA identity so custodialActive=false and pointer-events are live.
+const IDENTITY = process.env.IDENTITY ?? 'eoa';
 
 function pass(msg) { console.log(`  PASS  ${msg}`); }
 function fail(msg) { console.error(`  FAIL  ${msg}`); }
@@ -47,10 +52,12 @@ let failures = 0;
 const browser = await chromium.launch();
 
 // ── 1. Mint synthetic session ────────────────────────────────────────────────
+// Use ?identity=eoa by default so .v2-right's child does NOT have
+// opacity:0.5;pointer-events:none (custodialActive=false in EOA mode).
 const setupCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const setupPage = await setupCtx.newPage();
 const sessionResp = await setupPage.goto(
-  `${BASE_URL}/api/test-session?secret=${encodeURIComponent(SECRET)}`,
+  `${BASE_URL}/api/test-session?secret=${encodeURIComponent(SECRET)}&identity=${IDENTITY}`,
   { waitUntil: 'load' }
 );
 if (!sessionResp.ok()) {
@@ -75,7 +82,7 @@ for (const width of WIDTHS) {
     const prev = await chromium.launch().then(async b => {
       const c = await b.newContext({ viewport: { width: 1440, height: 900 } });
       const p = await c.newPage();
-      await p.goto(`${BASE_URL}/api/test-session?secret=${encodeURIComponent(SECRET)}`, { waitUntil: 'load' });
+      await p.goto(`${BASE_URL}/api/test-session?secret=${encodeURIComponent(SECRET)}&identity=${IDENTITY}`, { waitUntil: 'load' });
       const ck = await c.cookies();
       await b.close();
       return ck;
@@ -208,9 +215,16 @@ for (const width of WIDTHS) {
     pass(`elementFromPoint at ghost area returns ${probe.ghostProbe.hit} (not aside) — no ghost column`);
   }
 
-  // ── custodial note ────────────────────────────────────────────────────────
+  // ── custodial / EOA note ──────────────────────────────────────────────────
   if (probe.child && probe.child.pointerEvents === 'none') {
-    info('NOTE: child div has pointer-events:none (custodialActive=true, info-by-key 401). Per SCA-921 this is expected for synthetic session. Use a real session to test live click dispatch.');
+    if (IDENTITY === 'eoa') {
+      fail(`child div has pointer-events:none with identity=eoa — custodialActive should be false`);
+      failures++;
+    } else {
+      info('NOTE: child div has pointer-events:none (custodialActive=true for custodial session). Use identity=eoa (default) to test live click dispatch.');
+    }
+  } else if (probe.child) {
+    pass(`child div pointer-events:${probe.child.pointerEvents} (not none) — clicks reach cards`);
   }
 
   await ctx.close();

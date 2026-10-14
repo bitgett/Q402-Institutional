@@ -165,7 +165,14 @@ export default function DashboardV2({
   // Every view's EOA-signed side-effects gate on a null ownerAddress, so this
   // one line stops a wallet signature prompt from firing after the "Connect
   // wallet" CTA. Custodial data paths use custodial.apiKey, not ownerAddress.
-  const viewProps = { ownerAddress: custodialActive ? null : address, signMessage, scope: effectiveScope };
+  //
+  // Synthetic EOA: if no wagmi wallet is connected but a synthetic owner address
+  // was injected via the identity context (previewGuard-gated test-session path),
+  // use it as the ownerAddress so WalletsView can trigger the wallet-list fetch
+  // via the double-gated /api/wallet/agentic GET bypass. Has zero effect on any
+  // real-user code path — syntheticOwnerAddress is null for all real users.
+  const effectiveAddress = address ?? identity.syntheticOwnerAddress ?? null;
+  const viewProps = { ownerAddress: custodialActive ? null : effectiveAddress, signMessage, scope: effectiveScope };
 
   // Custodial dim treatment for the EOA-only views (Activity / Treasury /
   // Developer / Escrow): shown in full, greyed out, pointer-events off. The CTA
@@ -177,7 +184,7 @@ export default function DashboardV2({
   };
 
   // Shortened address for account chip
-  const shortAddress = address ? shortAddr(address) : null;
+  const shortAddress = effectiveAddress ? shortAddr(effectiveAddress) : null;
 
   return (
     <div className="console">

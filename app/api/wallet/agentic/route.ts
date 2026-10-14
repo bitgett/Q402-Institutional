@@ -25,6 +25,8 @@ import { requireAuth, requireIntentAuth } from "@/app/lib/auth";
 import { hasActiveEscrowFundedBy } from "@/app/lib/escrow";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getSubscription, hasMultichainScope } from "@/app/lib/db";
+import { previewGuard } from "@/app/lib/preview-guard";
+import { getSession } from "@/app/lib/session";
 import {
   createAgenticWallet,
   getAgenticWallet,
@@ -142,6 +144,42 @@ async function authFromQuery(req: NextRequest): Promise<string | NextResponse> {
  * second round-trip.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
+  // ── Synthetic EOA bypass (AC-6 hard constraints 1 & 2) ──────────────────
+  // Double gate: BOTH conditions must be true — if either fails, fall through
+  // to the standard nonce+sig auth path unchanged.
+  //   Gate 1: previewGuard() === "enabled"  (never true in production)
+  //   Gate 2: session.synthetic === true    (only set by /api/test-session?identity=eoa)
+  // This bypass applies ONLY to the read (GET) operation — list wallets.
+  // No fund-moving endpoint (send/withdraw/batch/bridge/stake/escrow/export/
+  // archive) receives a bypass. Real (non-synthetic) sessions always go through
+  // the original nonce+sig auth regardless of previewGuard state.
+  if (previewGuard() === "enabled") {
+    const session = await getSession(req);
+    if (session?.synthetic === true && session.address) {
+      const owner = session.address.toLowerCase();
+      const sub = await getSubscription(owner);
+      const multichain = hasMultichainScope(sub, owner);
+      const cap = effectiveWalletCap(multichain);
+
+      const walletId = req.nextUrl.searchParams.get("walletId");
+      if (walletId) {
+        const record = await getAgenticWallet(owner, walletId);
+        const projected = record ? projectPublic(record) : null;
+        return NextResponse.json({ wallet: projected, hasMultichainScope: multichain, cap });
+      }
+
+      const records = await listAgenticWallets(owner);
+      const projected = records.map(projectPublic);
+      return NextResponse.json({
+        wallets: projected,
+        hasMultichainScope: multichain,
+        cap,
+        max: MAX_WALLETS_PER_OWNER,
+        trialCap: TRIAL_WALLET_CAP,
+      });
+    }
+  }
+
   const auth = await authFromQuery(req);
   if (auth instanceof NextResponse) return auth;
 

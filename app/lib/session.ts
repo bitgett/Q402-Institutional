@@ -50,6 +50,12 @@ export interface SessionRecord {
   address?: string;
   createdAt: string;
   expiresAt: string;
+  /**
+   * Set to true ONLY by /api/test-session (previewGuard-gated) for synthetic
+   * EOA sessions. Never set on real user sessions. Used as the second half of
+   * the double gate (previewGuard + synthetic:true) on read-endpoint bypasses.
+   */
+  synthetic?: boolean;
 }
 
 export const SESSION_COOKIE = "q402_sid";
@@ -60,8 +66,15 @@ const sessionKvKey = (sid: string) => `session:${sid}`;
 /**
  * Create a new session record + return the session id. Caller is responsible
  * for writing the cookie via attachSessionCookie() in the same response.
+ *
+ * The optional third argument allows the synthetic EOA test-session path
+ * to mark the session as synthetic — never set for real user sessions.
  */
-export async function createSession(email: string, address?: string): Promise<string> {
+export async function createSession(
+  email: string,
+  address?: string,
+  opts?: { synthetic?: boolean },
+): Promise<string> {
   const sid = randomBytes(32).toString("hex");
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_SEC * 1000);
@@ -70,6 +83,7 @@ export async function createSession(email: string, address?: string): Promise<st
     ...(address ? { address: address.toLowerCase() } : {}),
     createdAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
+    ...(opts?.synthetic ? { synthetic: true } : {}),
   };
   await kv.set(sessionKvKey(sid), record, { ex: SESSION_TTL_SEC });
   return sid;

@@ -36,5 +36,9 @@ export async function GET(req: NextRequest) {
     boundAddress,
     bindState: boundAddress ? "bound" : "unbound",
     expiresAt: session.expiresAt,
+    // Synthetic flag — only set for EOA test-session mints (previewGuard-gated).
+    // Never present on real user sessions. The dashboard reads this to route
+    // the synthetic EOA session to DashboardV2 without a wagmi connection.
+    ...(session.synthetic ? { synthetic: true } : {}),
   });
 }

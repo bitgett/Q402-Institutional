@@ -27,7 +27,11 @@ const FORBIDDEN_CLICK_PATTERN = /^(confirm|send|deposit|withdraw|submit|pay|appr
 // Matches the first <span> child's trimmed text (or the button's own text when
 // no span child exists) — tile buttons have composite textContent like
 // "ReceiveShow address" but their first span reads just "Receive".
-const MODAL_ENTRY_LABELS = ['Receive', 'Batch', 'Stake', 'Withdraw', 'New request'];
+// AC-4: all seven modal entry points covered, including the right-panel LinkButtons:
+//   "Edit"       → WalletsView.tsx:1906  LinkButton → opens hooksOpen (payment policy)
+//   "Edit limits" → WalletsView.tsx:2008 LinkButton → opens limitsOpen (spending guardrails)
+// These require ?identity=eoa so !custodialActive is true and the modals mount.
+const MODAL_ENTRY_LABELS = ['Receive', 'Batch', 'Stake', 'Withdraw', 'New request', 'Edit', 'Edit limits'];
 
 // Viewport fraction a NEW position:fixed element must cover (vs pre-click
 // snapshot) to be treated as a modal overlay. Using diff-based detection so a
@@ -445,13 +449,16 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
       }
     }
   }
-  // ── Modal-state enumeration (AC-5) ──────────────────────────────────────────
+  // ── Modal-state enumeration (AC-4/AC-5) ──────────────────────────────────────
   // For each authed view at 1280px, find entry buttons (MODAL_ENTRY_LABELS match
   // against first-span text), click each one, check if a modal overlay appeared
   // via diff-based detection (new fixed element ≥ MODAL_VIEWPORT_FRACTION OR
   // has backdrop-filter), run TEXT-CONTRAST on modal elements, then Escape and
   // verify the modal is gone.
-  console.log('\n-- Modal state checks (AC-5) --');
+  // Uses ?identity=eoa so custodialActive=false and all !custodialActive-gated
+  // modals (Batch/Stake/Withdraw/New request/Edit/Edit limits) are mountable.
+  console.log('\n-- Modal state checks (AC-4/AC-5, identity=eoa) --');
+  const eoaEncodedSecret = encodeURIComponent(process.env.E2E_TEST_SESSION_SECRET);
   for (const page of AUTHED_PAGES) {
     const width = 1280;
     const height = 800;
@@ -460,7 +467,7 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
     const tab = await ctx.newPage();
     const label = `${page} [modal]`;
     try {
-      await tab.goto(`${BASE_URL}/api/test-session?secret=${encodedSecret}`, { waitUntil: 'load', timeout: 10_000 });
+      await tab.goto(`${BASE_URL}/api/test-session?secret=${eoaEncodedSecret}&identity=eoa`, { waitUntil: 'load', timeout: 10_000 });
       await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
       try { await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 }); } catch { continue; }
 

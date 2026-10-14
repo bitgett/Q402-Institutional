@@ -118,6 +118,13 @@ export interface DashboardIdentityValue {
    * wagmi EOA. See DashboardCustodial.
    */
   custodial: DashboardCustodial | null;
+  /**
+   * Synthetic EOA owner address — non-null ONLY for the previewGuard-gated
+   * EOA test session (?identity=eoa). DashboardV2 uses this as the ownerAddress
+   * when no wagmi wallet is connected. Null for all real users; has no effect
+   * on any production code path. Value is SYNTHETIC_MARKER_WALLET.
+   */
+  syntheticOwnerAddress?: string | null;
 
   // ── Subscription + lifecycle ──────────────────────────────────────────
   /** Hydrated subscription record, or null while loading / wallet-only stub. */
@@ -164,6 +171,7 @@ export interface DashboardIdentityValue {
 const DEFAULT_IDENTITY: DashboardIdentityValue = {
   emailSession: null,
   custodial: null,
+  syntheticOwnerAddress: null,
   subscription: null,
   isExpired: false,
   expiresAt: null,

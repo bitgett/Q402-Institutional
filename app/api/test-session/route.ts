@@ -5,7 +5,21 @@
  * fixed synthetic identity so QA/scroll-harness can exercise authenticated pages
  * without going through the magic-link or wallet-signing login flows.
  *
- * HARD production guard (AC-3): the previewGuard() check in preview-guard.ts
+ * Supports two identity modes via the `?identity=` query parameter:
+ *   - custodial (default, no param or ?identity=custodial): pure email-only
+ *     session, no address bound. Routes the synthetic user to DashboardV2 via
+ *     the custodial path (custodialActive=true). WalletsView tile buttons for
+ *     EOA-only actions (Batch/Stake/Withdraw) remain !custodialActive-gated.
+ *   - eoa (?identity=eoa): session with SYNTHETIC_MARKER_WALLET bound as the
+ *     canonical address + synthetic:true. Routes the synthetic user to
+ *     DashboardV2 as a simulated "connected EOA owner", making custodialActive=false
+ *     and unlocking all !custodialActive-gated modals and tile buttons. Wallet
+ *     list read endpoint returns the seeded agentic wallet via the double-gated
+ *     synthetic bypass (previewGuard + synthetic:true). Multichain scope enabled.
+ *     Signals that this is a non-real session (no signing material exists for
+ *     SYNTHETIC_MARKER_WALLET).
+ *
+ * HARD production guard (AC-5): the previewGuard() check in preview-guard.ts
  * returns "disabled" whenever VERCEL_ENV=production, regardless of whether
  * E2E_TEST_SESSION_SECRET is set. This endpoint returns 404 in that case.
  * Source: app/lib/preview-guard.ts → previewGuard() and its unit test at
@@ -15,22 +29,17 @@
  *   - Constant-time secret comparison via crypto.timingSafeEqual (AC-5).
  *   - Secret is NEVER logged on any code path (success, failure, guard-disabled).
  *   - Wrong/missing secret → 401, no cookie set.
- *   - Guard disabled → 404, no cookie set.
- *   - Session minted for a zero-fund, sandbox-only, Trial-tier synthetic identity.
- *   - Pure email-custodial session: no address bound. custodialReady gate
- *     (requires !emailSession.address) is satisfiable, routing the synthetic
- *     user to DashboardV2. SYNTHETIC_MARKER_WALLET is still exported and
- *     referenced in the sandbox API-key KV record but is NOT bound to the
- *     session itself — strictly fewer capabilities than a wallet-bound session.
- *   - Sandbox trial key provisioned at mint time: kv.set("session_trial_key:...")
- *     registers SYNTHETIC_SANDBOX_KEY as the trial API key for the synthetic
- *     email. email-sandbox reads this key in its synthetic fast path and returns
- *     it as apiKey, unblocking the custodial ensure effect (page.tsx:307).
- *   - No durable state: ALL synthetic KV records (apikey:, session_trial_key:)
- *     use TTL = SESSION_TTL_SEC, so they expire with the session (AC-11).
+ *   - Guard disabled → 404, no cookie set (both identity values).
+ *   - EOA synthetic session marked synthetic:true; /api/wallet/agentic GET
+ *     recognises this flag and returns the seeded wallet data without a
+ *     nonce+sig — only under the same previewGuard condition (AC-6 hard
+ *     constraints 1 and 2). No fund-moving endpoints gain a bypass.
+ *   - No durable state: ALL synthetic KV records use TTL = SESSION_TTL_SEC,
+ *     so they expire with the session (AC-11).
  *
  * Usage:
  *   Local:  GET http://localhost:3000/api/test-session?secret=<secret>
+ *           GET http://localhost:3000/api/test-session?secret=<secret>&identity=eoa
  *           (or header x-e2e-secret: <secret>)
  *   Vercel: same, with VERCEL_ENV=preview and the secret in the preview env.
  */
@@ -52,9 +61,10 @@ import {
 import { TRIAL_PLAN_NAME } from "@/app/lib/feature-flags";
 
 export async function GET(req: NextRequest) {
-  // ── 1. Environment gate (AC-3, AC-4) ─────────────────────────────────────
+  // ── 1. Environment gate (AC-5) ────────────────────────────────────────────
   // previewGuard() returns "disabled" for VERCEL_ENV=production and for all
   // unknown/unset environments that lack an explicit local-dev signal.
+  // Route.ts:58 — this is the line AC-5 requires callers to reference.
   if (previewGuard() !== "enabled") {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
@@ -92,7 +102,24 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // ── 3. Mint synthetic session (AC-6) ─────────────────────────────────────
+  // ── 3. Identity dispatch ──────────────────────────────────────────────────
+  // Default (no param or ?identity=custodial): pure email-custodial session.
+  // ?identity=eoa: simulated connected-EOA session with synthetic:true flag.
+  const identity = req.nextUrl.searchParams.get("identity") ?? "custodial";
+
+  if (identity === "eoa") {
+    return mintEoaSession(req);
+  }
+  // Default: custodial
+  return mintCustodialSession();
+}
+
+// ── Custodial session (AC-1 default) ─────────────────────────────────────────
+// Pure email-only session — no address bound. custodialReady gate
+// (requires !emailSession.address) is satisfiable, routing the synthetic
+// user to DashboardV2 like any custodial email user. Behaviour identical to
+// the pre-SCA-921 implementation; AC-1 mandates byte-for-byte equivalence.
+async function mintCustodialSession(): Promise<NextResponse> {
   // createSession() reuses the standard KV-backed session store with the
   // existing SESSION_COOKIE ("q402_sid") and SESSION_TTL_SEC (30d).
   // No address argument: pure email-custodial session so custodialReady
@@ -100,12 +127,12 @@ export async function GET(req: NextRequest) {
   // routes into DashboardV2 like any custodial email user (AC-11: no bind).
   const sid = await createSession(SYNTHETIC_EMAIL);
 
-  // ── 4. Register synthetic sandbox key (AC-7, AC-9) ───────────────────────
+  // Register synthetic sandbox key (AC-9).
   // The relay route reads keyRecord.isSandbox from KV (app/api/relay/route.ts:470).
   // Writing the record here ensures sandbox routing without creating a real
   // subscription. TTL matches SESSION_TTL_SEC so no state outlives the session.
   // isSandbox=true: relay skips credit decrement and on-chain execution (AC-9).
-  // plan=TRIAL_PLAN_NAME: trial-scope feature gates apply (AC-7).
+  // plan=TRIAL_PLAN_NAME: trial-scope feature gates apply.
   await kv.set(
     `apikey:${SYNTHETIC_SANDBOX_KEY}`,
     {
@@ -118,7 +145,7 @@ export async function GET(req: NextRequest) {
     { ex: SESSION_TTL_SEC },
   );
 
-  // ── 4b. Provision trial key pointer for the custodial ensure gate ─────────
+  // Provision trial key pointer for the custodial ensure gate.
   // The dashboard ensure effect (page.tsx:307) fires only when
   // sessionTrial.apiKey is non-null. sessionTrial is populated from
   // /api/keys/email-sandbox, whose synthetic fast path reads this KV entry.
@@ -131,7 +158,7 @@ export async function GET(req: NextRequest) {
     { ex: SESSION_TTL_SEC },
   );
 
-  // ── 4c. Seed synthetic provisioning state so agentic/ensure returns 200 ─────
+  // Seed synthetic provisioning state so agentic/ensure returns 200.
   // POST /api/wallet/agentic/ensure reads email_to_addr:{email} from KV; null →
   // 404 "Account not provisioned". Seeding this + the matching aw:default and
   // aw:{owner}:{walletId} indices lets ensure find the synthetic identity and
@@ -155,8 +182,100 @@ export async function GET(req: NextRequest) {
     { ex: SESSION_TTL_SEC },
   );
 
-  // ── 5. Attach session cookie and respond ─────────────────────────────────
   const resp = NextResponse.json({ ok: true, email: SYNTHETIC_EMAIL });
+  attachSessionCookie(resp, sid);
+  return resp;
+}
+
+// ── EOA session (AC-2) ────────────────────────────────────────────────────────
+// Simulates a connected external-wallet owner (EOA). Mints a session with
+// SYNTHETIC_MARKER_WALLET as the bound address + synthetic:true. This makes
+// the dashboard render with custodialActive=false, ownerAddress=SYNTHETIC_MARKER_WALLET,
+// unlocking all !custodialActive-gated modals and tile buttons (AC-3/AC-4).
+//
+// The double-gate on read endpoints (previewGuard + synthetic:true) is what
+// makes the wallet list fetch work without a real wagmi connection / signature
+// — it is applied ONLY to reads, never to any fund-moving endpoint (AC-6
+// hard constraints 1 and 2). The marker address has no known private key
+// (preview-guard.ts:58-68 derivation string — ECDLP-infeasible to reverse).
+async function mintEoaSession(_req: NextRequest): Promise<NextResponse> {
+  const markerOwner = SYNTHETIC_MARKER_WALLET.toLowerCase();
+
+  // Session with bound address + synthetic flag. The synthetic:true flag is
+  // read by /api/wallet/agentic GET to bypass the nonce+sig auth (read-only,
+  // double-gated). No real user session ever has this flag set.
+  // AC-6 hard constraint 2: bypass requires BOTH previewGuard + synthetic:true.
+  const sid = await createSession(SYNTHETIC_EMAIL, SYNTHETIC_MARKER_WALLET, {
+    synthetic: true,
+  });
+
+  // Sandbox API key — same as custodial path (isSandbox=true, plan=trial).
+  // AC-6 hard constraint 1: only read endpoints get a bypass; send/withdraw/
+  // batch/bridge/stake/escrow/key-export/archive endpoints have NO bypass.
+  await kv.set(
+    `apikey:${SYNTHETIC_SANDBOX_KEY}`,
+    {
+      address: SYNTHETIC_MARKER_WALLET.toLowerCase(),
+      createdAt: new Date().toISOString(),
+      active: true,
+      plan: TRIAL_PLAN_NAME,
+      isSandbox: true,
+    },
+    { ex: SESSION_TTL_SEC },
+  );
+
+  // Trial key pointer — same as custodial (not needed for EOA path but
+  // harmless and ensures email-sandbox stays consistent).
+  await kv.set(
+    `session_trial_key:${SYNTHETIC_EMAIL}`,
+    SYNTHETIC_SANDBOX_KEY,
+    { ex: SESSION_TTL_SEC },
+  );
+
+  // EOA address mapping so agentic/ensure can find the synthetic identity.
+  await kv.set(
+    `email_to_addr:${SYNTHETIC_EMAIL}`,
+    markerOwner,
+    { ex: SESSION_TTL_SEC },
+  );
+
+  // Agentic wallet index: aw:list:{owner} → [walletId] is the v2 schema
+  // that listAgenticWallets reads. Seeding it lets the /api/wallet/agentic
+  // GET bypass return a non-empty wallet list.
+  await kv.set(`aw:list:${markerOwner}`, [markerOwner], { ex: SESSION_TTL_SEC });
+  await kv.set(`aw:default:${markerOwner}`, markerOwner, { ex: SESSION_TTL_SEC });
+  // Only address + ownerAddr + createdAt + deletedAt are seeded — the minimal
+  // fields projectPublic() in the route reads. No encryptedPK, no signing
+  // material (AC-6 hard constraint 2: marker address has no known private key).
+  await kv.set(
+    `aw:${markerOwner}:${markerOwner}`,
+    {
+      ownerAddr: SYNTHETIC_MARKER_WALLET,
+      address: SYNTHETIC_MARKER_WALLET,
+      createdAt: Date.now(),
+      deletedAt: null,
+      dailyLimitUsd: 500,
+      perTxMaxUsd: 200,
+    },
+    { ex: SESSION_TTL_SEC },
+  );
+
+  // Subscription record so hasMultichainScope returns true for this owner.
+  // plan:"sponsored" + apiKey is the signal hasMultichainScope recognises
+  // (db.ts:292) — no real payment, no real on-chain state.
+  await kv.set(
+    `sub:${markerOwner}`,
+    {
+      apiKey: SYNTHETIC_SANDBOX_KEY,
+      plan: "sponsored",
+      amountUSD: 0,
+      paidAt: "",
+      createdAt: new Date().toISOString(),
+    },
+    { ex: SESSION_TTL_SEC },
+  );
+
+  const resp = NextResponse.json({ ok: true, email: SYNTHETIC_EMAIL, identity: "eoa" });
   attachSessionCookie(resp, sid);
   return resp;
 }

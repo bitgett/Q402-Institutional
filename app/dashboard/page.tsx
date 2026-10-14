@@ -105,6 +105,8 @@ export default function DashboardPage() {
   const [emailSession, setEmailSession] = useState<{
     email: string;
     address: string | null;
+    /** True only for the synthetic EOA test session (previewGuard-gated). */
+    synthetic?: boolean;
   } | null>(null);
   // "Skip for now" toggle on ClaimWalletPrompt — session-scoped only, no
   // persistence. Resets on every page-load so the bind decision stays
@@ -249,7 +251,11 @@ export default function DashboardPage() {
           const bound = (typeof data.boundAddress === "string" && data.boundAddress)
             || (typeof data.address === "string" && data.address)
             || null;
-          setEmailSession({ email: data.email, address: bound });
+          setEmailSession({
+            email: data.email,
+            address: bound,
+            ...(data.synthetic === true ? { synthetic: true } : {}),
+          });
         }
       } catch {
         /* no session — silent */
@@ -625,6 +631,14 @@ export default function DashboardPage() {
     );
   }
 
+  // Synthetic EOA ready: the session was minted by /api/test-session?identity=eoa
+  // (previewGuard-gated, never reachable in production). When true, bypass the
+  // email-only view and route straight to DashboardV2 with the marker wallet as
+  // ownerAddress and custodial=null (custodialActive=false). The wallet list is
+  // fetched via the double-gated synthetic bypass in /api/wallet/agentic GET.
+  const syntheticEoaReady =
+    !!emailSession?.synthetic && !!emailSession.address;
+
   // Custodial-ready: an email user whose custodial Agent Wallet has been
   // provisioned (Phase 1). When true they route PAST the legacy email-only view
   // into DashboardV2's full WalletsView. False when the flag is off, still
@@ -678,7 +692,8 @@ export default function DashboardPage() {
     mounted &&
     emailSession &&
     (!isConnected || (skipClaimPrompt && !emailSession.address)) &&
-    !custodialReady
+    !custodialReady &&
+    !syntheticEoaReady
   ) {
     const trialDaysLeft = sessionTrial.trialExpiresAt
       ? Math.max(0, Math.ceil((new Date(sessionTrial.trialExpiresAt).getTime() - Date.now()) / 86_400_000))
@@ -919,7 +934,9 @@ export default function DashboardPage() {
     // DashboardV2 full WalletsView below instead of returning null. Every
     // derivation past here tolerates a null address (the action handles all
     // guard `if (!address) return`, and the view self-fetches via the apiKey).
-    if (!custodialReady) {
+    // Synthetic EOA users also fall through — their ownerAddress is injected
+    // via the identity context's syntheticOwnerAddress field.
+    if (!custodialReady && !syntheticEoaReady) {
       // No session, no wallet, not custodially ready — the redirect effect
       // above fires after 600 ms. Show a sign-in prompt so the page is never
       // blank while the timer counts down.
@@ -1074,6 +1091,10 @@ export default function DashboardPage() {
   // the legacy modals/flows mounted at the bottom of this render.
   const identityValue: DashboardIdentityValue = {
     emailSession,
+    // Synthetic EOA owner address — populated only for the previewGuard-gated
+    // synthetic EOA test session. DashboardV2 uses this as the ownerAddress when
+    // the wagmi address is null. Null for all real users (no production effect).
+    syntheticOwnerAddress: syntheticEoaReady ? (emailSession?.address ?? null) : null,
     // Custodial context — non-null only for a provisioned email user with no
     // external wallet. Drives the apiKey (info-by-key + Mode C) data layer of
     // the full WalletsView console in DashboardV2.
