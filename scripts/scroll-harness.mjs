@@ -122,6 +122,18 @@ const NONEMPTY_BODY_MIN = 10;
 const WIDTHS = [320, 390, 560, 900, 1024, 1280, 1366, 1440, 1920];
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
+// --only-modals: skip the full 9-width × 5-view scan; only run the modal-entry
+// checks at 1280px. Prevents RSS exhaustion (full scan peaks at 3.5GB+swap).
+// QA and acceptance always use this flag.
+const ONLY_MODALS = process.argv.includes('--only-modals');
+
+if (ONLY_MODALS) {
+  const pid = process.pid;
+  const cwd = process.cwd();
+  const port = (BASE_URL.match(/:(\d+)/) ?? [])[1] ?? '3000';
+  console.log(`-- only-modals mode: port=${port} pid=${pid} cwd=${cwd} --`);
+}
+
 const failures = [];
 const infoLines = [];  // ELLIPSIS-ENGAGED findings (INFO, not red)
 // AC-7 RED signature — every RED finding keyed by { page, width, key } for
@@ -131,6 +143,7 @@ const redSignature = [];
 
 const browser = await chromium.launch();
 
+if (!ONLY_MODALS)
 for (const page of PAGES) {
   for (const width of WIDTHS) {
     const ctx = await browser.newContext({ viewport: { width, height: 800 } });
@@ -175,9 +188,10 @@ for (const page of PAGES) {
 // preview session via /api/test-session, then visits the authed page within
 // the same browser context so the q402_sid cookie is passed automatically.
 if (process.env.E2E_TEST_SESSION_SECRET) {
-  console.log('\n-- Authed pages (test session) --');
+  if (!ONLY_MODALS) console.log('\n-- Authed pages (test session) --');
   const encodedSecret = encodeURIComponent(process.env.E2E_TEST_SESSION_SECRET);
 
+  if (!ONLY_MODALS)
   for (const page of AUTHED_PAGES) {
     for (const width of WIDTHS) {
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
@@ -471,20 +485,21 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
       await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
       try { await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 }); } catch { continue; }
 
-      // Find entry buttons by matching first-span label against explicit allowlist.
-      // Tile buttons have composite textContent (e.g. "ReceiveShow address") but
-      // their first <span> reads just "Receive" — use that for matching.
+      // Find entry buttons by matching tile label against explicit allowlist.
+      // Tile buttons have a leading icon <span> (empty text) followed by a label
+      // <span>. querySelector('span') always returns the icon — scan all spans
+      // and take the first one with non-empty textContent instead.
       const entryBtns = await tab.evaluate(({ allowlist }) => {
         return Array.from(document.querySelectorAll('button'))
           .filter(b => {
-            const firstSpan = b.querySelector('span');
-            const label = (firstSpan ? firstSpan.textContent : b.textContent ?? '').trim();
+            const labelSpan = Array.from(b.querySelectorAll('span')).find(s => s.textContent.trim());
+            const label = (labelSpan ? labelSpan.textContent : b.textContent ?? '').trim();
             const r = b.getBoundingClientRect();
             return r.width > 0 && r.height > 0 && !b.disabled && allowlist.includes(label);
           })
           .map(b => {
-            const firstSpan = b.querySelector('span');
-            return { label: (firstSpan ? firstSpan.textContent : b.textContent ?? '').trim() };
+            const labelSpan = Array.from(b.querySelectorAll('span')).find(s => s.textContent.trim());
+            return { label: (labelSpan ? labelSpan.textContent : b.textContent ?? '').trim() };
           });
       }, { allowlist: MODAL_ENTRY_LABELS });
 
@@ -494,9 +509,26 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
       }
 
       for (const btn of entryBtns) {
-        // Re-navigate to a clean state for each button
+        // Re-navigate to a clean state for each button to avoid timing contamination
+        // from a prior open/close cycle (fixes Edit limits MODAL-NONE timing issue).
         await tab.goto(`${BASE_URL}${page}`, { waitUntil: 'networkidle', timeout: 15_000 });
         try { await tab.waitForSelector('.v2-view-enter, .v2-workspace, .v2-tile', { timeout: 20_000 }); } catch { continue; }
+
+        // Wait until the target button is visible and enabled (wallet fetch completed).
+        try {
+          await tab.waitForFunction(
+            (lbl) => {
+              return Array.from(document.querySelectorAll('button')).some(b => {
+                const labelSpan = Array.from(b.querySelectorAll('span')).find(s => s.textContent.trim());
+                const l = (labelSpan ? labelSpan.textContent : b.textContent ?? '').trim();
+                const r = b.getBoundingClientRect();
+                return l === lbl && r.width > 0 && r.height > 0 && !b.disabled;
+              });
+            },
+            btn.label,
+            { timeout: 8000 },
+          );
+        } catch { /* button may not exist on non-wallet views */ }
 
         // Snapshot fixed elements BEFORE clicking (diff-based modal detection).
         const beforeFixed = await tab.evaluate(() =>
@@ -508,11 +540,11 @@ if (process.env.E2E_TEST_SESSION_SECRET) {
             })
         );
 
-        // Click the entry button by first-span label
+        // Click the entry button — scan all spans for first non-empty text label.
         await tab.evaluate(({ label }) => {
           const btn = Array.from(document.querySelectorAll('button')).find(b => {
-            const firstSpan = b.querySelector('span');
-            const l = (firstSpan ? firstSpan.textContent : b.textContent ?? '').trim();
+            const labelSpan = Array.from(b.querySelectorAll('span')).find(s => s.textContent.trim());
+            const l = (labelSpan ? labelSpan.textContent : b.textContent ?? '').trim();
             const r = b.getBoundingClientRect();
             return l === label && r.width > 0 && r.height > 0 && !b.disabled;
           });
