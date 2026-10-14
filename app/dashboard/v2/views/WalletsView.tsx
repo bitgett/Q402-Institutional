@@ -1056,16 +1056,18 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
           <button
             type="button"
             onClick={() => setNewWalletOpen(true)}
-            disabled={creating || capReached || !addr}
-            style={{ ...styles.newWallet, opacity: creating || capReached || !addr ? 0.4 : 1 }}
+            disabled={creating || capReached || !addr || custodialActive}
+            style={{ ...styles.newWallet, opacity: creating || capReached || !addr || custodialActive ? 0.4 : 1 }}
             title={
-              !addr
-                ? "Connect your wallet"
-                : capReached
-                  ? hasMultichainScope
-                    ? `Cap reached (${activeCount}/${meta.max}). Archive one to create a new wallet.`
-                    : `Trial cap (${meta.trialCap}). Upgrade to Multichain for up to ${meta.max}.`
-                  : "Create a new Agent Wallet"
+              custodialActive
+                ? "Managed accounts have a dedicated wallet auto-provisioned"
+                : !addr
+                  ? "Connect your wallet"
+                  : capReached
+                    ? hasMultichainScope
+                      ? `Cap reached (${activeCount}/${meta.max}). Archive one to create a new wallet.`
+                      : `Trial cap (${meta.trialCap}). Upgrade to Multichain for up to ${meta.max}.`
+                    : "Create a new Agent Wallet"
             }
           >
             {creating ? "Creating…" : "＋ New wallet"}
@@ -1152,18 +1154,20 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 <button
                   type="button"
                   onClick={() => setNewWalletOpen(true)}
-                  disabled={creating || capReached || !addr}
+                  disabled={creating || capReached || !addr || custodialActive}
                   style={{
                     ...styles.firstRunCta,
-                    opacity: creating || capReached || !addr ? 0.5 : 1,
-                    cursor: creating || capReached || !addr ? "not-allowed" : "pointer",
+                    opacity: creating || capReached || !addr || custodialActive ? 0.5 : 1,
+                    cursor: creating || capReached || !addr || custodialActive ? "not-allowed" : "pointer",
                   }}
                   title={
-                    capReached
-                      ? hasMultichainScope
-                        ? `Cap reached (${activeCount}/${meta.max}).`
-                        : `Trial cap (${meta.trialCap}). Upgrade to Multichain for up to ${meta.max}.`
-                      : "Create a new Agent Wallet"
+                    custodialActive
+                      ? "Managed accounts have a dedicated wallet auto-provisioned"
+                      : capReached
+                        ? hasMultichainScope
+                          ? `Cap reached (${activeCount}/${meta.max}).`
+                          : `Trial cap (${meta.trialCap}). Upgrade to Multichain for up to ${meta.max}.`
+                        : "Create a new Agent Wallet"
                   }
                 >
                   {creating ? "Creating…" : "＋ New wallet"}
@@ -2032,7 +2036,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       </div>
 
       {/* ── Reused action modals (each self-auths via getActionAuth) ────── */}
-      {newWalletOpen && !custodialActive && (
+      {newWalletOpen && (
         <NewWalletConfirmModal
           onClose={() => setNewWalletOpen(false)}
           creating={creating}
