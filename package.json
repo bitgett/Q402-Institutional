@@ -38,6 +38,7 @@
     "@anthropic-ai/sdk": "^0.122.0"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.0.0",
     "@testing-library/jest-dom": "^7.0.1",
     "playwright": "^1.50.0",
     "@testing-library/react": "^16.3.2",

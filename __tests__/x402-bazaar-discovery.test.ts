@@ -751,9 +751,9 @@ describe("AC-13: /openapi.json has correct OpenAPI 3.1 structure", () => {
     expect(doc.openapi).toBe("3.1.0");
   });
 
-  it("info.title is 'Quack AI' (updated per 2026-08-19 branding: commit 1e315fa)", () => {
+  it("info.title is 'Q402 Agent Trust API' (AC-1: openapi title updated to reflect API name)", () => {
     const info = doc.info as Record<string, unknown>;
-    expect(info.title).toBe("Quack AI");
+    expect(info.title).toBe("Q402 Agent Trust API");
   });
 
   it("info.version exists", () => {

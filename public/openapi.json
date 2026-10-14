@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Quack AI",
+    "title": "Q402 Agent Trust API",
     "version": "2.0.0",
     "x-guidance": "Use GET /api/x402/agent-trust/{address} with a valid EVM address (0x…) in the URL path. Without a payment header you receive a 402 challenge — body and PAYMENT-REQUIRED response header both carry the same base64 x402 v2 challenge JSON. Pay the exact USDC amount on Base (eip155:8453) via x402 v2, then resend with a PAYMENT-SIGNATURE request header containing your base64-encoded payment payload. The paid 200 response contains ERC-8004 identity (erc8004), on-chain activity (onChainActivity), reputation, risk flags (riskFlags), a receipt ID (receipt), and the ISO timestamp paidAt.",
     "contact": {
