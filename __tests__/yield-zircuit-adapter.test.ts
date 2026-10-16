@@ -3,14 +3,14 @@
  *
  * Pins the Zircuit gating + fail-closed invariants:
  *
- *  1. ZIRCUIT_YIELD_MODE defaults to "off" and the adapter is then inert (no RPC,
- *     no markets, no positions) — shipping the code changes nothing.
- *  2. "withdraw-only" keeps reads/withdraws wired but advertises no market and
- *     refuses deposits (the rollback state; funds stay recoverable).
+ *  1. Until ZIRCUIT_EXECUTION_WIRED the adapter is inert (no RPC, no markets, no
+ *     positions) — shipping the code changes nothing.
+ *  2. Once wired, reads are flag-INDEPENDENT (turning ZIRCUIT_YIELD_ENABLED off never
+ *     hides funds); the flag + a deployed impl gate only new deposits / advertising.
  *  3. The Zircuit impl resolves ONLY from YIELD_IMPL_BASE_ZIRCUIT and never falls
  *     back to the Base Morpho impl (no Zircuit functions, no receive()).
  *  4. signYieldAction refuses protocol "zircuit" (it must not reach the ERC-4626
- *     branch), and signZircuitAction fails closed before any RPC when disabled.
+ *     branch), and signZircuitAction fails closed before any RPC.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { hexToString } from "viem";
@@ -18,13 +18,16 @@ import { privateKeyToAccount } from "viem/accounts";
 import { yieldImplFor, signYieldAction } from "@/app/lib/yield/sign";
 import { signZircuitAction } from "@/app/lib/yield/zircuit-sign";
 import {
-  zircuitMode,
+  ZIRCUIT_EXECUTION_WIRED,
+  __setZircuitExecutionWiredForTests,
+  zircuitDepositFlag,
   zircuitDepositsEnabled,
   zircuitConfiguredChains,
   zircuitDepositChains,
   zircuitVaultFor,
   zircuitReferralCode,
   zircuitAdapter,
+  zircuitTotalPositionValueStrict,
   annualizedFromPrices,
   ZIRCUIT_BASE_USDC,
 } from "@/app/lib/yield/zircuit";
@@ -36,7 +39,7 @@ const PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" 
 const OWNER = privateKeyToAccount(PK).address;
 const FACILITATOR = "0x3333333333333333333333333333333333333333" as const;
 
-const ENV_KEYS = ["ZIRCUIT_YIELD_MODE", "ZIRCUIT_REFERRAL_CODE", "YIELD_IMPL_BASE", "YIELD_IMPL_BASE_ZIRCUIT"] as const;
+const ENV_KEYS = ["ZIRCUIT_YIELD_ENABLED", "ZIRCUIT_REFERRAL_CODE", "YIELD_IMPL_BASE", "YIELD_IMPL_BASE_ZIRCUIT"] as const;
 let saved: Record<string, string | undefined>;
 beforeEach(() => {
   saved = {};
@@ -44,37 +47,55 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const k of ENV_KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  __setZircuitExecutionWiredForTests(null);
 });
 
-describe("ZIRCUIT_YIELD_MODE gate", () => {
-  it("defaults to off: no chains, no vault, inert adapter (no RPC needed)", async () => {
-    expect(zircuitMode()).toBe("off");
+describe("before execution is wired (as shipped)", () => {
+  it("the wiring constant ships false", () => {
+    expect(ZIRCUIT_EXECUTION_WIRED).toBe(false);
+  });
+
+  it("is inert even with the deposit flag and impl set (no RPC needed)", async () => {
+    process.env.ZIRCUIT_YIELD_ENABLED = "true";
+    process.env.YIELD_IMPL_BASE_ZIRCUIT = ZIRCUIT_IMPL;
     expect(zircuitConfiguredChains()).toEqual([]);
+    expect(zircuitDepositsEnabled()).toBe(false);
     expect(zircuitDepositChains()).toEqual([]);
-    expect(zircuitVaultFor("base")).toBeNull();
     expect(await zircuitAdapter.listMarkets("base")).toEqual([]);
     expect(await zircuitAdapter.listMarketsStrict("base")).toEqual([]);
     expect(await zircuitAdapter.getPositions("base", OWNER)).toEqual([]);
     expect(await zircuitAdapter.getPositionsStrict("base", OWNER)).toEqual([]);
+    expect(await zircuitTotalPositionValueStrict("base", OWNER)).toBe(0);
   });
+});
 
-  it("unknown values stay off", () => {
-    process.env.ZIRCUIT_YIELD_MODE = "true";
-    expect(zircuitMode()).toBe("off");
-  });
+describe("after execution is wired", () => {
+  beforeEach(() => __setZircuitExecutionWiredForTests(true));
 
-  it("withdraw-only: readable + withdrawable, no deposits, no market advertised", async () => {
-    process.env.ZIRCUIT_YIELD_MODE = "withdraw-only";
+  it("reads are wired on Base regardless of the deposit flag", () => {
+    expect(zircuitDepositFlag()).toBe(false);
     expect(zircuitConfiguredChains()).toEqual(["base"]);
-    expect(zircuitDepositsEnabled()).toBe(false);
-    expect(zircuitDepositChains()).toEqual([]);
-    expect(zircuitVaultFor("base")?.toLowerCase()).toBe(ZIRCUIT_BASE_USDC.vault.toLowerCase());
-    expect(await zircuitAdapter.listMarkets("base")).toEqual([]);
   });
 
-  it("on: deposits enabled on Base only, USDC only", () => {
-    process.env.ZIRCUIT_YIELD_MODE = "on";
+  it("deposits need the flag AND a deployed Zircuit impl", () => {
+    process.env.ZIRCUIT_YIELD_ENABLED = "true";
+    expect(zircuitDepositsEnabled()).toBe(false); // no impl yet
+    process.env.YIELD_IMPL_BASE = MORPHO_IMPL;     // the Morpho impl does not count
+    expect(zircuitDepositsEnabled()).toBe(false);
+    process.env.YIELD_IMPL_BASE_ZIRCUIT = ZIRCUIT_IMPL;
+    expect(zircuitDepositsEnabled()).toBe(true);
     expect(zircuitDepositChains()).toEqual(["base"]);
+  });
+
+  it("only exact \"true\" turns the flag on", () => {
+    process.env.ZIRCUIT_YIELD_ENABLED = "1";
+    expect(zircuitDepositFlag()).toBe(false);
+  });
+});
+
+describe("vault resolution", () => {
+  it("Base USDC only", () => {
+    expect(zircuitVaultFor("base")?.toLowerCase()).toBe(ZIRCUIT_BASE_USDC.vault.toLowerCase());
     expect(zircuitVaultFor("bnb")).toBeNull();
     expect(zircuitVaultFor("base", "USDT")).toBeNull();
   });
@@ -122,41 +143,38 @@ describe("per-protocol impl: zircuit never borrows the Morpho impl", () => {
 });
 
 describe("signers fail closed", () => {
+  const base = { privateKey: PK, expectedOwner: OWNER, facilitator: FACILITATOR } as const;
+
   it("signYieldAction refuses protocol zircuit (no ERC-4626 mis-route)", async () => {
     process.env.YIELD_IMPL_BASE = MORPHO_IMPL;
     await expect(signYieldAction({
-      privateKey: PK, expectedOwner: OWNER, chain: "base", token: "USDC", action: "supply",
-      amount: "1", facilitator: FACILITATOR, protocol: "zircuit",
+      ...base, chain: "base", token: "USDC", action: "supply", amount: "1", protocol: "zircuit",
     })).rejects.toThrow("YIELD_ZIRCUIT_USE_SIGN_ZIRCUIT_ACTION");
   });
 
-  it("signZircuitAction: disabled when mode is off", async () => {
-    await expect(signZircuitAction({
-      privateKey: PK, expectedOwner: OWNER, chain: "base", action: "supply", amount: "1", facilitator: FACILITATOR,
-    })).rejects.toThrow("YIELD_ZIRCUIT_DISABLED:base");
+  it("signZircuitAction: Base only", async () => {
+    await expect(signZircuitAction({ ...base, chain: "bnb", action: "request", amount: "1" }))
+      .rejects.toThrow("YIELD_ZIRCUIT_UNSUPPORTED_CHAIN:bnb");
   });
 
-  it("signZircuitAction: withdraw-only refuses a deposit", async () => {
-    process.env.ZIRCUIT_YIELD_MODE = "withdraw-only";
+  it("signZircuitAction: a deposit needs the flag", async () => {
     process.env.YIELD_IMPL_BASE_ZIRCUIT = ZIRCUIT_IMPL;
-    await expect(signZircuitAction({
-      privateKey: PK, expectedOwner: OWNER, chain: "base", action: "supply", amount: "1", facilitator: FACILITATOR,
-    })).rejects.toThrow("YIELD_ZIRCUIT_DEPOSITS_DISABLED");
+    await expect(signZircuitAction({ ...base, chain: "base", action: "supply", amount: "1" }))
+      .rejects.toThrow("YIELD_ZIRCUIT_DEPOSITS_DISABLED");
   });
 
-  it("signZircuitAction: on but no impl deployed", async () => {
-    process.env.ZIRCUIT_YIELD_MODE = "on";
+  it("signZircuitAction: request/cancel are NOT flag-gated, but need the impl", async () => {
     process.env.YIELD_IMPL_BASE = MORPHO_IMPL;
-    await expect(signZircuitAction({
-      privateKey: PK, expectedOwner: OWNER, chain: "base", action: "supply", amount: "1", facilitator: FACILITATOR,
-    })).rejects.toThrow("YIELD_IMPL_NOT_DEPLOYED:base:zircuit");
+    await expect(signZircuitAction({ ...base, chain: "base", action: "request", amount: "1" }))
+      .rejects.toThrow("YIELD_IMPL_NOT_DEPLOYED:base:zircuit");
+    await expect(signZircuitAction({ ...base, chain: "base", action: "cancel", requestId: 1n }))
+      .rejects.toThrow("YIELD_IMPL_NOT_DEPLOYED:base:zircuit");
   });
 
   it("signZircuitAction: a swapped key cannot sign for another wallet record", async () => {
-    process.env.ZIRCUIT_YIELD_MODE = "on";
+    process.env.ZIRCUIT_YIELD_ENABLED = "true";
     process.env.YIELD_IMPL_BASE_ZIRCUIT = ZIRCUIT_IMPL;
-    await expect(signZircuitAction({
-      privateKey: PK, expectedOwner: FACILITATOR, chain: "base", action: "supply", amount: "1", facilitator: FACILITATOR,
-    })).rejects.toThrow("KEY_RECORD_MISMATCH");
+    await expect(signZircuitAction({ ...base, expectedOwner: FACILITATOR, chain: "base", action: "supply", amount: "1" }))
+      .rejects.toThrow("KEY_RECORD_MISMATCH");
   });
 });

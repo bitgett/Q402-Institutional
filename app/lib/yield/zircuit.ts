@@ -9,8 +9,9 @@
  *
  * Read: the vault share token IS the position token and the redeemable value is
  * `convertToAssets(shareBalanceOf(wallet))`, the same read surface as Morpho.
- * Shares that sit in a pending withdraw request are NOT in the wallet balance;
- * they are surfaced separately by {@link zircuitWithdrawalRequests}.
+ * Shares sitting in a pending withdraw request are NOT in the wallet balance; the
+ * CHAIN is the source of truth for them (composer queue scan, see
+ * zircuitPendingRequests). KV only holds hints (scan start, request history).
  *
  * Write: deposit / redeem request / cancel go through the Zircuit VaultComposer
  * (the vault only accepts calls from it) via the EIP-7702 impl
@@ -21,17 +22,21 @@
  * zUSDT OFT (0x264D…5330), not the Base USDT Q402 wallets hold, so USDT is not
  * offered here.
  *
- * Gate: ZIRCUIT_YIELD_MODE = "off" (default) | "withdraw-only" | "on".
- *   off           adapter is inert; every read returns [] (zero behavior change).
- *   withdraw-only positions + requests readable, withdraw/cancel allowed, no new
- *                 deposits and no market advertised (the rollback state, so funds
- *                 already in Zircuit stay visible and recoverable).
- *   on            market advertised and deposits allowed.
+ * Gates (same model as Lista):
+ *   ZIRCUIT_EXECUTION_WIRED  code constant, false until the execute/relay/MCP/UI
+ *                            commit lands. While false the adapter is inert (no
+ *                            reads, no market), so shipping this changes nothing.
+ *   ZIRCUIT_YIELD_ENABLED    env, gates NEW deposits + market advertising only.
+ *                            Reads, withdraw requests and cancels do NOT depend on
+ *                            it, so turning it off never hides or strands funds.
+ *   zircuitExposureStrict    ungated: the GC key-delete guard counts Zircuit
+ *                            whatever the gates say.
  */
 
 import { createPublicClient, http, formatUnits, stringToHex, type Address, type Hex } from "viem";
 import { kv } from "@vercel/kv";
 import { getPrimaryRpc } from "@/app/lib/relayer";
+import { yieldImplFor } from "./sign";
 import type { YieldAdapter, YieldMarket, YieldPosition, YieldWithdrawalRequest } from "./types";
 
 /**
@@ -55,33 +60,56 @@ export const ZIRCUIT_HUB_EID = 30184;
 /** Zircuit's stated withdrawal window (docs: "14-21 Day Withdrawal"). */
 export const ZIRCUIT_WITHDRAWAL_WINDOW_DAYS: [number, number] = [14, 21];
 
+/**
+ * Flip to true in the commit that routes protocol "zircuit" through execute/relay,
+ * the MCP tools and the dashboard (queued-withdraw label + pending requests). Until
+ * then no route can act on a Zircuit position, so the adapter must not surface one.
+ */
+export const ZIRCUIT_EXECUTION_WIRED = false;
+
+let wiredOverride: boolean | null = null;
+function executionWired(): boolean {
+  return wiredOverride ?? ZIRCUIT_EXECUTION_WIRED;
+}
+/** Test hook: simulate the post-wiring state (null restores the constant). */
+export function __setZircuitExecutionWiredForTests(v: boolean | null): void {
+  wiredOverride = v;
+}
+
+/** Positions worth less than this are not listed (a 1-wei share gift must not make
+ *  every Base withdraw ambiguous). They still count in exposure totals. */
+const ZIRCUIT_DUST_ASSETS = 10_000n; // 0.01 USDC
+
 const ZIRCUIT_CHAINS = ["base"] as const;
 
-export type ZircuitMode = "off" | "withdraw-only" | "on";
-
-export function zircuitMode(): ZircuitMode {
-  const v = (process.env.ZIRCUIT_YIELD_MODE ?? "").trim().toLowerCase();
-  return v === "on" || v === "withdraw-only" ? v : "off";
+export function isZircuitChain(chain: string): boolean {
+  return (ZIRCUIT_CHAINS as readonly string[]).includes(chain);
 }
 
-/** New deposits into Zircuit allowed (and the market advertised). */
-export function zircuitDepositsEnabled(): boolean {
-  return zircuitMode() === "on";
+/** ZIRCUIT_YIELD_ENABLED: the deposit flag (env only). */
+export function zircuitDepositFlag(): boolean {
+  return (process.env.ZIRCUIT_YIELD_ENABLED ?? "").trim().toLowerCase() === "true";
 }
 
-/** Chains where Zircuit reads / withdraws / cancels are live (mode != off). */
+/** Chains where Zircuit positions/requests are read and withdraw/cancel are wired.
+ *  Flag-INDEPENDENT once execution is wired (rollback never hides funds). */
 export function zircuitConfiguredChains(): string[] {
-  return zircuitMode() === "off" ? [] : [...ZIRCUIT_CHAINS];
+  return executionWired() ? [...ZIRCUIT_CHAINS] : [];
 }
 
-/** Chains where Zircuit deposits are live (mode == on). */
+/** New deposits possible end to end: wired + flag on + the Zircuit impl deployed. */
+export function zircuitDepositsEnabled(): boolean {
+  return executionWired() && zircuitDepositFlag() && yieldImplFor("base", "zircuit") !== undefined;
+}
+
+/** Chains where the Zircuit market is advertised for deposits. */
 export function zircuitDepositChains(): string[] {
   return zircuitDepositsEnabled() ? [...ZIRCUIT_CHAINS] : [];
 }
 
 /** The vault a (chain, asset) settles into, or null when not offered. */
 export function zircuitVaultFor(chain: string, asset: "USDC" | "USDT" = "USDC"): Address | null {
-  if (!zircuitConfiguredChains().includes(chain) || asset !== "USDC") return null;
+  if (!isZircuitChain(chain) || asset !== "USDC") return null;
   return ZIRCUIT_BASE_USDC.vault;
 }
 
@@ -137,16 +165,18 @@ const COMPOSER_ABI = [
 ] as const;
 
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address;
+const QUEUE_BATCH = 100n;
 
 function client(chain: string) {
   return createPublicClient({ transport: http(getPrimaryRpc(chain)) });
 }
+type Client = ReturnType<typeof client>;
 
-async function readShares(c: ReturnType<typeof client>, wallet: Address): Promise<bigint> {
+async function readShares(c: Client, wallet: Address): Promise<bigint> {
   return (await c.readContract({ address: ZIRCUIT_BASE_USDC.vault, abi: VAULT_ABI, functionName: "balanceOf", args: [wallet] })) as bigint;
 }
 
-async function sharesToAssets(c: ReturnType<typeof client>, shares: bigint, blockNumber?: bigint): Promise<bigint> {
+async function sharesToAssets(c: Client, shares: bigint, blockNumber?: bigint): Promise<bigint> {
   if (shares === 0n) return 0n;
   return (await c.readContract({
     address: ZIRCUIT_BASE_USDC.vault, abi: VAULT_ABI, functionName: "convertToAssets", args: [shares],
@@ -162,13 +192,13 @@ async function sharesToAssets(c: ReturnType<typeof client>, shares: bigint, bloc
 // shows (net of the performance fee, since fees are taken out of NAV). It needs a
 // historical eth_call; the default Base RPC (mainnet.base.org) serves one. Any
 // read error yields 0 ("unknown") and the market still lists, like Morpho's
-// API-on-error. Cached in-process for 10 minutes: the inputs move at most daily.
+// API-on-error. Successful reads are cached in-process for 10 minutes.
 
 const APY_WINDOW_DAYS = 30;
 const BASE_BLOCKS_PER_DAY = 43_200n; // 2s blocks
 const PRICE_PROBE = 10n ** 12n;      // shares probed for price precision
 const APY_TTL_MS = 10 * 60 * 1000;
-let apyCache: { at: number; apy: number } | null = null;
+const apyCache = new Map<string, { at: number; apy: number }>();
 
 export function annualizedFromPrices(now: bigint, then: bigint, days: number): number {
   if (now <= 0n || then <= 0n || days <= 0) return 0;
@@ -178,14 +208,15 @@ export function annualizedFromPrices(now: bigint, then: bigint, days: number): n
 }
 
 async function fetchZircuitApy(chain: string): Promise<number> {
-  if (apyCache && Date.now() - apyCache.at < APY_TTL_MS) return apyCache.apy;
+  const hit = apyCache.get(chain);
+  if (hit && Date.now() - hit.at < APY_TTL_MS) return hit.apy;
   try {
     const c = client(chain);
     const head = await c.getBlockNumber();
     const past = head - BASE_BLOCKS_PER_DAY * BigInt(APY_WINDOW_DAYS);
     const [now, then] = await Promise.all([sharesToAssets(c, PRICE_PROBE, head), sharesToAssets(c, PRICE_PROBE, past)]);
     const apy = annualizedFromPrices(now, then, APY_WINDOW_DAYS);
-    apyCache = { at: Date.now(), apy };
+    apyCache.set(chain, { at: Date.now(), apy });
     return apy;
   } catch {
     return 0;
@@ -194,7 +225,7 @@ async function fetchZircuitApy(chain: string): Promise<number> {
 
 /** Test hook: drop the in-process APY cache. */
 export function __resetZircuitApyCache(): void {
-  apyCache = null;
+  apyCache.clear();
 }
 
 function marketRow(chain: string, supplyApy: number): YieldMarket {
@@ -240,6 +271,7 @@ function positionRow(chain: string, assetsRaw: bigint, sharesRaw: bigint, princi
     principal,
     accrued,
     supplyApy: apy,
+    withdrawal: { mode: "queued", windowDays: ZIRCUIT_WITHDRAWAL_WINDOW_DAYS },
   };
 }
 
@@ -257,6 +289,7 @@ async function positions(chain: string, walletAddress: string, strict: boolean):
     if (strict) throw e;
     return [];
   }
+  if (assets < ZIRCUIT_DUST_ASSETS) return []; // dust (e.g. a gifted wei) is not a position
   const [principals, apy] = await Promise.all([readPrincipalMap(walletAddress), fetchZircuitApy(chain)]);
   return [positionRow(chain, assets, shares, principals[`${chain}:zircuit:USDC`], apy)];
 }
@@ -285,50 +318,26 @@ export const zircuitAdapter: YieldAdapter = {
   },
 };
 
-/**
- * Total Zircuit exposure of the wallet in human units: shares in the wallet PLUS
- * shares sitting in its still-pending withdraw requests (they stay in the vault
- * until the keeper pays out, so they count against the max-allocation cap).
- * THROWS on an RPC or KV failure so policy can fail closed.
- */
-export async function zircuitTotalPositionValueStrict(chain: string, walletAddress: string): Promise<number> {
-  if (!zircuitConfiguredChains().includes(chain)) return 0;
-  const c = client(chain);
-  const ids = ((await kv.get<string[]>(requestsKey(walletAddress))) ?? []).map((x) => BigInt(x));
-  const [shares, entries] = await Promise.all([readShares(c, walletAddress as Address), readEntries(c, ids)]);
-  let total = shares;
-  for (const e of entries) {
-    if (e === null) throw new Error("ZIRCUIT_QUEUE_READ_FAILED");
-    if (e.initiator.toLowerCase() === walletAddress.toLowerCase() && !e.fulfilled && !e.canceled) total += e.shareAmount;
-  }
-  const assets = await sharesToAssets(c, total);
-  return Number(formatUnits(assets, ZIRCUIT_BASE_USDC.decimals));
-}
-
-// ── Withdrawal queue ────────────────────────────────────────────────────────
+// ── Withdrawal queue (chain = source of truth) ──────────────────────────────
 //
-// Request ids are recorded per wallet at request time (recordZircuitRequest,
-// called by the relay after a settled requestZircuitRedeem) and their status is
-// always re-read on-chain, so KV only says WHICH entries to look at, never what
-// state they are in. scanZircuitRequests is the KV-independent recovery path.
+// Pending requests are found by scanning the composer queue from a low-water mark
+// (LWM): every index below it was already processed or canceled when the mark was
+// written, and an entry never returns to pending, so ANY value ever written is a
+// safe scan start. A missing/unreadable mark just means scanning from 0 (the whole
+// queue is ~80 entries today, one multicall). Per-wallet request ids are kept in a
+// KV SET (atomic SADD) only as history hints for processed/canceled rows; every
+// row's status is re-read on-chain.
+
+const LWM_KEY = "aw:yield:zircuit:queue-lwm";
 
 function requestsKey(walletAddress: string): string {
   return `aw:yield:zircuit:requests:${walletAddress.toLowerCase()}`;
 }
 
+/** Record a settled request id for the wallet's history (atomic). The relay must
+ *  take the id from the ZircuitRedeemRequested receipt log, never predict it. */
 export async function recordZircuitRequest(walletAddress: string, requestId: bigint | number | string): Promise<void> {
-  const key = requestsKey(walletAddress);
-  const cur = (await kv.get<string[]>(key)) ?? [];
-  const id = String(requestId);
-  if (!cur.includes(id)) await kv.set(key, [...cur, id]);
-}
-
-export async function recordedZircuitRequestIds(walletAddress: string): Promise<string[]> {
-  try {
-    return (await kv.get<string[]>(requestsKey(walletAddress))) ?? [];
-  } catch {
-    return [];
-  }
+  await kv.sadd(requestsKey(walletAddress), String(requestId));
 }
 
 interface QueueEntry {
@@ -345,16 +354,51 @@ export async function zircuitQueueLength(chain = "base"): Promise<bigint> {
   })) as bigint;
 }
 
-async function readEntries(c: ReturnType<typeof client>, ids: bigint[]): Promise<(QueueEntry | null)[]> {
-  if (ids.length === 0) return [];
-  const res = await c.multicall({
-    multicallAddress: MULTICALL3,
-    allowFailure: true,
-    contracts: ids.map((id) => ({
-      address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueEntry", args: [id],
-    } as const)),
-  });
-  return res.map((r) => (r.status === "success" ? (r.result as unknown as QueueEntry) : null));
+/** Read queue entries; THROWS if any read fails (no silent gaps). */
+async function readEntries(c: Client, ids: bigint[]): Promise<QueueEntry[]> {
+  const out: QueueEntry[] = [];
+  for (let i = 0; i < ids.length; i += Number(QUEUE_BATCH)) {
+    const batch = ids.slice(i, i + Number(QUEUE_BATCH));
+    const res = await c.multicall({
+      multicallAddress: MULTICALL3,
+      allowFailure: false,
+      contracts: batch.map((id) => ({
+        address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueEntry", args: [id],
+      } as const)),
+    });
+    out.push(...(res as unknown as QueueEntry[]));
+  }
+  return out;
+}
+
+async function readLwm(): Promise<bigint> {
+  try {
+    const v = await kv.get<string | number>(LWM_KEY);
+    return v == null ? 0n : BigInt(v);
+  } catch {
+    return 0n; // a KV miss only makes the scan longer, never wrong
+  }
+}
+
+const isPending = (e: QueueEntry) => !e.fulfilled && !e.canceled;
+const isOwnedBy = (e: QueueEntry, wallet: string) => e.initiator.toLowerCase() === wallet.toLowerCase();
+
+/** Scan [lwm, len) once; returns entries with their ids and advances the mark. */
+async function scanFromLwm(c: Client): Promise<{ id: bigint; e: QueueEntry }[]> {
+  const len = (await c.readContract({
+    address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueLength", args: [],
+  })) as bigint;
+  let start = await readLwm();
+  if (start > len) start = 0n; // a corrupt mark falls back to a full scan
+  const ids: bigint[] = [];
+  for (let i = start; i < len; i++) ids.push(i);
+  const entries = await readEntries(c, ids);
+  const rows = ids.map((id, i) => ({ id, e: entries[i] }));
+  const firstPending = rows.find((r) => isPending(r.e))?.id ?? len;
+  if (firstPending > start) {
+    try { await kv.set(LWM_KEY, firstPending.toString()); } catch { /* hint only */ }
+  }
+  return rows;
 }
 
 function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: bigint): YieldWithdrawalRequest {
@@ -371,44 +415,64 @@ function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: b
   };
 }
 
-async function toRows(chain: string, c: ReturnType<typeof client>, wallet: string, ids: bigint[]): Promise<YieldWithdrawalRequest[]> {
-  const entries = await readEntries(c, ids);
-  const out: YieldWithdrawalRequest[] = [];
-  for (let i = 0; i < ids.length; i++) {
-    const e = entries[i];
-    // Only entries this wallet filed: a tampered/stale KV id can't surface someone else's request.
-    if (!e || e.initiator.toLowerCase() !== wallet.toLowerCase()) continue;
-    const est = e.fulfilled || e.canceled ? 0n : await sharesToAssets(c, e.shareAmount);
-    out.push(requestRow(chain, ids[i], e, est));
-  }
-  return out;
+async function pendingEntries(c: Client, walletAddress: string): Promise<{ id: bigint; e: QueueEntry }[]> {
+  return (await scanFromLwm(c)).filter((r) => isOwnedBy(r.e, walletAddress) && isPending(r.e));
 }
 
 /**
- * The wallet's Zircuit withdraw requests, status read on-chain. `ids` defaults to
- * the ids recorded in KV for the wallet. Entries filed by another address are
- * dropped. THROWS on RPC failure (callers decide whether to degrade).
+ * The wallet's pending Zircuit withdraw requests, from the chain (KV-independent).
+ * THROWS on RPC failure.
  */
-export async function zircuitWithdrawalRequests(chain: string, walletAddress: string, ids?: (bigint | string)[]): Promise<YieldWithdrawalRequest[]> {
-  if (!zircuitConfiguredChains().includes(chain)) return [];
-  const list = (ids ?? (await recordedZircuitRequestIds(walletAddress))).map((x) => BigInt(x));
-  return toRows(chain, client(chain), walletAddress, list);
-}
-
-/**
- * KV-independent recovery: scan queue indexes [from, to) for entries filed by the
- * wallet (multicall, 100 per batch). For reconciliation crons and support, not
- * for hot read paths.
- */
-export async function scanZircuitRequests(chain: string, walletAddress: string, from = 0n, to?: bigint): Promise<YieldWithdrawalRequest[]> {
+export async function zircuitPendingRequests(chain: string, walletAddress: string): Promise<YieldWithdrawalRequest[]> {
   if (!zircuitConfiguredChains().includes(chain)) return [];
   const c = client(chain);
-  const end = to ?? (await zircuitQueueLength(chain));
   const out: YieldWithdrawalRequest[] = [];
-  for (let start = from; start < end; start += 100n) {
-    const ids: bigint[] = [];
-    for (let i = start; i < end && i < start + 100n; i++) ids.push(i);
-    out.push(...(await toRows(chain, c, walletAddress, ids)));
+  for (const { id, e } of await pendingEntries(c, walletAddress)) {
+    out.push(requestRow(chain, id, e, await sharesToAssets(c, e.shareAmount)));
   }
   return out;
+}
+
+/**
+ * Pending requests (from the chain) plus processed/canceled history (ids from KV,
+ * status from the chain). Ids at or past the queue end are stale hints and are
+ * skipped. THROWS on RPC or KV failure.
+ */
+export async function zircuitWithdrawalRequests(chain: string, walletAddress: string): Promise<YieldWithdrawalRequest[]> {
+  if (!zircuitConfiguredChains().includes(chain)) return [];
+  const c = client(chain);
+  const pending = await zircuitPendingRequests(chain, walletAddress);
+  const seen = new Set(pending.map((r) => r.requestId));
+  const len = await zircuitQueueLength(chain);
+  const hinted = ((await kv.smembers(requestsKey(walletAddress))) ?? [])
+    .map((x) => BigInt(x))
+    .filter((id) => id < len && !seen.has(id.toString()));
+  const entries = await readEntries(c, hinted);
+  const history = hinted
+    .map((id, i) => ({ id, e: entries[i] }))
+    .filter((r) => isOwnedBy(r.e, walletAddress))
+    .map((r) => requestRow(chain, r.id, r.e, 0n));
+  return [...pending, ...history].sort((a, b) => Number(BigInt(b.requestId) - BigInt(a.requestId)));
+}
+
+/**
+ * Total Zircuit exposure of the wallet in USDC (human units): shares in the wallet
+ * PLUS shares in its pending withdraw requests (they stay in the vault until the
+ * keeper pays out). UNGATED and KV-independent: the GC key-delete guard must count
+ * Zircuit whatever the flags say. THROWS on RPC failure.
+ */
+export async function zircuitExposureStrict(chain: string, walletAddress: string): Promise<number> {
+  if (!isZircuitChain(chain)) return 0;
+  const c = client(chain);
+  const [shares, pending] = await Promise.all([readShares(c, walletAddress as Address), pendingEntries(c, walletAddress)]);
+  const total = pending.reduce((s, r) => s + r.e.shareAmount, shares);
+  const assets = await sharesToAssets(c, total);
+  return Number(formatUnits(assets, ZIRCUIT_BASE_USDC.decimals));
+}
+
+/** Policy (max-allocation) view of {@link zircuitExposureStrict}: 0 until execution
+ *  is wired (no Q402 path can have put funds there), flag-independent after. */
+export async function zircuitTotalPositionValueStrict(chain: string, walletAddress: string): Promise<number> {
+  if (!zircuitConfiguredChains().includes(chain)) return 0;
+  return zircuitExposureStrict(chain, walletAddress);
 }

@@ -9,9 +9,13 @@
  * Compiler matches deploy-yield-impl.mjs: solc 0.8.20 / optimizer 200 / london.
  *
  * Scenarios:
- *   A  bad composer -> deposit -> request(max) -> cancel -> cancel replay
- *   B  deposit -> request(max) -> keeper processWithdrawals (WITHDRAWAL_MANAGER role
- *      granted to a throwaway keeper through a storage override)
+ *   A  bad composer -> deposit -> request(exact shares) -> cancel -> cancel replay
+ *   B  deposit -> request -> keeper processWithdrawals (WITHDRAWAL_MANAGER role granted
+ *      to a throwaway keeper through a storage override)
+ *   C  guards: "max" sentinel, zero floors, floor above previewRedeem (an unprocessable
+ *      request must never be queued)
+ *   D  ERC-1271: Base USDC EIP-3009 transferWithAuthorization signed by the wallet
+ *      settles while the wallet is delegated to this impl
  *
  *   node scripts/sim-zircuit-impl.mjs                # default build
  *   node scripts/sim-zircuit-impl.mjs --no-receive   # strips receive(): cancel must revert RefundFailed
@@ -22,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeErrorResult, decodeEventLog,
-  keccak256, encodeAbiParameters, toHex, pad, parseAbi, stringToHex,
+  keccak256, encodeAbiParameters, toHex, pad, parseAbi, stringToHex, parseSignature,
 } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 
@@ -52,6 +56,9 @@ const RUNTIME = `0x${C.evm.deployedBytecode.object}`;
 
 const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "function allowance(address,address) view returns (uint256)"]);
 const V4626 = parseAbi(["function previewDeposit(uint256) view returns (uint256)", "function previewRedeem(uint256) view returns (uint256)"]);
+const USDC_ABI = parseAbi([
+  "function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)",
+]);
 const COMPOSER_ABI = parseAbi([
   "function processWithdrawals(uint256[] _ids, uint256[] _extraFees) payable",
   "function getWithdrawalQueueLength() view returns (uint256)",
@@ -69,21 +76,22 @@ const facilitator = privateKeyToAccount(generatePrivateKey()).address;
 const keeper = privateKeyToAccount(generatePrivateKey()).address;
 const W = owner.address;
 const AMOUNT = 10_000_000n; // 10 USDC
+const START_USDC = 100_000_000n;
 const REFERRAL = stringToHex("Q402", { size: 32 });
 const MAX = (1n << 256n) - 1n;
 const addr = { type: "address" };
 const u256 = { type: "uint256" };
 
 const domain = { name: "Q402 Base", version: "1", chainId: 8453, verifyingContract: W };
+const addrFields = (...names) => names.map((name) => ({ name, type: "address" }));
+const uFields = (...names) => names.map((name) => ({ name, type: "uint256" }));
 const T = {
-  supply: { ZircuitSupplyAuthorization: ["owner", "facilitator", "composer", "vault", "asset"].map((name) => ({ name, type: "address" }))
-    .concat([{ name: "amount", type: "uint256" }, { name: "minSharesOut", type: "uint256" }, { name: "referralCode", type: "bytes32" },
-      { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }]) },
-  request: { ZircuitRedeemRequestAuthorization: ["owner", "facilitator", "composer", "vault", "asset"].map((name) => ({ name, type: "address" }))
-    .concat([{ name: "shares", type: "uint256" }, { name: "minAssetsOut", type: "uint256" },
-      { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }]) },
-  cancel: { ZircuitRedeemCancelAuthorization: ["owner", "facilitator", "composer"].map((name) => ({ name, type: "address" }))
-    .concat([{ name: "requestId", type: "uint256" }, { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }]) },
+  supply: { ZircuitSupplyAuthorization: [...addrFields("owner", "facilitator", "composer", "vault", "asset"),
+    ...uFields("amount", "minSharesOut"), { name: "referralCode", type: "bytes32" }, ...uFields("nonce", "deadline")] },
+  request: { ZircuitRedeemRequestAuthorization: [...addrFields("owner", "facilitator", "composer", "vault", "asset"),
+    ...uFields("shares", "minAssetsOut", "nonce", "deadline")] },
+  cancel: { ZircuitRedeemCancelAuthorization: [...addrFields("owner", "facilitator", "composer"),
+    ...uFields("requestId", "nonce", "deadline")] },
 };
 
 const usdcSlot = (a) => keccak256(encodeAbiParameters([addr, u256], [a, USDC_BALANCE_SLOT]));
@@ -97,7 +105,7 @@ async function simulate(blocks) {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_simulateV1", params: [{ blockStateCalls: blocks, validation: false }, "latest"] }) });
   const j = await r.json();
   if (j.error) throw new Error(JSON.stringify(j.error));
-  return j.result;
+  return j.result.map((b) => b.calls[0]);
 }
 
 function outcome(cr) {
@@ -135,24 +143,26 @@ const minAssetsOut = (expAssets * 9900n) / 10000n;
 console.log(`build=${NO_RECEIVE ? "no-receive" : "default"} runtime=${(RUNTIME.length - 2) / 2}B wallet=${W} queueLen=${qLen} shares=${expShares}`);
 
 const sign = (types, primaryType, message) => owner.signTypedData({ domain, types, primaryType, message });
-const sSupply = await sign(T.supply, "ZircuitSupplyAuthorization",
-  { owner: W, facilitator, composer: COMPOSER, vault: VAULT, asset: USDC, amount: AMOUNT, minSharesOut, referralCode: REFERRAL, nonce: 1n, deadline });
-const sReq = await sign(T.request, "ZircuitRedeemRequestAuthorization",
-  { owner: W, facilitator, composer: COMPOSER, vault: VAULT, asset: USDC, shares: MAX, minAssetsOut, nonce: 2n, deadline });
-const sCancel = await sign(T.cancel, "ZircuitRedeemCancelAuthorization",
-  { owner: W, facilitator, composer: COMPOSER, requestId: qLen, nonce: 3n, deadline });
-
 const call = (functionName, args) => ({ from: facilitator, to: W, data: encodeFunctionData({ abi: IMPL_ABI, functionName, args }) });
+async function supplyCall(nonce, minShares, composer = COMPOSER) {
+  const sig = await sign(T.supply, "ZircuitSupplyAuthorization",
+    { owner: W, facilitator, composer, vault: VAULT, asset: USDC, amount: AMOUNT, minSharesOut: minShares, referralCode: REFERRAL, nonce, deadline });
+  return call("supplyToZircuit", [W, facilitator, composer, VAULT, USDC, AMOUNT, minShares, REFERRAL, nonce, deadline, sig]);
+}
+async function requestCall(nonce, shares, minAssets) {
+  const sig = await sign(T.request, "ZircuitRedeemRequestAuthorization",
+    { owner: W, facilitator, composer: COMPOSER, vault: VAULT, asset: USDC, shares, minAssetsOut: minAssets, nonce, deadline });
+  return call("requestZircuitRedeem", [W, facilitator, COMPOSER, VAULT, USDC, shares, minAssets, nonce, deadline, sig]);
+}
+async function cancelCall(nonce, requestId) {
+  const sig = await sign(T.cancel, "ZircuitRedeemCancelAuthorization", { owner: W, facilitator, composer: COMPOSER, requestId, nonce, deadline });
+  return call("cancelZircuitRedeem", [W, facilitator, COMPOSER, requestId, nonce, deadline, sig]);
+}
 const bal = (token) => ({ from: facilitator, to: token, data: encodeFunctionData({ abi: ERC20, functionName: "balanceOf", args: [W] }) });
 const allowance = (token) => ({ from: facilitator, to: token, data: encodeFunctionData({ abi: ERC20, functionName: "allowance", args: [W, COMPOSER] }) });
-
-const badComposer = call("supplyToZircuit", [W, facilitator, VAULT, VAULT, USDC, AMOUNT, minSharesOut, REFERRAL, 9n, deadline, sSupply]);
-const supply = call("supplyToZircuit", [W, facilitator, COMPOSER, VAULT, USDC, AMOUNT, minSharesOut, REFERRAL, 1n, deadline, sSupply]);
-const request = call("requestZircuitRedeem", [W, facilitator, COMPOSER, VAULT, USDC, MAX, minAssetsOut, 2n, deadline, sReq]);
-const cancel = call("cancelZircuitRedeem", [W, facilitator, COMPOSER, qLen, 3n, deadline, sCancel]);
 const processW = { from: keeper, to: COMPOSER, data: encodeFunctionData({ abi: COMPOSER_ABI, functionName: "processWithdrawals", args: [[qLen], [0n]] }) };
 
-const walletOverride = { [W]: { code: RUNTIME }, [USDC]: { stateDiff: { [usdcSlot(W)]: pad(toHex(100_000_000n)) } } };
+const walletOverride = { [W]: { code: RUNTIME }, [USDC]: { stateDiff: { [usdcSlot(W)]: pad(toHex(START_USDC)) } } };
 const keeperOverride = { [COMPOSER]: { stateDiff: { [hasRoleSlot(keccak256(toHex("WITHDRAWAL_MANAGER")), keeper)]: pad("0x1") } } };
 const blocks = (calls) => calls.map((c, i) => ({
   ...(i === 0 ? { stateOverrides: walletOverride } : {}),
@@ -161,15 +171,19 @@ const blocks = (calls) => calls.map((c, i) => ({
 }));
 const num = (cr) => BigInt(cr.returnData);
 
-console.log("\nA: bad composer -> deposit -> request(max) -> cancel -> replay");
-const a = (await simulate(blocks([badComposer, supply, bal(VAULT), allowance(USDC), request, bal(VAULT), allowance(VAULT), cancel, bal(VAULT), cancel]))).map((b) => b.calls[0]);
+const supply = await supplyCall(1n, minSharesOut);
+const request = await requestCall(2n, expShares, minAssetsOut);
+const cancel = await cancelCall(3n, qLen);
+
+console.log("\nA: bad composer -> deposit -> request -> cancel -> replay");
+const a = await simulate(blocks([await supplyCall(9n, minSharesOut, VAULT), supply, bal(VAULT), allowance(USDC), request, bal(VAULT), allowance(VAULT), cancel, bal(VAULT), cancel]));
 expect("bad composer", outcome(a[0]), "ComposerNotAllowed");
 expect("deposit", outcome(a[1]), "OK");
 expect("deposit shares", String(decodeFunctionResult({ abi: IMPL_ABI, functionName: "supplyToZircuit", data: a[1].returnData })), String(expShares));
 expect("deposit emits ReferralInfo", events(a[1]).includes("ReferralInfo"), true);
 expect("wallet shares after deposit", String(num(a[2])), String(expShares));
 expect("USDC allowance reset", String(num(a[3])), "0");
-expect("request(max)", outcome(a[4]), "OK");
+expect("request", outcome(a[4]), "OK");
 expect("request id", String(decodeFunctionResult({ abi: IMPL_ABI, functionName: "requestZircuitRedeem", data: a[4].returnData })), String(qLen));
 expect("wallet shares after request", String(num(a[5])), "0");
 expect("share allowance reset", String(num(a[6])), "0");
@@ -180,15 +194,45 @@ if (!NO_RECEIVE) {
 }
 
 if (!NO_RECEIVE) {
-  console.log("\nB: deposit -> request(max) -> keeper processWithdrawals");
-  const b = (await simulate(blocks([supply, request, processW, bal(USDC), bal(VAULT)]))).map((x) => x.calls[0]);
+  console.log("\nB: deposit -> request -> keeper processWithdrawals");
+  const b = await simulate(blocks([supply, request, processW, bal(USDC), bal(VAULT)]));
   expect("deposit", outcome(b[0]), "OK");
-  expect("request(max)", outcome(b[1]), "OK");
+  expect("request", outcome(b[1]), "OK");
   expect("keeper process", outcome(b[2]), "OK");
-  const usdcBack = num(b[3]) - (100_000_000n - AMOUNT);
+  const usdcBack = num(b[3]) - (START_USDC - AMOUNT);
   expect("USDC paid to wallet >= minAssetsOut", usdcBack >= minAssetsOut, true);
   console.log(`       USDC returned ${usdcBack} for ${AMOUNT} deposited`);
   expect("wallet shares after process", String(num(b[4])), "0");
+
+  console.log("\nC: guards (no unprocessable request is ever queued)");
+  const c = await simulate(blocks([
+    supply,
+    await supplyCall(20n, 0n),                       // zero deposit floor
+    await requestCall(21n, MAX, minAssetsOut),       // "max" sentinel
+    await requestCall(22n, expShares, 0n),           // zero request floor
+    await requestCall(23n, expShares, expAssets + 1n), // floor above today's value
+    bal(VAULT),
+  ]));
+  expect("deposit", outcome(c[0]), "OK");
+  expect("deposit with zero floor", outcome(c[1]), "BadAmount");
+  expect("request with max sentinel", outcome(c[2]), "BadAmount");
+  expect("request with zero floor", outcome(c[3]), "BadAmount");
+  expect("request with floor > previewRedeem", outcome(c[4]), "SlippageExceeded");
+  expect("shares untouched by rejected requests", String(num(c[5])), String(expShares));
+
+  console.log("\nD: ERC-1271, USDC EIP-3009 from the delegated wallet");
+  const to = privateKeyToAccount(generatePrivateKey()).address;
+  const n3009 = keccak256(toHex("q402-sim-3009"));
+  const sig3009 = await owner.signTypedData({
+    domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: USDC },
+    types: { TransferWithAuthorization: [...addrFields("from", "to"), ...uFields("value", "validAfter", "validBefore"), { name: "nonce", type: "bytes32" }] },
+    primaryType: "TransferWithAuthorization",
+    message: { from: W, to, value: 1_000_000n, validAfter: 0n, validBefore: deadline, nonce: n3009 },
+  });
+  const { r, s, v } = parseSignature(sig3009);
+  const d = await simulate(blocks([{ from: facilitator, to: USDC, data: encodeFunctionData({ abi: USDC_ABI, functionName: "transferWithAuthorization",
+    args: [W, to, 1_000_000n, 0n, deadline, n3009, Number(v), r, s] }) }]));
+  expect("EIP-3009 transfer while delegated", outcome(d[0]), "OK");
 }
 
 console.log(failures ? `\n${failures} expectation(s) FAILED` : "\nall expectations met");

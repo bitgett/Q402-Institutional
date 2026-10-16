@@ -60,6 +60,8 @@ export interface YieldPosition {
   /** balance − principal when principal is known, else null. */
   accrued: string | null;
   supplyApy: number;
+  /** Same meaning as YieldMarket.withdrawal; absent = instant. */
+  withdrawal?: { mode: "instant" | "queued"; windowDays?: [number, number] };
 }
 
 /**

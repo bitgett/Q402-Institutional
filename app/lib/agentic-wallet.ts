@@ -747,6 +747,7 @@ async function deleteDerivedWalletKv(owner: string, id: string): Promise<void> {
   const direct = [
     `aw:hooks:${id}`,
     `aw:yield:${id}`,
+    `aw:yield:zircuit:requests:${id.toLowerCase()}`,
     `aw:balance:${owner}:${id}`,
     dailySpendKey(owner, id, todayUtc()),
   ];

@@ -13,18 +13,26 @@
  *     byte-identical transferWithAuthorization + _recoverSigner (payments made
  *     while delegated here must verify exactly like the Morpho/payment impl);
  *   - the fund-safety shape: sendParam.to is the owner, dstEid is the hub, and
- *     receive() exists (without it the composer's cancel refund reverts the cancel).
+ *     receive() exists (without it the composer's cancel refund reverts the cancel);
+ *   - no unprocessable request can be queued (no "max" sentinel, no zero floor, floor
+ *     checked against previewRedeem, queued entry read back field by field);
+ *   - ERC-1271 parity with the deployed Base payment impl (Base USDC EIP-3009 /
+ *     permit must keep verifying while a wallet is delegated here);
+ *   - the agentic-wallet GC counts EVERY yield venue before destroying a key.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ZIRCUIT_BASE_USDC, ZIRCUIT_HUB_EID } from "@/app/lib/yield/zircuit";
+import { YIELD_ADAPTERS, type YieldProtocol } from "@/app/lib/yield";
 
 const ROOT = resolve(__dirname, "..");
 const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8").replace(/\r\n/g, "\n");
 
 const zSrc = read("contracts/yield/Q402PaymentImplementationBASEZircuit.sol");
 const morphoImplSrc = read("contracts/yield/Q402PaymentImplementationBASEv2.sol");
+const paymentImplSrc = read("contracts/deployed/base/Q402PaymentImplementationBASE.sol");
+const gcSrc = read("app/api/cron/agentic-wallet-gc/route.ts");
 const signSrc = read("app/lib/yield/zircuit-sign.ts");
 const manifestSrc = read("contracts.manifest.json");
 
@@ -131,4 +139,50 @@ describe("Base Zircuit impl: fund-safety shape", () => {
       expect(body).toContain("usedNonces[owner][nonce] = true;");
     }
   });
+});
+
+describe("Base Zircuit impl: no unprocessable request can be queued", () => {
+  const req = fnBody(zSrc, "requestZircuitRedeem");
+  const queue = fnBody(zSrc, "_queueRedeem");
+  const check = fnBody(zSrc, "_checkQueued");
+
+  it("rejects the max sentinel and zero floors", () => {
+    expect(req).toContain("if (shares == 0 || shares == type(uint256).max) revert BadAmount();");
+    expect(req).toContain("if (minAssetsOut == 0)");
+    expect(fnBody(zSrc, "supplyToZircuit")).toContain("if (minSharesOut == 0)");
+  });
+
+  it("checks the floor against today's previewRedeem before queueing", () => {
+    expect(queue.indexOf("previewRedeem(shares) < minAssetsOut")).toBeGreaterThan(-1);
+    expect(queue.indexOf("previewRedeem(shares) < minAssetsOut")).toBeLessThan(queue.indexOf("redeemAndSend("));
+  });
+
+  it("reads the queued entry back field by field", () => {
+    for (const f of ["e.initiator != owner", "e.shareAmount != shares", "e.sendParam.to != bytes32(uint256(uint160(owner)))",
+      "e.sendParam.dstEid != HUB_EID", "e.sendParam.minAmountLD != minAssetsOut", "e.refundAddress != owner", "e.fulfilled || e.canceled"]) {
+      expect(check).toContain(f);
+    }
+  });
+});
+
+describe("Base Zircuit impl: ERC-1271 parity with the deployed Base payment impl", () => {
+  it("isValidSignature and _tryRecoverSigner are byte-identical", () => {
+    expect(fnBody(zSrc, "isValidSignature")).toBe(fnBody(paymentImplSrc, "isValidSignature"));
+    expect(fnBody(zSrc, "_tryRecoverSigner")).toBe(fnBody(paymentImplSrc, "_tryRecoverSigner"));
+  });
+});
+
+describe("agentic-wallet GC counts every yield venue before deleting a key", () => {
+  // Record<YieldProtocol, ...> makes adding a protocol without a GC counter a type error.
+  const GC_COUNTER: Record<YieldProtocol, string> = {
+    aave: "aaveTotalPositionValueStrict",
+    morpho: "morphoTotalPositionValueStrict",
+    lista: "listaTotalPositionValueStrict",
+    zircuit: "zircuitExposureStrict", // ungated, includes pending withdrawals
+  };
+  for (const a of YIELD_ADAPTERS) {
+    it(`counts ${a.protocol}`, () => {
+      expect(gcSrc).toContain(`reads.push(${GC_COUNTER[a.protocol]}(`);
+    });
+  }
 });

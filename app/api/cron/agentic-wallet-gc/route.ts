@@ -39,6 +39,7 @@ import { hasActiveEscrowFundedBy } from "@/app/lib/escrow";
 import { aaveTotalPositionValueStrict, aaveSupportedChains } from "@/app/lib/yield/aave";
 import { morphoTotalPositionValueStrict, morphoSupportedChains } from "@/app/lib/yield/morpho";
 import { listaTotalPositionValueStrict, listaConfiguredChains } from "@/app/lib/yield/lista";
+import { zircuitExposureStrict, isZircuitChain } from "@/app/lib/yield/zircuit";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
 import { requireCronAuth } from "@/app/lib/cron-auth";
 
@@ -209,7 +210,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // counted even when LISTA_YIELD_ENABLED is off, or a rollback could let the
     // GC hard-delete a key with funds still in Lista.
     const listaChains = new Set(listaConfiguredChains());
-    const allYieldChains = new Set<string>([...aaveChains, ...morphoChains, ...listaChains]);
+    // Zircuit is counted UNGATED (whatever its flags say) and includes shares in
+    // pending withdraw requests: the keeper pays USDC to this address 14-21 days
+    // after the request, so deleting the key in between strands the payout.
+    const zircuitChains = new Set(["base"].filter(isZircuitChain));
+    const allYieldChains = new Set<string>([...aaveChains, ...morphoChains, ...listaChains, ...zircuitChains]);
     let yieldUsd: number | null = null;
     try {
       const perChain = await Promise.all(
@@ -222,6 +227,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           if (aaveChains.has(c)) reads.push(aaveTotalPositionValueStrict(c, record.address));
           if (morphoChains.has(c)) reads.push(morphoTotalPositionValueStrict(c, record.address));
           if (listaChains.has(c)) reads.push(listaTotalPositionValueStrict(c, record.address));
+          if (zircuitChains.has(c)) reads.push(zircuitExposureStrict(c, record.address));
           return (await Promise.all(reads)).reduce((s, v) => s + v, 0);
         }),
       );
@@ -231,7 +237,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       void sendOpsAlert(
         `agentic-wallet-gc: could not verify Q402 Yield position for ${record.address} ` +
           `(owner ${record.ownerAddr}). Hard-delete deferred. Destroying the key with funds in ` +
-          `Aave, Morpho, or Lista would strand them. Investigate before retrying.`,
+          `Aave, Morpho, Lista or Zircuit (incl. pending withdrawals) would strand them. Investigate before retrying.`,
         "critical",
       );
       skipped.push({ key, reason: "yield_check_failed", balanceUsd });

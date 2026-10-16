@@ -15,7 +15,14 @@
  * current share price, and the composer enforces minAssetsOut at THAT moment.
  * It uses 1%, the Zircuit SDK default, so Q402 requests behave like ones filed
  * from Zircuit's own app; a request whose floor is breached cannot be processed
- * and has to be canceled.
+ * and has to be canceled. A request always names an exact share amount ("max"
+ * resolves to the current share balance here), so the signed floor always matches
+ * what is queued. A zero floor is never signed.
+ *
+ * Before signing, the Zircuit side is checked so a doomed tx never costs relayer
+ * gas: the factory must not be paused (it blocks deposit, request AND cancel), and
+ * for deposit/request the vault must still name our composer (a rotated composer
+ * can no longer process requests; cancel still works through the old one).
  */
 
 import { createPublicClient, createWalletClient, http, type Address, type Hex } from "viem";
@@ -27,7 +34,7 @@ import {
   type SignedAuthorization,
 } from "@/app/lib/agentic-wallet-sign";
 import { yieldImplFor } from "./sign";
-import { ZIRCUIT_BASE_USDC, zircuitDepositsEnabled, zircuitConfiguredChains, zircuitReferralCode } from "./zircuit";
+import { ZIRCUIT_BASE_USDC, isZircuitChain, zircuitDepositFlag, zircuitReferralCode } from "./zircuit";
 
 export type ZircuitAction = "supply" | "request" | "cancel";
 
@@ -72,6 +79,15 @@ const ZIRCUIT_REDEEM_CANCEL_AUTH_TYPES = {
     { name: "deadline", type: "uint256" },
   ],
 } as const;
+
+// Zircuit internals read for the pre-checks (ERC-7201 namespaced storage, from the
+// Sourcify-verified Vault / FactoryClient sources). A storage-layout change on
+// Zircuit's side makes these mismatch and fail CLOSED, which is the intent.
+const VAULT_STORAGE_VAULT_COMPOSER_SLOT = "0x6aeb924f0a50d745d4f32e67839b2ae193de1bf17354f79c03583f2046345801" as const; // VaultStorage.vaultComposer
+const FACTORY_CLIENT_FACTORY_SLOT = "0x8966bd06582120daaa799b40d38db4a297fbd3a3fa513ac4922e8ed389049e00" as const;     // FactoryClientStorage.factory
+const FACTORY_PAUSED_ABI = [
+  { type: "function", name: "paused", stateMutability: "view", inputs: [], outputs: [{ type: "bool" }] },
+] as const;
 
 const VAULT_PREVIEW_ABI = [
   { type: "function", name: "previewDeposit", stateMutability: "view", inputs: [{ name: "assets", type: "uint256" }], outputs: [{ type: "uint256" }] },
@@ -124,7 +140,7 @@ export interface SignedZircuitAction {
   signedFacilitator: Address;
   /** supply: USDC (human). request: USDC (human) or "max". cancel: "" */
   amount: string;
-  /** supply: USDC raw. request: shares raw (MAX = full share balance). cancel: 0. */
+  /** supply: USDC raw. request: exact shares raw ("max" = the balance at signing). cancel: 0. */
   amountRaw: bigint;
   minSharesOut: bigint;
   minAssetsOut: bigint;
@@ -155,8 +171,9 @@ interface SignZircuitParams {
 export async function signZircuitAction(p: SignZircuitParams): Promise<SignedZircuitAction> {
   const cfg = AGENTIC_CHAINS[p.chain];
   if (!cfg) throw new Error(`UNSUPPORTED_CHAIN:${p.chain}`);
-  if (!zircuitConfiguredChains().includes(p.chain)) throw new Error(`YIELD_ZIRCUIT_DISABLED:${p.chain}`);
-  if (p.action === "supply" && !zircuitDepositsEnabled()) throw new Error("YIELD_ZIRCUIT_DEPOSITS_DISABLED");
+  if (!isZircuitChain(p.chain)) throw new Error(`YIELD_ZIRCUIT_UNSUPPORTED_CHAIN:${p.chain}`);
+  // Only NEW deposits are flag-gated; request/cancel always work so funds stay recoverable.
+  if (p.action === "supply" && !zircuitDepositFlag()) throw new Error("YIELD_ZIRCUIT_DEPOSITS_DISABLED");
   const impl = yieldImplFor(p.chain, "zircuit");
   if (!impl) throw new Error(`YIELD_IMPL_NOT_DEPLOYED:${p.chain}:zircuit`);
 
@@ -181,6 +198,23 @@ export async function signZircuitAction(p: SignZircuitParams): Promise<SignedZir
   const rd = (fn: "previewDeposit" | "previewWithdraw" | "previewRedeem" | "balanceOf", arg: bigint | Address) =>
     pub.readContract({ address: vault, abi: VAULT_PREVIEW_ABI, functionName: fn, args: [arg] } as never) as Promise<bigint>;
 
+  // Zircuit health pre-checks (fail closed on a read error too).
+  let paused: boolean;
+  let vaultComposer: string;
+  try {
+    const factoryWord = await pub.getStorageAt({ address: composer, slot: FACTORY_CLIENT_FACTORY_SLOT });
+    const composerWord = await pub.getStorageAt({ address: vault, slot: VAULT_STORAGE_VAULT_COMPOSER_SLOT });
+    const factory = `0x${(factoryWord ?? "0x").slice(-40)}` as Address;
+    paused = (await pub.readContract({ address: factory, abi: FACTORY_PAUSED_ABI, functionName: "paused", args: [] })) as boolean;
+    vaultComposer = `0x${(composerWord ?? "0x").slice(-40)}`;
+  } catch {
+    throw new Error("YIELD_ZIRCUIT_PRECHECK_FAILED");
+  }
+  if (paused) throw new Error("YIELD_ZIRCUIT_PAUSED");
+  if (p.action !== "cancel" && vaultComposer.toLowerCase() !== composer.toLowerCase()) {
+    throw new Error("YIELD_ZIRCUIT_COMPOSER_CHANGED");
+  }
+
   let amount = "";
   let amountRaw = 0n;
   let minSharesOut = 0n;
@@ -202,6 +236,7 @@ export async function signZircuitAction(p: SignZircuitParams): Promise<SignedZir
     } catch {
       throw new Error("YIELD_SLIPPAGE_PRECHECK_FAILED");
     }
+    if (minSharesOut === 0n) throw new Error("YIELD_AMOUNT_TOO_SMALL");
   } else if (p.action === "request") {
     amount = (p.amount ?? "").trim();
     const isMax = amount.toLowerCase() === "max";
@@ -214,9 +249,9 @@ export async function signZircuitAction(p: SignZircuitParams): Promise<SignedZir
     }
     if (isMax) {
       if (balance === 0n) throw new Error("YIELD_NOTHING_TO_WITHDRAW");
-      shares = balance;
+      shares = balance; // exact: the contract has no "max" sentinel
       amount = "max";
-      amountRaw = MAX_UINT256; // contract queues the full balance at execution
+      amountRaw = balance;
     } else {
       let assetsRaw: bigint;
       try {
@@ -238,6 +273,7 @@ export async function signZircuitAction(p: SignZircuitParams): Promise<SignedZir
     } catch {
       throw new Error("YIELD_SLIPPAGE_PRECHECK_FAILED");
     }
+    if (minAssetsOut === 0n) throw new Error("YIELD_AMOUNT_TOO_SMALL");
   } else {
     if (p.requestId === undefined) throw new Error("YIELD_ZIRCUIT_REQUEST_ID_REQUIRED");
     requestId = BigInt(p.requestId);

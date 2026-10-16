@@ -40,10 +40,18 @@ pragma solidity ^0.8.20;
  *    go through this impl.
  *
  *  STORAGE COMPATIBILITY (CRITICAL — re-delegation safety):
- *    `usedNonces` MUST remain slot 0 (byte-identical to the deployed Base payment impl and
- *    to Q402PaymentImplementationBASEv2) so a wallet re-delegating between them carries
- *    its used-nonce set forward. `_reentrancyStatus` is slot 1, same as BASEv2. Never
- *    insert before `usedNonces`. Diff `forge inspect storage-layout` before shipping.
+ *    `usedNonces` MUST remain slot 0 (same declaration as the deployed Base payment impl
+ *    and Q402PaymentImplementationBASEv2) so a wallet re-delegating between them carries
+ *    its used-nonce set forward. `_reentrancyStatus` is slot 1 with the same semantics as
+ *    BASEv2 (the payment impl uses slot 0 only). Never insert before `usedNonces`. Diff
+ *    `forge inspect storage-layout` before shipping.
+ *
+ *  PAYMENT SURFACE vs the deployed Base payment impl (contracts/deployed/base):
+ *    transferWithAuthorization, isValidSignature (ERC-1271, so Base USDC EIP-3009 /
+ *    permit flows verify while a wallet sits on this impl), hashTransferAuthorization and
+ *    domainSeparator are carried over. The legacy approve-based
+ *    transferFromWithAuthorization is intentionally omitted (7702-only impl, matching
+ *    the v2 yield line).
  *
  *  BEFORE DEPLOY (do NOT skip — this is a mainnet, fund-moving contract):
  *    - Reconcile transferWithAuthorization + the domain ("Q402 Base") byte-for-byte
@@ -54,6 +62,10 @@ pragma solidity ^0.8.20;
  *      oftCmd is attributed to Q402 (ReferralInfo event).
  *    - Confirm ZIRCUIT_USDC_* here EQUAL the off-chain constants in app/lib/yield/zircuit.ts
  *      (drift guard: __tests__/yield-base-zircuit-drift.test.ts).
+ *    - Register the deployed address + codehash in app/lib/eip7702.ts
+ *      (Q402_IMPL_CODEHASHES / clearable list) so wallets left on it are recognized.
+ *    - Confirm with Zircuit who holds UPGRADE_MANAGER / PAUSE_MANAGER on the composer and
+ *      vault (multisig? timelock?): queued shares sit in composer custody for 14-21 days.
  *
  *  EIP-712 domain name : "Q402 Base"   |  version "1"
  *  Witnesses           : TransferAuthorization, ZircuitSupplyAuthorization,
@@ -108,7 +120,7 @@ contract Q402PaymentImplementationBASEZircuit {
     function isAllowedAsset(address asset) public pure returns (bool) { return asset == USDC; }
 
     // ─── State ──────────────────────────────────────────────────────────────
-    // slot 0 — preserved (byte-identical to the deployed Base payment impl).
+    // slot 0 — preserved (same declaration as the deployed Base payment impl).
     mapping(address => mapping(uint256 => bool)) public usedNonces;
     // slot 1 — same as BASEv2. 7702 leaves this 0 (no constructor runs on the EOA), so
     // the guard treats any value != _ENTERED as "not entered".
@@ -157,10 +169,10 @@ contract Q402PaymentImplementationBASEZircuit {
     error AssetNotAllowed();
     error AssetVaultMismatch();
     error ApproveFailed();
-    error NothingToWithdraw();
     error SlippageExceeded();
     error ShareDeltaMismatch();
     error RequestNotOwned();
+    error QueueEntryMismatch();
 
     // ─── v1: gasless ERC-20 transfer (preserved, payments) ───────────────────
 
@@ -206,6 +218,7 @@ contract Q402PaymentImplementationBASEZircuit {
         if (owner != address(this))                     revert OwnerMismatch();
         if (block.timestamp > deadline)                 revert SignatureExpired();
         if (amount == 0 || amount == type(uint256).max) revert BadAmount();
+        if (minSharesOut == 0)                          revert BadAmount();   // a zero floor would accept "no shares"
         if (!isAllowedComposer(composer))               revert ComposerNotAllowed();
         if (!isAllowedVault(vault))                     revert VaultNotAllowed();
         if (!isAllowedAsset(asset))                     revert AssetNotAllowed();
@@ -248,12 +261,15 @@ contract Q402PaymentImplementationBASEZircuit {
     // ─── Zircuit: gasless redeem request (async) ─────────────────────────────
 
     /**
-     * @notice Queue a redeem of `shares` vault shares. USDC arrives at the owner later,
-     *         when the Zircuit keeper processes the request. `shares == type(uint256).max`
-     *         queues the owner's FULL share balance.
+     * @notice Queue a redeem of exactly `shares` vault shares. USDC arrives at the owner
+     *         later, when the Zircuit keeper processes the request.
      * @dev `minAssetsOut` is stored by the composer as sendParam.minAmountLD and enforced
-     *      when the keeper processes the request (at the then-current share price). A
-     *      request that would breach it cannot be processed and must be canceled.
+     *      when the keeper processes the request (at the then-current share price); a
+     *      breach reverts the keeper's whole processWithdrawals batch. So the floor must
+     *      be satisfiable when filed: it is checked against previewRedeem(shares) here,
+     *      and there is no "max" sentinel (a floor signed for one balance must never be
+     *      applied to a different queued amount). A request whose floor a later NAV drop
+     *      breaches cannot be processed and must be canceled and re-filed.
      */
     function requestZircuitRedeem(
         address owner, address facilitator, address composer, address vault, address asset,
@@ -262,7 +278,8 @@ contract Q402PaymentImplementationBASEZircuit {
         if (msg.sender != facilitator)    revert UnauthorizedFacilitator();
         if (owner != address(this))       revert OwnerMismatch();
         if (block.timestamp > deadline)   revert SignatureExpired();
-        if (shares == 0)                  revert BadAmount();   // max sentinel IS allowed (full balance)
+        if (shares == 0 || shares == type(uint256).max) revert BadAmount();   // exact amount, no sentinel
+        if (minAssetsOut == 0)            revert BadAmount();
         if (!isAllowedComposer(composer)) revert ComposerNotAllowed();
         if (!isAllowedVault(vault))       revert VaultNotAllowed();
         if (!isAllowedAsset(asset))       revert AssetNotAllowed();
@@ -281,29 +298,47 @@ contract Q402PaymentImplementationBASEZircuit {
 
         usedNonces[owner][nonce] = true;
 
-        uint256 queued;
-        (requestId, queued) = _queueRedeem(owner, composer, vault, shares, minAssetsOut);
-        emit ZircuitRedeemRequested(owner, vault, requestId, queued, minAssetsOut, nonce);
+        requestId = _queueRedeem(owner, composer, vault, shares, minAssetsOut);
+        emit ZircuitRedeemRequested(owner, vault, requestId, shares, minAssetsOut, nonce);
     }
 
     /// @dev Body of requestZircuitRedeem after the witness checks (split out to keep the
     ///      external frame under the legacy-codegen stack limit, no via-IR needed).
     function _queueRedeem(address owner, address composer, address vault, uint256 shares, uint256 minAssetsOut)
-        internal returns (uint256 requestId, uint256 toRedeem)
+        internal returns (uint256 requestId)
     {
+        // Never file a request the keeper could not process at today's price.
+        if (IERC4626(vault).previewRedeem(shares) < minAssetsOut) revert SlippageExceeded();
+
         uint256 shareBefore = IERC20(vault).balanceOf(owner);
-        toRedeem = shares == type(uint256).max ? shareBefore : shares;
-        if (toRedeem == 0) revert NothingToWithdraw();
 
         // The composer pushes the entry at index == current queue length.
         requestId = IVaultComposer(composer).getWithdrawalQueueLength();
 
-        _setApproval(vault, composer, toRedeem);    // shares are pulled by the composer
-        IVaultComposer(composer).redeemAndSend(toRedeem, _hubSendParam(owner, minAssetsOut, bytes32(0)), owner);
+        _setApproval(vault, composer, shares);      // shares are pulled by the composer
+        IVaultComposer(composer).redeemAndSend(shares, _hubSendParam(owner, minAssetsOut, bytes32(0)), owner);
         _setApproval(vault, composer, 0);
 
-        if (shareBefore - IERC20(vault).balanceOf(owner) != toRedeem) revert ShareDeltaMismatch();
-        if (IVaultComposer(composer).getWithdrawalQueueEntry(requestId).initiator != owner) revert RequestNotOwned();
+        if (shareBefore - IERC20(vault).balanceOf(owner) != shares) revert ShareDeltaMismatch();
+        _checkQueued(composer, requestId, owner, shares, minAssetsOut);
+    }
+
+    /// @dev Read the queued entry back and require it to be exactly what was filed: this
+    ///      wallet, these shares, paid to the owner on the hub, this floor, owner refunds,
+    ///      still pending. Defense in depth against a changed composer.
+    function _checkQueued(address composer, uint256 requestId, address owner, uint256 shares, uint256 minAssetsOut)
+        internal view
+    {
+        ComposerWithdrawalQueueEntry memory e = IVaultComposer(composer).getWithdrawalQueueEntry(requestId);
+        if (e.initiator != owner) revert RequestNotOwned();
+        if (
+            e.shareAmount != shares ||
+            e.sendParam.to != bytes32(uint256(uint160(owner))) ||
+            e.sendParam.dstEid != HUB_EID ||
+            e.sendParam.minAmountLD != minAssetsOut ||
+            e.refundAddress != owner ||
+            e.fulfilled || e.canceled
+        ) revert QueueEntryMismatch();
     }
 
     // ─── Zircuit: gasless redeem cancel ──────────────────────────────────────
@@ -348,9 +383,50 @@ contract Q402PaymentImplementationBASEZircuit {
     ///         hub route). Without it cancelWithdrawal reverts RefundFailed under 7702.
     receive() external payable {}
 
+    // ─── ERC-1271 (carried over from the deployed Base payment impl) ──────────
+
+    /**
+     * @notice ERC-1271 signature validation, so Base USDC (FiatTokenV2_2) EIP-3009 /
+     *         permit signatures from the owner still verify while the EOA is delegated
+     *         here (USDC calls isValidSignature when `from` has code). Under 7702
+     *         address(this) == the owner EOA, so this is the EOA's own signature check.
+     *         Never reverts: malformed input returns 0xffffffff.
+     */
+    function isValidSignature(bytes32 hash, bytes calldata signature)
+        external
+        view
+        returns (bytes4)
+    {
+        (bool ok, address signer) = _tryRecoverSigner(hash, signature);
+        if (ok && signer == address(this)) return 0x1626ba7e;
+        return 0xffffffff;
+    }
+
     // ─── View helpers ─────────────────────────────────────────────────────────
 
     function domainSeparator() external view returns (bytes32) { return _domainSeparator(); }
+
+    function hashTransferAuthorization(
+        address owner,
+        address facilitator,
+        address token,
+        address recipient,
+        uint256 amount,
+        uint256 nonce,
+        uint256 deadline
+    ) external view returns (bytes32) {
+        bytes32 structHash = keccak256(abi.encode(
+            TRANSFER_AUTHORIZATION_TYPEHASH,
+            owner,
+            facilitator,
+            token,
+            recipient,
+            amount,
+            nonce,
+            deadline
+        ));
+        return keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), structHash));
+    }
 
     // ─── Internal ─────────────────────────────────────────────────────────────
 
@@ -411,6 +487,40 @@ contract Q402PaymentImplementationBASEZircuit {
         if (signer == address(0)) revert InvalidSignature();
         return signer;
     }
+
+    /**
+     * @dev Non-reverting signer recovery for ERC-1271 use only.
+     *      Returns (false, address(0)) for any invalid input instead of reverting.
+     *      Covers: wrong length, invalid v, high-s malleability, ecrecover zero result.
+     *      ecrecover itself does not revert; it returns address(0) on failure.
+     */
+    function _tryRecoverSigner(bytes32 digest, bytes calldata sig)
+        internal
+        pure
+        returns (bool ok, address signer)
+    {
+        if (sig.length != 65) return (false, address(0));
+
+        bytes32 r;
+        bytes32 s;
+        uint8   v;
+        assembly {
+            r := calldataload(sig.offset)
+            s := calldataload(add(sig.offset, 32))
+            v := byte(0, calldataload(add(sig.offset, 64)))
+        }
+        if (v < 27) v += 27;
+        if (v != 27 && v != 28) return (false, address(0));
+
+        // Reject high-s (same secp256k1 half-order bound as _recoverSigner)
+        if (uint256(s) > 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0)
+            return (false, address(0));
+
+        signer = ecrecover(digest, v, r, s);
+        if (signer == address(0)) return (false, address(0));
+
+        return (true, signer);
+    }
 }
 
 // ─── Interfaces (Zircuit VaultComposer, Sourcify-verified impl 0xfea5…b65c) ───
@@ -470,4 +580,5 @@ interface IERC20 {
 
 interface IERC4626 {
     function asset() external view returns (address);
+    function previewRedeem(uint256 shares) external view returns (uint256);
 }
