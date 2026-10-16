@@ -9,6 +9,7 @@
 import { aaveAdapter, aaveSupportedChains } from "./aave";
 import { morphoAdapter, morphoSupportedChains } from "./morpho";
 import { listaAdapter, listaDepositChains } from "./lista";
+import { zircuitAdapter, zircuitDepositChains } from "./zircuit";
 import type { YieldAdapter, YieldMarket, YieldPosition } from "./types";
 
 // ALL venues are surfaced per chain (Aave + Lista on BNB, Morpho on Base) so the
@@ -23,16 +24,18 @@ export type {
   YieldPosition,
   YieldExecutionPlan,
   YieldAdapter,
+  YieldWithdrawalRequest,
 } from "./types";
 
 /** All installed yield adapters. Aave (BNB) + Morpho (Base/Arbitrum, ENV-gated)
- *  + Lista Lending (BNB ERC-4626, gated by LISTA_YIELD_ENABLED). */
-export const YIELD_ADAPTERS: YieldAdapter[] = [aaveAdapter, morphoAdapter, listaAdapter];
+ *  + Lista Lending (BNB ERC-4626, gated by LISTA_YIELD_ENABLED) + Zircuit Finance
+ *  (Base USDC, queued withdrawals, gated by ZIRCUIT_YIELD_MODE; inert when off). */
+export const YIELD_ADAPTERS: YieldAdapter[] = [aaveAdapter, morphoAdapter, listaAdapter, zircuitAdapter];
 
 /** Chains with at least one yield market (union across adapters; Lista counted
  *  only where its deposit flag is on, matching the de-duped market listing). */
 export function yieldSupportedChains(): string[] {
-  return Array.from(new Set([...aaveSupportedChains(), ...morphoSupportedChains(), ...listaDepositChains()]));
+  return Array.from(new Set([...aaveSupportedChains(), ...morphoSupportedChains(), ...listaDepositChains(), ...zircuitDepositChains()]));
 }
 
 /** Live markets across all adapters for a chain (read, best-effort). */

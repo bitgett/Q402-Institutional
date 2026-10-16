@@ -15,7 +15,7 @@
  * protocol-agnostic: Aave, Lista and Morpho all behind YieldAdapter.
  */
 
-export type YieldProtocol = "aave" | "morpho" | "lista";
+export type YieldProtocol = "aave" | "morpho" | "lista" | "zircuit";
 
 /** A lending market an agent can supply a stablecoin into. */
 export interface YieldMarket {
@@ -32,6 +32,12 @@ export interface YieldMarket {
   supplyApy: number;
   /** Optional human label (Aave market name / Morpho vault+curator). */
   label?: string;
+  /**
+   * How a withdraw settles. Absent = "instant" (Aave / Morpho / Lista pay out in
+   * the same tx). "queued" (Zircuit) means a withdraw only files a request and
+   * the stablecoin arrives later; `windowDays` is the venue's stated range.
+   */
+  withdrawal?: { mode: "instant" | "queued"; windowDays?: [number, number] };
 }
 
 /** A wallet's current position in one market. */
@@ -99,4 +105,25 @@ export interface YieldAdapter {
   /** Build a supply/withdraw plan (Phase 1). */
   buildSupply?(chain: string, walletAddress: string, asset: "USDC" | "USDT", amount: string): Promise<YieldExecutionPlan>;
   buildWithdraw?(chain: string, walletAddress: string, asset: "USDC" | "USDT", amount: string): Promise<YieldExecutionPlan>;
+}
+
+/**
+ * A queued withdraw request (venues with `withdrawal.mode === "queued"`). The
+ * shares have left the wallet and sit with the venue until it is processed
+ * (stablecoin paid to the wallet) or canceled (shares returned).
+ */
+export interface YieldWithdrawalRequest {
+  protocol: YieldProtocol;
+  chain: string;
+  asset: "USDC" | "USDT";
+  marketAddress: string;
+  /** The venue's request id (Zircuit: the composer withdrawal-queue index). */
+  requestId: string;
+  /** Shares queued, raw. */
+  sharesRaw: string;
+  /** Minimum stablecoin out the request was filed with, human units. */
+  minAssetsOut: string;
+  /** Current value of the queued shares at today's share price, human units. */
+  estimatedAssets: string;
+  status: "pending" | "processed" | "canceled";
 }

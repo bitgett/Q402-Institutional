@@ -27,6 +27,7 @@ import { getWalletHookConfig } from "@/app/lib/hooks/config";
 import { aaveTotalPositionValueStrict } from "./aave";
 import { morphoTotalPositionValueStrict } from "./morpho";
 import { listaTotalPositionValueStrict } from "./lista";
+import { zircuitTotalPositionValueStrict } from "./zircuit";
 import { yieldDepositProtocol, type YieldAction, type YieldProtocol } from "./sign";
 
 export interface YieldPolicyInput {
@@ -168,14 +169,16 @@ export async function enforceYieldPolicy(input: YieldPolicyInput): Promise<Yield
       // would have that position excluded from the cap and could over-allocate past
       // it. Each *Strict returns 0 (no RPC) for a protocol not configured on the
       // chain, and THROWS on a real RPC failure → caught below → FAIL CLOSED.
-      const [liquidBal, aaveVal, morphoVal, listaVal] = await Promise.all([
+      // Zircuit counts shares still queued for withdrawal too (not yet paid out).
+      const [liquidBal, aaveVal, morphoVal, listaVal, zircuitVal] = await Promise.all([
         readLiquidStableBalance(input.chain, input.walletId as Address),
         aaveTotalPositionValueStrict(input.chain, input.walletId),
         morphoTotalPositionValueStrict(input.chain, input.walletId),
         listaTotalPositionValueStrict(input.chain, input.walletId),
+        zircuitTotalPositionValueStrict(input.chain, input.walletId),
       ]);
       liquid = liquidBal;
-      currentPosition = aaveVal + morphoVal + listaVal;
+      currentPosition = aaveVal + morphoVal + listaVal + zircuitVal;
       if (!Number.isFinite(liquid) || !Number.isFinite(currentPosition)) {
         throw new Error("non-finite balance");
       }

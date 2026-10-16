@@ -101,7 +101,7 @@ const ERC4626_PREVIEW_ABI = [
   { type: "function", name: "maxRedeem", stateMutability: "view", inputs: [{ name: "owner", type: "address" }], outputs: [{ name: "", type: "uint256" }] },
 ] as const;
 
-export type YieldProtocol = "aave" | "morpho" | "lista";
+export type YieldProtocol = "aave" | "morpho" | "lista" | "zircuit";
 
 /** Aave V3 Pool per chain — must equal the v2 impl's on-chain allowlist. */
 const AAVE_POOL: Partial<Record<AgenticChainKey, Address>> = {
@@ -138,13 +138,14 @@ export function yieldImplAddress(chain: AgenticChainKey): Address | undefined {
  * returns undefined unless YIELD_IMPL_<CHAIN>_LISTA is set, so enabling the deposit
  * flag without deploying + wiring the ERC-4626 impl fails closed
  * (YIELD_IMPL_NOT_DEPLOYED) instead of mis-delegating to the Aave impl and burning
- * gas on every deposit (the P0 enable-ordering trap). aave/morpho keep the
- * chain-default env.
+ * gas on every deposit (the P0 enable-ordering trap). zircuit is the same: it
+ * needs YIELD_IMPL_<CHAIN>_ZIRCUIT and never falls back to the Base Morpho impl
+ * (no Zircuit functions, no receive()). aave/morpho keep the chain-default env.
  */
 export function yieldImplFor(chain: AgenticChainKey, protocol: YieldProtocol): Address | undefined {
   const specific = process.env[`YIELD_IMPL_${chain.toUpperCase()}_${protocol.toUpperCase()}`];
   if (specific && /^0x[0-9a-fA-F]{40}$/.test(specific)) return specific as Address;
-  if (protocol === "lista") return undefined; // fail closed — never the Aave impl
+  if (protocol === "lista" || protocol === "zircuit") return undefined; // fail closed — never the chain-default impl
   return yieldImplAddress(chain);
 }
 
@@ -235,6 +236,9 @@ export async function signYieldAction(p: SignYieldParams): Promise<SignedYieldAc
   // flag pivots NEW deposits to Lista.
   const protocol = p.protocol ?? yieldDepositProtocol(p.chain);
   if (!protocol) throw new Error(`YIELD_NO_PROTOCOL:${p.chain}`);
+  // Zircuit is composer-based + async (request/cancel), not ERC-4626: it has its own
+  // witness types and impl (./zircuit-sign.ts). Never let it fall into the Morpho branch.
+  if (protocol === "zircuit") throw new Error("YIELD_ZIRCUIT_USE_SIGN_ZIRCUIT_ACTION");
   // Settle target: Aave Pool, the curated Morpho vault (Base, USDC-only), or a
   // Lista MoolahVault (BNB ERC-4626). When a marketAddress is supplied (withdraw),
   // it is VALIDATED against the protocol's allowlist, never trusted blindly.
