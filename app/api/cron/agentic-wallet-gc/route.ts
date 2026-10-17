@@ -39,7 +39,7 @@ import { hasActiveEscrowFundedBy } from "@/app/lib/escrow";
 import { aaveTotalPositionValueStrict, aaveSupportedChains } from "@/app/lib/yield/aave";
 import { morphoTotalPositionValueStrict, morphoSupportedChains } from "@/app/lib/yield/morpho";
 import { listaTotalPositionValueStrict, listaConfiguredChains } from "@/app/lib/yield/lista";
-import { zircuitExposureStrict, isZircuitChain } from "@/app/lib/yield/zircuit";
+import { zircuitGcExposureStrict, isZircuitChain } from "@/app/lib/yield/zircuit";
 import { sendOpsAlert } from "@/app/lib/ops-alerts";
 import { requireCronAuth } from "@/app/lib/cron-auth";
 
@@ -212,7 +212,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const listaChains = new Set(listaConfiguredChains());
     // Zircuit is counted UNGATED (whatever its flags say) and includes shares in
     // pending withdraw requests: the keeper pays USDC to this address 14-21 days
-    // after the request, so deleting the key in between strands the payout.
+    // after the request, so deleting the key in between strands the payout. The
+    // GC view also adds the wallet's USDC read at the SAME block, so a payout that
+    // lands between the token-balance check above and this read is still counted.
     const zircuitChains = new Set(["base"].filter(isZircuitChain));
     const allYieldChains = new Set<string>([...aaveChains, ...morphoChains, ...listaChains, ...zircuitChains]);
     let yieldUsd: number | null = null;
@@ -227,7 +229,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           if (aaveChains.has(c)) reads.push(aaveTotalPositionValueStrict(c, record.address));
           if (morphoChains.has(c)) reads.push(morphoTotalPositionValueStrict(c, record.address));
           if (listaChains.has(c)) reads.push(listaTotalPositionValueStrict(c, record.address));
-          if (zircuitChains.has(c)) reads.push(zircuitExposureStrict(c, record.address));
+          if (zircuitChains.has(c)) reads.push(zircuitGcExposureStrict(c, record.address));
           return (await Promise.all(reads)).reduce((s, v) => s + v, 0);
         }),
       );

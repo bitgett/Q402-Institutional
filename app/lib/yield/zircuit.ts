@@ -172,8 +172,20 @@ function client(chain: string) {
 }
 type Client = ReturnType<typeof client>;
 
-async function readShares(c: Client, wallet: Address): Promise<bigint> {
-  return (await c.readContract({ address: ZIRCUIT_BASE_USDC.vault, abi: VAULT_ABI, functionName: "balanceOf", args: [wallet] })) as bigint;
+/** `{ blockNumber }` when pinned, `{}` for latest. */
+const at = (blockNumber?: bigint) => (blockNumber !== undefined ? { blockNumber } : {});
+
+async function readShares(c: Client, wallet: Address, blockNumber?: bigint): Promise<bigint> {
+  return (await c.readContract({
+    address: ZIRCUIT_BASE_USDC.vault, abi: VAULT_ABI, functionName: "balanceOf", args: [wallet], ...at(blockNumber),
+  })) as bigint;
+}
+
+/** The wallet's USDC (the token the keeper pays out in). */
+async function readUsdc(c: Client, wallet: Address, blockNumber?: bigint): Promise<bigint> {
+  return (await c.readContract({
+    address: ZIRCUIT_BASE_USDC.token, abi: VAULT_ABI, functionName: "balanceOf", args: [wallet], ...at(blockNumber),
+  })) as bigint;
 }
 
 async function sharesToAssets(c: Client, shares: bigint, blockNumber?: bigint): Promise<bigint> {
@@ -321,12 +333,14 @@ export const zircuitAdapter: YieldAdapter = {
 // ── Withdrawal queue (chain = source of truth) ──────────────────────────────
 //
 // Pending requests are found by scanning the composer queue from a low-water mark
-// (LWM): every index below it was already processed or canceled when the mark was
-// written, and an entry never returns to pending, so ANY value ever written is a
-// safe scan start. A missing/unreadable mark just means scanning from 0 (the whole
-// queue is ~80 entries today, one multicall). Per-wallet request ids are kept in a
-// KV SET (atomic SADD) only as history hints for processed/canceled rows; every
-// row's status is re-read on-chain.
+// (LWM). The mark is advanced ONLY from FINALIZED-block reads: every index below it
+// was processed or canceled in a finalized block, so (a) a reorg cannot bring an
+// entry below the mark back to pending, and (b) the entry is also finished in every
+// later block, so a scan pinned to any current block can safely start there. A
+// missing/unreadable mark just means scanning from 0 (the whole queue is ~80 entries
+// today, one multicall). Per-wallet request ids are kept in a KV SET (atomic SADD)
+// only as history hints for processed/canceled rows; every row's status is re-read
+// on-chain.
 
 const LWM_KEY = "aw:yield:zircuit:queue-lwm";
 
@@ -348,14 +362,18 @@ interface QueueEntry {
   canceled: boolean;
 }
 
-export async function zircuitQueueLength(chain = "base"): Promise<bigint> {
-  return (await client(chain).readContract({
-    address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueLength", args: [],
+async function readQueueLength(c: Client, blockNumber?: bigint): Promise<bigint> {
+  return (await c.readContract({
+    address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueLength", args: [], ...at(blockNumber),
   })) as bigint;
 }
 
+export async function zircuitQueueLength(chain = "base"): Promise<bigint> {
+  return readQueueLength(client(chain));
+}
+
 /** Read queue entries; THROWS if any read fails (no silent gaps). */
-async function readEntries(c: Client, ids: bigint[]): Promise<QueueEntry[]> {
+async function readEntries(c: Client, ids: bigint[], blockNumber?: bigint): Promise<QueueEntry[]> {
   const out: QueueEntry[] = [];
   for (let i = 0; i < ids.length; i += Number(QUEUE_BATCH)) {
     const batch = ids.slice(i, i + Number(QUEUE_BATCH));
@@ -365,6 +383,7 @@ async function readEntries(c: Client, ids: bigint[]): Promise<QueueEntry[]> {
       contracts: batch.map((id) => ({
         address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueEntry", args: [id],
       } as const)),
+      ...at(blockNumber),
     });
     out.push(...(res as unknown as QueueEntry[]));
   }
@@ -383,21 +402,42 @@ async function readLwm(): Promise<bigint> {
 const isPending = (e: QueueEntry) => !e.fulfilled && !e.canceled;
 const isOwnedBy = (e: QueueEntry, wallet: string) => e.initiator.toLowerCase() === wallet.toLowerCase();
 
-/** Scan [lwm, len) once; returns entries with their ids and advances the mark. */
-async function scanFromLwm(c: Client): Promise<{ id: bigint; e: QueueEntry }[]> {
-  const len = (await c.readContract({
-    address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueLength", args: [],
-  })) as bigint;
+const range = (from: bigint, to: bigint) => {
+  const ids: bigint[] = [];
+  for (let i = from; i < to; i++) ids.push(i);
+  return ids;
+};
+
+/**
+ * Advance the LWM from the FINALIZED block only (see the section comment). Best
+ * effort: it is a scan-start hint, so any failure just leaves the mark where it is.
+ */
+async function advanceLwmFromFinalized(c: Client, start: bigint): Promise<void> {
+  try {
+    const fin = (await c.getBlock({ blockTag: "finalized" })).number;
+    if (fin === null) return;
+    const lenF = await readQueueLength(c, fin);
+    if (lenF <= start) return;
+    const ids = range(start, lenF);
+    const entries = await readEntries(c, ids, fin);
+    const firstPendingF = ids.find((_, i) => isPending(entries[i])) ?? lenF;
+    if (firstPendingF > start) await kv.set(LWM_KEY, firstPendingF.toString());
+  } catch {
+    /* hint only */
+  }
+}
+
+/** Scan [lwm, len) at `blockNumber` (latest when omitted). */
+async function scanFromLwm(c: Client, blockNumber?: bigint): Promise<{ id: bigint; e: QueueEntry }[]> {
+  const len = await readQueueLength(c, blockNumber);
   let start = await readLwm();
   if (start > len) start = 0n; // a corrupt mark falls back to a full scan
-  const ids: bigint[] = [];
-  for (let i = start; i < len; i++) ids.push(i);
-  const entries = await readEntries(c, ids);
+  const ids = range(start, len);
+  const entries = await readEntries(c, ids, blockNumber);
   const rows = ids.map((id, i) => ({ id, e: entries[i] }));
-  const firstPending = rows.find((r) => isPending(r.e))?.id ?? len;
-  if (firstPending > start) {
-    try { await kv.set(LWM_KEY, firstPending.toString()); } catch { /* hint only */ }
-  }
+  // Only worth a finalized read when the head of the scan is already finished: an
+  // entry pending now was also pending at the (earlier) finalized block.
+  if (rows.length > 0 && !isPending(rows[0].e)) await advanceLwmFromFinalized(c, start);
   return rows;
 }
 
@@ -415,8 +455,8 @@ function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: b
   };
 }
 
-async function pendingEntries(c: Client, walletAddress: string): Promise<{ id: bigint; e: QueueEntry }[]> {
-  return (await scanFromLwm(c)).filter((r) => isOwnedBy(r.e, walletAddress) && isPending(r.e));
+async function pendingEntries(c: Client, walletAddress: string, blockNumber?: bigint): Promise<{ id: bigint; e: QueueEntry }[]> {
+  return (await scanFromLwm(c, blockNumber)).filter((r) => isOwnedBy(r.e, walletAddress) && isPending(r.e));
 }
 
 /**
@@ -426,9 +466,10 @@ async function pendingEntries(c: Client, walletAddress: string): Promise<{ id: b
 export async function zircuitPendingRequests(chain: string, walletAddress: string): Promise<YieldWithdrawalRequest[]> {
   if (!zircuitConfiguredChains().includes(chain)) return [];
   const c = client(chain);
+  const block = await c.getBlockNumber();
   const out: YieldWithdrawalRequest[] = [];
-  for (const { id, e } of await pendingEntries(c, walletAddress)) {
-    out.push(requestRow(chain, id, e, await sharesToAssets(c, e.shareAmount)));
+  for (const { id, e } of await pendingEntries(c, walletAddress, block)) {
+    out.push(requestRow(chain, id, e, await sharesToAssets(c, e.shareAmount, block)));
   }
   return out;
 }
@@ -455,19 +496,48 @@ export async function zircuitWithdrawalRequests(chain: string, walletAddress: st
   return [...pending, ...history].sort((a, b) => Number(BigInt(b.requestId) - BigInt(a.requestId)));
 }
 
+/** Shares in the wallet + shares in its pending requests, all read at ONE block. */
+async function exposureSharesAt(c: Client, walletAddress: string, block: bigint): Promise<bigint> {
+  const [shares, pending] = await Promise.all([
+    readShares(c, walletAddress as Address, block),
+    pendingEntries(c, walletAddress, block),
+  ]);
+  return pending.reduce((s, r) => s + r.e.shareAmount, shares);
+}
+
 /**
  * Total Zircuit exposure of the wallet in USDC (human units): shares in the wallet
  * PLUS shares in its pending withdraw requests (they stay in the vault until the
- * keeper pays out). UNGATED and KV-independent: the GC key-delete guard must count
- * Zircuit whatever the flags say. THROWS on RPC failure.
+ * keeper pays out), read at a single block so a cancel (queue -> wallet shares)
+ * cannot fall between two reads. UNGATED and KV-independent. THROWS on RPC failure.
  */
 export async function zircuitExposureStrict(chain: string, walletAddress: string): Promise<number> {
   if (!isZircuitChain(chain)) return 0;
   const c = client(chain);
-  const [shares, pending] = await Promise.all([readShares(c, walletAddress as Address), pendingEntries(c, walletAddress)]);
-  const total = pending.reduce((s, r) => s + r.e.shareAmount, shares);
-  const assets = await sharesToAssets(c, total);
+  const block = await c.getBlockNumber();
+  const assets = await sharesToAssets(c, await exposureSharesAt(c, walletAddress, block), block);
   return Number(formatUnits(assets, ZIRCUIT_BASE_USDC.decimals));
+}
+
+/**
+ * The GC key-delete guard's view: {@link zircuitExposureStrict} PLUS the wallet's
+ * USDC, all at the SAME block. The keeper pays a request by moving queued shares to
+ * USDC in the wallet in one tx, so at any single block the funds are in shares, in
+ * the queue or in wallet USDC, and this sum cannot drop to 0 while a payout lands
+ * between the GC's separate token-balance read and this one. The USDC may also be
+ * counted by the GC's own balance check; over-counting only defers a delete.
+ * UNGATED, KV-independent. THROWS on RPC failure.
+ */
+export async function zircuitGcExposureStrict(chain: string, walletAddress: string): Promise<number> {
+  if (!isZircuitChain(chain)) return 0;
+  const c = client(chain);
+  const block = await c.getBlockNumber();
+  const [shares, usdc] = await Promise.all([
+    exposureSharesAt(c, walletAddress, block),
+    readUsdc(c, walletAddress as Address, block),
+  ]);
+  const assets = await sharesToAssets(c, shares, block);
+  return Number(formatUnits(assets + usdc, ZIRCUIT_BASE_USDC.decimals));
 }
 
 /** Policy (max-allocation) view of {@link zircuitExposureStrict}: 0 until execution

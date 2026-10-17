@@ -6,7 +6,10 @@
  * from the CHAIN, not from KV, and that no read failure turns into a silent "none":
  *
  *  - pending requests + exposure come from a composer queue scan (KV empty is fine)
- *  - the scan low-water mark only ever skips finished entries; a corrupt mark rescans
+ *  - the scan low-water mark only advances over entries finished at the FINALIZED
+ *    block (reorg-safe, and safe for any later pinned block); a corrupt mark rescans
+ *  - the GC view reads shares + queue + wallet USDC at ONE block, so a keeper payout
+ *    can never fall between reads
  *  - any failed entry read THROWS (no silent gaps)
  *  - KV history ids are hints: verified on-chain, foreign/stale ids dropped
  *  - request ids are recorded with an atomic set add (no lost update)
@@ -19,7 +22,11 @@ interface Entry { initiator: string; shareAmount: bigint; fulfilled: boolean; ca
 
 const chain = vi.hoisted(() => ({
   shares: new Map<string, bigint>(),
+  usdc: new Map<string, bigint>(),
   queue: [] as Entry[],
+  /** Queue as of the finalized block; null = same as latest. */
+  finalizedQueue: null as Entry[] | null,
+  failFinalized: false,
   failIds: new Set<bigint>(),
   multicallIds: [] as bigint[][],
   pricePpm: 1_050_000n, // 1 share = 1.05 USDC
@@ -53,20 +60,30 @@ vi.mock("@vercel/kv", () => {
 
 vi.mock("viem", async (importOriginal) => {
   const actual = await importOriginal<typeof import("viem")>();
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const queueAt = (b?: bigint) => (b === 900n && chain.finalizedQueue ? chain.finalizedQueue : chain.queue);
   const fake = {
-    getBlockNumber: async () => 1_000_000n,
-    readContract: async ({ functionName, args }: { functionName: string; args: unknown[] }) => {
-      if (functionName === "balanceOf") return chain.shares.get(String(args[0]).toLowerCase()) ?? 0n;
+    getBlockNumber: async () => 1000n,
+    getBlock: async ({ blockTag }: { blockTag: string }) => {
+      if (blockTag === "finalized" && chain.failFinalized) throw new Error("finalized unavailable");
+      return { number: blockTag === "finalized" ? 900n : 1000n };
+    },
+    readContract: async ({ address, functionName, args, blockNumber }: { address: string; functionName: string; args: unknown[]; blockNumber?: bigint }) => {
+      if (functionName === "balanceOf") {
+        const book = address.toLowerCase() === USDC ? chain.usdc : chain.shares;
+        return book.get(String(args[0]).toLowerCase()) ?? 0n;
+      }
       if (functionName === "convertToAssets") return ((args[0] as bigint) * chain.pricePpm) / 1_000_000n;
-      if (functionName === "getWithdrawalQueueLength") return BigInt(chain.queue.length);
+      if (functionName === "getWithdrawalQueueLength") return BigInt(queueAt(blockNumber).length);
       throw new Error(`unexpected read ${functionName}`);
     },
-    multicall: async ({ contracts }: { contracts: { args: [bigint] }[] }) => {
+    multicall: async ({ contracts, blockNumber }: { contracts: { args: [bigint] }[]; blockNumber?: bigint }) => {
+      const q = queueAt(blockNumber);
       const ids = contracts.map((c) => c.args[0]);
       chain.multicallIds.push(ids);
       return ids.map((id) => {
-        if (chain.failIds.has(id) || id >= BigInt(chain.queue.length)) throw new Error(`entry ${id} read failed`);
-        const e = chain.queue[Number(id)];
+        if (chain.failIds.has(id) || id >= BigInt(q.length)) throw new Error(`entry ${id} read failed`);
+        const e = q[Number(id)];
         return { initiator: e.initiator, shareAmount: e.shareAmount, sendParam: { minAmountLD: e.minAmountLD }, fulfilled: e.fulfilled, canceled: e.canceled };
       });
     },
@@ -79,6 +96,7 @@ import {
   zircuitPendingRequests,
   zircuitWithdrawalRequests,
   zircuitExposureStrict,
+  zircuitGcExposureStrict,
   zircuitTotalPositionValueStrict,
   recordZircuitRequest,
   zircuitAdapter,
@@ -93,7 +111,10 @@ const entry = (initiator: string, shareAmount: bigint, state: "pending" | "proce
 
 beforeEach(() => {
   chain.shares.clear();
+  chain.usdc.clear();
   chain.queue = [];
+  chain.finalizedQueue = null;
+  chain.failFinalized = false;
   chain.failIds.clear();
   chain.multicallIds = [];
   store.map.clear();
@@ -127,6 +148,29 @@ describe("scan low-water mark", () => {
     chain.multicallIds = [];
     await zircuitPendingRequests("base", W);
     expect(chain.multicallIds.flat()).toEqual([2n, 3n]);
+  });
+
+  it("only advances over entries finished at the FINALIZED block (reorg-safe)", async () => {
+    // latest: 0..2 finished, 3 pending. finalized: entry 1 was still pending there
+    // (its processing tx is not final yet and could be reorged out).
+    chain.queue = [entry(OTHER, 1n, "processed"), entry(W, 2_000_000n, "processed"), entry(OTHER, 1n, "canceled"), entry(W, 3_000_000n)];
+    chain.finalizedQueue = [entry(OTHER, 1n, "processed"), entry(W, 2_000_000n), entry(OTHER, 1n, "canceled")];
+    await zircuitPendingRequests("base", W);
+    expect(store.map.get(LWM_KEY)).toBe("1");
+  });
+
+  it("never advances past the finalized queue length (newer entries are not final)", async () => {
+    chain.queue = [entry(OTHER, 1n, "processed"), entry(OTHER, 1n, "processed"), entry(OTHER, 1n, "processed"), entry(W, 1n, "processed")];
+    chain.finalizedQueue = [entry(OTHER, 1n, "processed"), entry(OTHER, 1n, "processed")];
+    await zircuitPendingRequests("base", W);
+    expect(store.map.get(LWM_KEY)).toBe("2");
+  });
+
+  it("a failing finalized read leaves the mark alone and still returns the scan", async () => {
+    chain.queue = [entry(OTHER, 1n, "processed"), entry(W, 2_000_000n)];
+    chain.failFinalized = true;
+    expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["1"]);
+    expect(store.map.has(LWM_KEY)).toBe(false);
   });
 
   it("a mark past the queue end (corrupt) falls back to a full scan", async () => {
@@ -171,6 +215,24 @@ describe("KV history hints", () => {
   it("concurrent records keep every id (atomic set add, no lost update)", async () => {
     await Promise.all([recordZircuitRequest(W, 5), recordZircuitRequest(W, 6), recordZircuitRequest(W, 7)]);
     expect([...(store.sets.get(`aw:yield:zircuit:requests:${W}`) ?? [])].sort()).toEqual(["5", "6", "7"]);
+  });
+});
+
+describe("GC view: one-block snapshot incl. wallet USDC", () => {
+  it("counts queued shares while pending and the USDC once the keeper has paid", async () => {
+    chain.queue = [entry(W, 100_000_000n)];
+    expect(await zircuitGcExposureStrict("base", W)).toBeCloseTo(105, 6);
+    // keeper processes the request: queued shares -> USDC in the wallet, one tx
+    chain.queue = [entry(W, 100_000_000n, "processed")];
+    chain.usdc.set(W, 105_000_000n);
+    expect(await zircuitGcExposureStrict("base", W)).toBeCloseTo(105, 6);
+  });
+
+  it("is ungated (counts before execution is wired)", async () => {
+    __setZircuitExecutionWiredForTests(false);
+    chain.usdc.set(W, 1_000_000n);
+    expect(await zircuitGcExposureStrict("base", W)).toBeCloseTo(1, 6);
+    expect(await zircuitGcExposureStrict("bnb", W)).toBe(0);
   });
 });
 

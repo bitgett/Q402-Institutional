@@ -178,7 +178,7 @@ describe("agentic-wallet GC counts every yield venue before deleting a key", () 
     aave: "aaveTotalPositionValueStrict",
     morpho: "morphoTotalPositionValueStrict",
     lista: "listaTotalPositionValueStrict",
-    zircuit: "zircuitExposureStrict", // ungated, includes pending withdrawals
+    zircuit: "zircuitGcExposureStrict", // ungated, pending withdrawals + same-block USDC
   };
   for (const a of YIELD_ADAPTERS) {
     it(`counts ${a.protocol}`, () => {
