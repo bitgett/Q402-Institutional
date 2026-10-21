@@ -124,6 +124,9 @@ interface YieldSettledMarker {
   amount?: string;
   fingerprint?: string;
   at?: string;
+  /** Zircuit withdraw request: the original response's queued state (action,
+   *  requestId, pending, withdrawal window), so a replay never reads as paid out. */
+  replay?: Record<string, unknown>;
 }
 
 /**
@@ -547,7 +550,7 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
         const priorFp = prior.fingerprint;
         if (priorFp === undefined || priorFp === reqFingerprint) {
           await releaseLock();
-          return NextResponse.json({ status: "ok", idempotent: true, txHash: prior.txHash });
+          return NextResponse.json({ ...(prior.replay ?? {}), status: "ok", idempotent: true, txHash: prior.txHash });
         }
         // Mismatched fingerprint — the client reused an idempotency key for a
         // DIFFERENT operation (action/chain/token/amount). Reject rather than
@@ -832,11 +835,20 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
           }
         : {}),
     };
+    // A queued Zircuit request is NOT a payout: whatever answers a retry (the claim
+    // below, the durable marker) carries the request id and the pending state.
+    const replay = zircuitRequest
+      ? {
+          action: receipt.action, protocol: receipt.protocol, chain, asset: token, amount: settled.amount,
+          pool: settled.pool, requestId: result.requestId, pending: true,
+          withdrawal: receipt.withdrawal, message: receipt.message,
+        }
+      : undefined;
     // Keep the short-lived claim at full TTL so the same fingerprint is
     // blocked from re-firing for the next 30 min (the near-term replay
     // window). This is also our fallback guard if the durable marker write
     // below fails.
-    await kv.set(idemKey, { at: Date.now(), status: "settled", txHash: result.txHash }, { ex: IDEMPOTENCY_TTL_SEC }).catch(() => {});
+    await kv.set(idemKey, { at: Date.now(), status: "settled", txHash: result.txHash, ...(replay ?? {}) }, { ex: IDEMPOTENCY_TTL_SEC }).catch(() => {});
 
     // Durable marker (no TTL) for cross-window replay protection. This must
     // NOT fail silently: if the write fails after an on-chain settlement, a
@@ -856,6 +868,7 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
         amount: settled.amount,
         fingerprint: reqFingerprint,
         at: receipt.at,
+        ...(replay ? { replay } : {}),
       });
       if (!ok) {
         // Re-extend the short-lived claim (the durable guard didn't land, so
@@ -863,7 +876,7 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
         // response and a double-deposit). Best-effort — if KV is fully down
         // even this may fail, but the ops alert below ensures a human reacts.
         await kv
-          .set(idemKey, { at: Date.now(), status: "settled", txHash: result.txHash }, { ex: IDEMPOTENCY_TTL_SEC })
+          .set(idemKey, { at: Date.now(), status: "settled", txHash: result.txHash, ...(replay ?? {}) }, { ex: IDEMPOTENCY_TTL_SEC })
           .catch(() => {});
         await sendOpsAlert(
           `Q402 Yield DURABLE marker write failed (after retries) — wallet ${walletAddr} ` +

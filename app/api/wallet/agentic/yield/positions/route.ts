@@ -144,9 +144,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     asOf: new Date().toISOString(),
   };
 
-  // If EVERY requested chain failed, the payload would otherwise look like
-  // "no positions anywhere" — surface a 503 so the caller knows it's a read
-  // failure, not an empty wallet.
-  const allFailed = unavailableChains.length === chains.length && chains.length > 0 && positions.length === 0;
+  // If NOTHING could be read (every chain had a failed venue, no position came back
+  // and no withdraw-request read succeeded), the payload would otherwise look like
+  // "no positions anywhere": surface a 503 so the caller knows it's a read failure,
+  // not an empty wallet. A request read that worked keeps this a partial 200, so the
+  // pending Zircuit requests (and their cancel) stay visible while another venue is down.
+  const allFailed =
+    unavailableChains.length === chains.length && chains.length > 0 && positions.length === 0 &&
+    requestResults.every((r) => r.requests === null);
   return NextResponse.json(body, { status: allFailed ? 503 : 200 });
 }

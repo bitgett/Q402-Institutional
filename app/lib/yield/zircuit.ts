@@ -344,19 +344,23 @@ export const zircuitAdapter: YieldAdapter = {
 // ── Withdrawal requests (chain = source of truth) ───────────────────────────
 //
 // The impl appends every request id it files to a log in the wallet's OWN storage
-// (ERC-7201 slot ZIRCUIT_REQUESTS_SLOT, see the contract). It is read in ONE eth_call
-// that runs ZircuitRequestLogReader at the wallet's address through a code-only state
-// override (so it sees the wallet's real storage, whatever impl the wallet is
-// delegated to), and each logged entry is then read from the composer queue at the
-// SAME block. The shared queue, which anyone can grow with junk entries, is never
-// scanned. A request whose receipt was lost needs no reconciliation: if it landed,
-// its id is in the log.
+// (ERC-7201 slot ZIRCUIT_REQUESTS_SLOT, see the contract). It is read a page per
+// eth_call by running ZircuitRequestLogReader at the wallet's address through a
+// code-only state override (so it sees the wallet's real storage, whatever impl the
+// wallet is delegated to), and each logged entry is then read from the composer queue
+// at the SAME block. The shared queue, which anyone can grow with junk entries, is
+// never scanned. A request whose receipt was lost needs no reconciliation: if it
+// landed, its id is in the log.
 //
-// The log is append-only, so a per-wallet cursor in KV skips its finished prefix:
-// positions [0, n) were all processed or canceled at FINALIZED block b. It is only
-// written from finalized-block reads and only used by reads pinned at or after b
-// (a lagging RPC node below b reads from 0), so a reorg or a lagging node can never
-// skip a pending request. A missing or unreadable cursor only makes the read longer.
+// The log is append-only, so a per-wallet cursor in KV skips what is already known
+// finished: every log position below `m` was processed or canceled at FINALIZED block
+// `b`, except the request ids in `open` (still pending there, re-checked every read).
+// So an old stuck request does not make every later finished one re-read. The cursor
+// is only written from finalized-block reads and only used by reads pinned at or after
+// `b` (a lagging RPC node below `b` reads from 0), so a reorg or a lagging node can
+// never skip a pending request. A missing or unreadable cursor only makes the read
+// longer; a log too long to read in one go is caught up from the finalized block in
+// bounded steps, one per read, until it fits.
 
 /** ERC-7201 slot of the impl's request log: length here, ids at keccak256(slot) + i.
  *  MUST equal ZIRCUIT_REQUESTS_SLOT in the contract (pinned by the drift test). */
@@ -364,19 +368,24 @@ export const ZIRCUIT_REQUESTS_SLOT: Hex = "0x7d40f453dc13f44d97e9b17ba69e79984fd
 
 /** Runtime of contracts/yield/ZircuitRequestLogReader.sol (solc 0.8.20, optimizer 200,
  *  london, bytecodeHash none). Never deployed; pinned to the source by the drift test. */
-export const ZIRCUIT_LOG_READER_RUNTIME: Hex = "0x608060405234801561001057600080fd5b506004361061002b5760003560e01c8063ed2e5a9714610030575b600080fd5b61004361003e366004610158565b61005a565b604051610051929190610171565b60405180910390f35b7f7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b008054906060908284111561008d578293505b61009784846101d5565b67ffffffffffffffff8111156100af576100af6101ee565b6040519080825280602002602001820160405280156100d8578160200160208202803683370190505b5091506000816040516020016100f091815260200190565b60408051601f1981840301815291905280516020909101209050845b848110156101505781810154808561012489856101d5565b8151811061013457610134610204565b6020908102919091010152506101498161021a565b905061010c565b505050915091565b60006020828403121561016a57600080fd5b5035919050565b6000604082018483526020604081850152818551808452606086019150828701935060005b818110156101b257845183529383019391830191600101610196565b5090979650505050505050565b634e487b7160e01b600052601160045260246000fd5b818103818111156101e8576101e86101bf565b92915050565b634e487b7160e01b600052604160045260246000fd5b634e487b7160e01b600052603260045260246000fd5b60006001820161022c5761022c6101bf565b506001019056fea164736f6c6343000814000a";
+export const ZIRCUIT_LOG_READER_RUNTIME: Hex = "0x608060405234801561001057600080fd5b506004361061002b5760003560e01c80637508099714610030575b600080fd5b61004361003e36600461017f565b61005a565b6040516100519291906101a1565b60405180910390f35b7f7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b008054906060908285111561008d578294505b60008461009a8786610205565b116100a557836100af565b6100af858761021e565b90506100bb8682610205565b67ffffffffffffffff8111156100d3576100d3610231565b6040519080825280602002602001820160405280156100fc578160200160208202803683370190505b50925060008260405160200161011491815260200190565b60408051601f1981840301815291905280516020909101209050865b82811015610174578181015480866101488b85610205565b8151811061015857610158610247565b60209081029190910101525061016d8161025d565b9050610130565b505050509250929050565b6000806040838503121561019257600080fd5b50508035926020909101359150565b6000604082018483526020604081850152818551808452606086019150828701935060005b818110156101e2578451835293830193918301916001016101c6565b5090979650505050505050565b634e487b7160e01b600052601160045260246000fd5b81810381811115610218576102186101ef565b92915050565b80820180821115610218576102186101ef565b634e487b7160e01b600052604160045260246000fd5b634e487b7160e01b600052603260045260246000fd5b60006001820161026f5761026f6101ef565b506001019056fea164736f6c6343000814000a";
 
 const LOG_READER_ABI = [
   {
     type: "function", name: "read", stateMutability: "view",
-    inputs: [{ name: "from", type: "uint256" }],
+    inputs: [{ name: "from", type: "uint256" }, { name: "limit", type: "uint256" }],
     outputs: [{ name: "length", type: "uint256" }, { name: "ids", type: "uint256[]" }],
   },
 ] as const;
 
-/** More unfinished log entries than this are refused (fail closed) rather than read.
- *  Only the wallet's own requests land in the log, and the cursor drops finished ones. */
-const MAX_REQUESTS_READ = 1_000;
+/** Log ids per reader call. */
+const LOG_PAGE = 500n;
+/** Pages one read may take past the cursor; a longer suffix is caught up first. */
+const MAX_READ_PAGES = 4;
+/** Pages one catch-up step may take (from the finalized block). */
+const CATCH_UP_PAGES = 4;
+/** More PENDING requests than this are refused (fail closed) rather than read. */
+const MAX_UNFINISHED = 1_000;
 /** Finished rows before the cursor still shown as history. */
 const HISTORY_ROWS = 10n;
 
@@ -395,23 +404,70 @@ interface WalletRequest {
   e: QueueEntry;
 }
 
+/** Every log position below `m` finished at finalized block `b`, except the ids in `open`. */
+interface Cursor {
+  m: bigint;
+  b: bigint;
+  open: bigint[];
+}
+
+const NO_CURSOR: Cursor = { m: 0n, b: 0n, open: [] };
+
 const isPending = (e: QueueEntry) => !e.fulfilled && !e.canceled;
 const isOwnedBy = (e: QueueEntry, wallet: string) => e.initiator.toLowerCase() === wallet.toLowerCase();
 
-/** Log ids at positions [from, length) at `blockNumber`, in one call. THROWS on RPC
- *  failure, and on an empty or malformed result (never "no requests"). */
-async function readRequestLog(c: Client, wallet: Address, blockNumber: bigint, from: bigint): Promise<{ length: bigint; ids: bigint[] }> {
+class RequestLogTooLong extends Error {
+  constructor(n: bigint | number) {
+    super(`ZIRCUIT_REQUEST_LOG_TOO_LONG:${n}`);
+  }
+}
+
+/** Log ids at positions [from, from + limit) at `blockNumber`, in one call. THROWS on
+ *  RPC failure, and on an empty or malformed result (never "no requests"). */
+async function readRequestLog(
+  c: Client, wallet: Address, blockNumber: bigint, from: bigint, limit: bigint,
+): Promise<{ length: bigint; ids: bigint[] }> {
   const { data } = await c.call({
     to: wallet,
-    data: encodeFunctionData({ abi: LOG_READER_ABI, functionName: "read", args: [from] }),
+    data: encodeFunctionData({ abi: LOG_READER_ABI, functionName: "read", args: [from, limit] }),
     blockNumber,
     stateOverride: [{ address: wallet, code: ZIRCUIT_LOG_READER_RUNTIME }],
   });
   if (!data || data === "0x") throw new Error("ZIRCUIT_REQUEST_LOG_UNREADABLE");
   const [length, ids] = decodeFunctionResult({ abi: LOG_READER_ABI, functionName: "read", data });
   const start = from < length ? from : length;
-  if (BigInt(ids.length) !== length - start) throw new Error("ZIRCUIT_REQUEST_LOG_UNREADABLE");
+  const end = length - start > limit ? start + limit : length;
+  if (BigInt(ids.length) !== end - start) throw new Error("ZIRCUIT_REQUEST_LOG_UNREADABLE");
   return { length, ids: [...ids] };
+}
+
+const CURSOR_CORRUPT = "ZIRCUIT_REQUEST_CURSOR_CORRUPT";
+
+/**
+ * The cursor's open ids plus the log suffix from position `m`, at `blockNumber`, in at
+ * most `maxPages` pages; `end` is the position read up to. A longer suffix THROWS
+ * RequestLogTooLong, or with `partial` returns what fit. THROWS CURSOR_CORRUPT when
+ * `m` is past the log end.
+ */
+async function collectIds(
+  c: Client, wallet: Address, blockNumber: bigint, cur: Cursor, maxPages: number, partial = false,
+): Promise<{ ids: bigint[]; end: bigint }> {
+  const ids = [...cur.open];
+  let from = cur.m;
+  let length: bigint | null = null;
+  for (let page = 0; length === null || from < length; page++) {
+    if (page >= maxPages) {
+      if (partial) break;
+      throw new RequestLogTooLong((length ?? 0n) - cur.m);
+    }
+    const r = await readRequestLog(c, wallet, blockNumber, from, LOG_PAGE);
+    if (length === null && cur.m > r.length) throw new Error(CURSOR_CORRUPT);
+    length = r.length;
+    ids.push(...r.ids);
+    from += BigInt(r.ids.length);
+    if (r.ids.length === 0) break;
+  }
+  return { ids: [...new Set(ids)], end: from };
 }
 
 /** Read queue entries; THROWS if any read fails (no silent gaps). */
@@ -432,13 +488,13 @@ async function readEntries(c: Client, ids: bigint[], blockNumber: bigint): Promi
   return out;
 }
 
-/** The wallet's cursor `{ n, b }`, or null (none, unreadable, or malformed). */
-async function readCursor(walletAddress: string): Promise<{ n: bigint; b: bigint } | null> {
+/** The wallet's cursor, or null (none, unreadable, or malformed). */
+async function readCursor(walletAddress: string): Promise<Cursor | null> {
   try {
     const v = await kv.get<unknown>(cursorKey(walletAddress));
-    if (v && typeof v === "object" && "n" in v && "b" in v) {
-      const o = v as { n: string | number; b: string | number };
-      return { n: BigInt(o.n), b: BigInt(o.b) };
+    if (v && typeof v === "object" && "m" in v && "b" in v && "open" in v && Array.isArray((v as { open: unknown }).open)) {
+      const o = v as { m: string | number; b: string | number; open: (string | number)[] };
+      return { m: BigInt(o.m), b: BigInt(o.b), open: o.open.map((x) => BigInt(x)) };
     }
   } catch {
     /* a KV miss only makes the read longer, never wrong */
@@ -447,54 +503,85 @@ async function readCursor(walletAddress: string): Promise<{ n: bigint; b: bigint
 }
 
 /**
- * Move the cursor past the entries finished at the FINALIZED block. `start` is the
- * cursor in use (valid from block `startBlock`). Best effort: any failure leaves the
- * cursor where it is.
+ * One catch-up step from the FINALIZED block: re-check the open ids, scan up to
+ * CATCH_UP_PAGES of the log past `m`, and keep only the still-pending ids open.
+ * `cur` must be valid at the finalized block (its `b` at or below it). Returns the
+ * new cursor, or null when nothing moved or anything failed (best effort).
  */
-async function advanceCursor(c: Client, walletAddress: string, start: bigint, startBlock: bigint): Promise<void> {
+async function advanceCursor(c: Client, walletAddress: string, cur: Cursor): Promise<Cursor | null> {
   try {
     const fin = (await c.getBlock({ blockTag: "finalized" })).number;
-    if (fin === null || fin < startBlock) return; // the prefix in use is not known finished at `fin`
-    const { ids } = await readRequestLog(c, walletAddress as Address, fin, start);
-    const head = ids.slice(0, MAX_REQUESTS_READ);
-    if (head.length === 0) return;
-    const entries = await readEntries(c, head, fin);
-    let k = 0;
-    // A row the wallet did not initiate is not its funds: skippable like a finished one.
-    while (k < entries.length && (!isPending(entries[k]) || !isOwnedBy(entries[k], walletAddress))) k++;
-    if (k > 0) await kv.set(cursorKey(walletAddress), { n: (start + BigInt(k)).toString(), b: fin.toString() });
+    if (fin === null || fin < cur.b) return null; // the cursor in use is not known at `fin`
+    const read = await collectIds(c, walletAddress as Address, fin, cur, CATCH_UP_PAGES, true);
+    const entries = await readEntries(c, read.ids, fin);
+    // A row the wallet did not initiate is not its funds: dropped like a finished one.
+    const open = read.ids.filter((_, i) => isPending(entries[i]) && isOwnedBy(entries[i], walletAddress));
+    if (read.end === cur.m && open.length === cur.open.length) return null;
+    const next: Cursor = { m: read.end, b: fin, open };
+    await kv.set(cursorKey(walletAddress), { m: next.m.toString(), b: next.b.toString(), open: open.map(String) });
+    return next;
   } catch {
-    /* hint only */
+    return null; // hint only
   }
 }
 
 /**
- * The wallet's logged requests from the cursor on (plus `historyBack` finished rows
- * before it), each with its queue entry, all read at `blockNumber`. A row the wallet
- * did not initiate is dropped (defense in depth: the impl logs an id only after
- * reading its entry back). THROWS on RPC failure.
+ * The wallet's not-yet-finished logged requests (the cursor's open ids plus the log
+ * past it), each with its queue entry, all read at `blockNumber`, plus up to
+ * `historyBack` finished rows just before the cursor for display. A row the wallet did
+ * not initiate is dropped (defense in depth: the impl logs an id only after reading
+ * its entry back). THROWS on RPC failure, and while a long log is still being caught
+ * up (each such read moves the cursor one step).
  */
-async function walletRequestsAt(
-  c: Client, walletAddress: string, blockNumber: bigint, historyBack = 0n, ignoreCursor = false,
-): Promise<WalletRequest[]> {
-  const cursor = ignoreCursor ? null : await readCursor(walletAddress);
-  // Use the cursor only at a block at or after the finalized block it came from.
-  const usable = cursor !== null && blockNumber >= cursor.b;
-  const n = usable ? cursor.n : 0n;
-  const from = n > historyBack ? n - historyBack : 0n;
-  const { length, ids } = await readRequestLog(c, walletAddress as Address, blockNumber, from);
-  if (n > length) {
-    // A cursor past the log end is corrupt: read the whole log instead.
-    return walletRequestsAt(c, walletAddress, blockNumber, historyBack, true);
+async function walletRequestsAt(c: Client, walletAddress: string, blockNumber: bigint, historyBack = 0n): Promise<WalletRequest[]> {
+  const wallet = walletAddress as Address;
+  const stored = await readCursor(walletAddress);
+  // Use the cursor only at a block at or after the finalized block it came from. A read
+  // pinned below it (lagging node) reads from 0 and never writes the cursor back.
+  const lagging = stored !== null && blockNumber < stored.b;
+  let caughtUp = false;
+  const attempt = async (from: Cursor) => {
+    try {
+      return { cur: from, read: await collectIds(c, wallet, blockNumber, from, MAX_READ_PAGES) };
+    } catch (e) {
+      if (!(e instanceof RequestLogTooLong) || lagging) throw e;
+      // Too long to read in one go: one finalized catch-up step, then read again.
+      const moved = await advanceCursor(c, walletAddress, from);
+      if (!moved || blockNumber < moved.b) throw e;
+      caughtUp = true;
+      return { cur: moved, read: await collectIds(c, wallet, blockNumber, moved, MAX_READ_PAGES) };
+    }
+  };
+  let got: { cur: Cursor; read: { ids: bigint[]; end: bigint } };
+  try {
+    got = await attempt(stored && !lagging ? stored : NO_CURSOR);
+  } catch (e) {
+    if (!(e instanceof Error && e.message === CURSOR_CORRUPT)) throw e;
+    got = await attempt(NO_CURSOR); // a cursor past the log end is corrupt: start over
   }
-  if (ids.length > MAX_REQUESTS_READ + Number(historyBack)) throw new Error(`ZIRCUIT_REQUEST_LOG_TOO_LONG:${ids.length}`);
-  const entries = ids.length ? await readEntries(c, ids, blockNumber) : [];
-  const rows = ids.map((id, i) => ({ pos: from + BigInt(i), id, e: entries[i] }));
-  // Only worth a finalized read when the first row at the cursor is already finished:
-  // a row pending now was also pending at the (earlier) finalized block.
-  const atCursor = rows.find((r) => r.pos === n);
-  if (atCursor && !isPending(atCursor.e)) await advanceCursor(c, walletAddress, n, usable ? cursor.b : 0n);
-  return rows.filter((r) => isOwnedBy(r.e, walletAddress)).map(({ id, e }) => ({ id, e }));
+  const { cur, read } = got;
+  const entries = read.ids.length ? await readEntries(c, read.ids, blockNumber) : [];
+  const rows = read.ids.map((id, i) => ({ id, e: entries[i] }));
+  const owned = rows.filter((r) => isOwnedBy(r.e, walletAddress));
+  const unfinished = owned.filter((r) => isPending(r.e)).length;
+  if (unfinished > MAX_UNFINISHED) throw new RequestLogTooLong(unfinished);
+  // Something finished since the cursor was written: worth a finalized step. A row
+  // pending now was also pending at the (earlier) finalized block.
+  if (!caughtUp && !lagging && rows.some((r) => !isPending(r.e) || !isOwnedBy(r.e, walletAddress))) {
+    await advanceCursor(c, walletAddress, cur);
+  }
+  let history: WalletRequest[] = [];
+  // Open ids below the cursor are already in `read`; reach back far enough that
+  // `historyBack` FINISHED rows remain after dropping them.
+  const back = historyBack + BigInt(cur.open.length);
+  const histStart = cur.m > back ? cur.m - back : 0n;
+  if (historyBack > 0n && cur.m > histStart) {
+    const { ids } = await readRequestLog(c, wallet, blockNumber, histStart, cur.m - histStart);
+    const done = ids.filter((id) => !read.ids.includes(id));
+    const hEntries = done.length ? await readEntries(c, done, blockNumber) : [];
+    history = done.map((id, i) => ({ id, e: hEntries[i] })).filter((r) => isOwnedBy(r.e, walletAddress));
+  }
+  return [...owned, ...history];
 }
 
 function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: bigint, processable?: boolean): YieldWithdrawalRequest {
@@ -547,7 +634,11 @@ export async function zircuitWithdrawalRequests(chain: string, walletAddress: st
   const block = await c.getBlockNumber();
   const reqs = await walletRequestsAt(c, walletAddress, block, HISTORY_ROWS);
   const pending = await pendingRows(c, chain, reqs, block);
-  const history = reqs.filter((r) => !isPending(r.e)).map((r) => requestRow(chain, r.id, r.e, 0n));
+  const history = reqs
+    .filter((r) => !isPending(r.e))
+    .sort((a, b) => Number(b.id - a.id))
+    .slice(0, Number(HISTORY_ROWS))
+    .map((r) => requestRow(chain, r.id, r.e, 0n));
   return [...pending, ...history].sort((a, b) => Number(BigInt(b.requestId) - BigInt(a.requestId)));
 }
 

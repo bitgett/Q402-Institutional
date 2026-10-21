@@ -83,8 +83,8 @@ const readerOut = JSON.parse(solc.compile(JSON.stringify({
 const READER = `0x${readerOut.contracts["ZircuitRequestLogReader.sol"].ZircuitRequestLogReader.evm.deployedBytecode.object}`;
 const embedded = readFileSync(new URL("../app/lib/yield/zircuit.ts", import.meta.url), "utf8").match(/ZIRCUIT_LOG_READER_RUNTIME: Hex = "(0x[0-9a-f]+)"/)?.[1];
 if (embedded !== READER) { console.error("app/lib/yield/zircuit.ts ZIRCUIT_LOG_READER_RUNTIME != compiled reader"); process.exit(1); }
-const READER_ABI = parseAbi(["function read(uint256 from) view returns (uint256 length, uint256[] ids)"]);
-const readerCall = (to, from = 0n) => ({ from: facilitator, to, data: encodeFunctionData({ abi: READER_ABI, functionName: "read", args: [from] }) });
+const READER_ABI = parseAbi(["function read(uint256 from, uint256 limit) view returns (uint256 length, uint256[] ids)"]);
+const readerCall = (to, from = 0n, limit = 500n) => ({ from: facilitator, to, data: encodeFunctionData({ abi: READER_ABI, functionName: "read", args: [from, limit] }) });
 const readerOutput = (cr) => String(decodeFunctionResult({ abi: READER_ABI, functionName: "read", data: cr.returnData }));
 
 const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "function allowance(address,address) view returns (uint256)"]);
@@ -288,9 +288,13 @@ console.log("\nE: request-log storage layout");
   }, {
     stateOverrides: { [probe]: { code: READER } },
     calls: [readerCall(probe, 1n)],
+  }, {
+    stateOverrides: { [probe]: { code: READER } },
+    calls: [readerCall(probe, 0n, 1n)],
   }]);
   expect("ids at the off-chain slots", ids(e[0]), "7,1234");
   expect("reader from position 1", readerOutput(e[1]), "2,1234");
+  expect("reader page of 1 from position 0", readerOutput(e[2]), "2,7");
 }
 
 console.log("\nF: relay RPC applies the authorization list in eth_estimateGas");

@@ -10,8 +10,9 @@
  *    eth_call (ZircuitRequestLogReader via a state override), then each entry from
  *    the composer queue; junk entries others add to the shared queue are never read
  *  - every read of one view is pinned to ONE block
- *  - a per-wallet cursor skips the finished prefix of the log; it only advances over
- *    entries finished at the FINALIZED block and is ignored below that block
+ *  - a per-wallet cursor skips what is known finished (positions below m, except its
+ *    open ids); it only advances from the FINALIZED block, is ignored below that
+ *    block, and catches a long log up in bounded steps instead of locking it out
  *  - the GC view adds wallet USDC at that block, so a keeper payout can never fall
  *    between reads
  *  - any failed or empty read THROWS; too many unfinished entries are refused; a
@@ -66,7 +67,7 @@ vi.mock("@vercel/kv", () => {
 vi.mock("viem", async (importOriginal) => {
   const actual = await importOriginal<typeof import("viem")>();
   const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-  const READER_ABI = actual.parseAbi(["function read(uint256 from) view returns (uint256 length, uint256[] ids)"]);
+  const READER_ABI = actual.parseAbi(["function read(uint256 from, uint256 limit) view returns (uint256 length, uint256[] ids)"]);
   const queueAt = (b?: bigint) => (b === 900n && chain.finalizedQueue ? chain.finalizedQueue : chain.queue);
   const logsAt = (b?: bigint) => (b === 900n && chain.finalizedLogs ? chain.finalizedLogs : chain.logs);
   const fake = {
@@ -81,11 +82,12 @@ vi.mock("viem", async (importOriginal) => {
       const overridden = stateOverride?.some((o) => o.address.toLowerCase() === to.toLowerCase() && o.code && o.code.length > 2);
       if (!overridden || chain.ignoreOverride) return { data: undefined };
       const { args } = actual.decodeFunctionData({ abi: READER_ABI, data });
-      const from = args[0] as bigint;
+      const [from, limit] = args as [bigint, bigint];
       chain.readerFrom.push(from);
       const log = logsAt(blockNumber).get(to.toLowerCase()) ?? [];
       const start = from < BigInt(log.length) ? Number(from) : log.length;
-      return { data: actual.encodeFunctionResult({ abi: READER_ABI, functionName: "read", result: [BigInt(log.length), log.slice(start)] }) };
+      const end = Math.min(log.length, start + Number(limit));
+      return { data: actual.encodeFunctionResult({ abi: READER_ABI, functionName: "read", result: [BigInt(log.length), log.slice(start, end)] }) };
     },
     readContract: async ({ address, functionName, args, blockNumber }: { address: string; functionName: string; args: unknown[]; blockNumber?: bigint }) => {
       chain.readBlocks.push(blockNumber);
@@ -235,8 +237,10 @@ describe("one block", () => {
     chain.shares.set(W, 1_000_000n);
     chain.head = 1234n;
     await zircuitGcExposureStrict("base", W);
-    expect(chain.readBlocks.length).toBeGreaterThan(3);
-    expect(new Set(chain.readBlocks)).toEqual(new Set([1234n]));
+    // Block 900 reads are the cursor's own finalized step (entry 1 is finished), not the view.
+    const viewReads = chain.readBlocks.filter((b) => b !== 900n);
+    expect(viewReads.length).toBeGreaterThan(3);
+    expect(new Set(viewReads)).toEqual(new Set([1234n]));
   });
 });
 
@@ -262,7 +266,7 @@ describe("no silent gaps", () => {
     await expect(zircuitGcExposureStrict("base", W)).rejects.toThrow("ZIRCUIT_REQUEST_LOG_UNREADABLE");
   });
 
-  it("too many unfinished entries are refused (fail closed) instead of read", async () => {
+  it("more than 1000 PENDING requests are refused (fail closed)", async () => {
     for (let i = 0; i < 1_001; i++) file(entry(W, 1n));
     await expect(zircuitGcExposureStrict("base", W)).rejects.toThrow("ZIRCUIT_REQUEST_LOG_TOO_LONG");
   });
@@ -276,7 +280,7 @@ describe("no silent gaps", () => {
 
   it("KV down changes nothing but the read length: requests and exposure still come back", async () => {
     file(entry(W, 1_000_000n, "processed"), entry(W, 2_000_000n));
-    store.map.set(CURSOR, { n: "1", b: "900" });
+    store.map.set(CURSOR, { m: "1", b: "900", open: [] });
     store.fail = true;
     expect(await zircuitExposureStrict("base", W)).toBeCloseTo(2.1, 6);
     expect(await zircuitGcExposureStrict("base", W)).toBeCloseTo(2.1, 6);
@@ -285,59 +289,64 @@ describe("no silent gaps", () => {
   });
 });
 
-describe("per-wallet cursor over the finished prefix", () => {
-  it("advances to the first pending entry, and the next read starts there", async () => {
+describe("per-wallet cursor", () => {
+  const cursor = () => store.map.get(CURSOR);
+
+  it("moves past finished rows and keeps the pending ones open; the next read starts there", async () => {
     file(entry(W, 1n, "processed"), entry(W, 1n, "canceled"), entry(W, 2_000_000n), entry(W, 1n, "processed"));
     await zircuitPendingRequests("base", W);
-    expect(store.map.get(CURSOR)).toEqual({ n: "2", b: "900" });
+    expect(cursor()).toEqual({ m: "4", b: "900", open: ["2"] });
     chain.multicallIds = [];
     chain.readerFrom = [];
     expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["2"]);
-    expect(chain.readerFrom).toEqual([2n]);
-    expect(chain.multicallIds.flat()).toEqual([2n, 3n]);
+    expect(chain.readerFrom).toEqual([4n]);
+    expect(chain.multicallIds.flat()).toEqual([2n]); // only the open id is re-read
   });
 
-  it("only advances over entries finished at the FINALIZED block (reorg-safe)", async () => {
+  it("only moves over entries finished at the FINALIZED block (reorg-safe)", async () => {
     file(entry(W, 1n, "processed"), entry(W, 2_000_000n), entry(W, 3_000_000n));
     snapshotFinalized();
     chain.queue[1] = entry(W, 2_000_000n, "processed"); // processed after the finalized block
     await zircuitPendingRequests("base", W);
-    expect(store.map.get(CURSOR)).toEqual({ n: "1", b: "900" });
+    expect(cursor()).toEqual({ m: "3", b: "900", open: ["1", "2"] });
   });
 
-  it("never advances past the finalized log (newer requests are not final)", async () => {
+  it("never moves past the finalized log (newer requests are not final)", async () => {
     file(entry(W, 1n, "processed"), entry(W, 1n, "processed"));
     snapshotFinalized();
     file(entry(W, 1n, "processed"));
     await zircuitPendingRequests("base", W);
-    expect(store.map.get(CURSOR)).toEqual({ n: "2", b: "900" });
+    expect(cursor()).toEqual({ m: "2", b: "900", open: [] });
   });
 
-  it("a read pinned below the cursor's finalized block ignores it (lagging RPC node)", async () => {
+  it("a read pinned below the cursor's finalized block ignores it and never writes it", async () => {
     file(entry(W, 1n, "processed"), entry(W, 2_000_000n));
-    store.map.set(CURSOR, { n: "2", b: "900" });
+    store.map.set(CURSOR, { m: "2", b: "900", open: [] });
     chain.head = 850n;
     expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["1"]);
     expect(chain.readerFrom[0]).toBe(0n);
+    expect(cursor()).toEqual({ m: "2", b: "900", open: [] });
   });
 
   it("a cursor past the log end (corrupt) falls back to the whole log", async () => {
     file(entry(W, 2_000_000n));
-    store.map.set(CURSOR, { n: "999", b: "900" });
+    store.map.set(CURSOR, { m: "999", b: "900", open: [] });
     expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["0"]);
   });
 
-  it("a malformed cursor is ignored", async () => {
+  it("a malformed or old-format cursor is ignored", async () => {
     file(entry(W, 2_000_000n));
-    store.map.set(CURSOR, "2");
+    store.map.set(CURSOR, { n: "2", b: "900" });
     expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["0"]);
   });
 
-  it("a stuck pending request holds the cursor; finished rows after it are still read", async () => {
+  it("an old stuck request stays open while the finished rows after it are skipped", async () => {
     file(entry(W, 1n, "processed"), entry(W, 3_000_000n), entry(W, 1n, "processed"), entry(W, 1n, "canceled"));
     await zircuitPendingRequests("base", W);
-    expect(store.map.get(CURSOR)).toEqual({ n: "1", b: "900" });
+    expect(cursor()).toEqual({ m: "4", b: "900", open: ["1"] });
+    chain.multicallIds = [];
     expect(await zircuitExposureStrict("base", W)).toBeCloseTo(3.15, 6);
+    expect(chain.multicallIds.flat()).toEqual([1n]);
   });
 
   it("a failing finalized read leaves the cursor alone and still returns the read", async () => {
@@ -350,8 +359,8 @@ describe("per-wallet cursor over the finished prefix", () => {
   it("history still shows the most recent finished rows before the cursor", async () => {
     for (let i = 0; i < 15; i++) file(entry(W, 1n, "processed"));
     file(entry(W, 2_000_000n));
-    await zircuitPendingRequests("base", W); // cursor -> 15
-    expect(store.map.get(CURSOR)).toEqual({ n: "15", b: "900" });
+    await zircuitPendingRequests("base", W);
+    expect(cursor()).toEqual({ m: "16", b: "900", open: ["15"] });
     const rows = await zircuitWithdrawalRequests("base", W);
     expect(rows[0]).toMatchObject({ requestId: "15", status: "pending" });
     expect(rows.slice(1).map((r) => r.requestId)).toEqual(["14", "13", "12", "11", "10", "9", "8", "7", "6", "5"]);
@@ -360,8 +369,50 @@ describe("per-wallet cursor over the finished prefix", () => {
   it("finished rows don't count against the cap once the cursor is past them", async () => {
     for (let i = 0; i < 1_200; i++) file(entry(W, 1n, "processed"));
     file(entry(W, 2_000_000n));
-    store.map.set(CURSOR, { n: "1200", b: "900" });
+    store.map.set(CURSOR, { m: "1200", b: "900", open: [] });
     expect(await zircuitGcExposureStrict("base", W)).toBeCloseTo(2.1, 6);
+  });
+});
+
+describe("long logs recover instead of locking out (Codex 10-21)", () => {
+  const cursor = () => store.map.get(CURSOR);
+
+  it("1200 finished + 1 pending with NO cursor reads fine and builds the cursor", async () => {
+    for (let i = 0; i < 1_200; i++) file(entry(W, 1n, "processed"));
+    file(entry(W, 2_000_000n));
+    expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["1200"]);
+    expect(cursor()).toEqual({ m: "1201", b: "900", open: ["1200"] });
+    chain.multicallIds = [];
+    await zircuitPendingRequests("base", W);
+    expect(chain.multicallIds.flat()).toEqual([1200n]);
+  });
+
+  it("a pending request followed by 1000 finished: canceling it clears the cursor's open list", async () => {
+    file(entry(W, 2_000_000n));
+    for (let i = 0; i < 1_000; i++) file(entry(W, 1n, "processed"));
+    expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["0"]);
+    expect(cursor()).toEqual({ m: "1001", b: "900", open: ["0"] });
+    chain.queue[0] = entry(W, 2_000_000n, "canceled");
+    expect(await zircuitPendingRequests("base", W)).toEqual([]);
+    expect(cursor()).toEqual({ m: "1001", b: "900", open: [] });
+  });
+
+  it("a log too long for one read is caught up in bounded steps until it reads", async () => {
+    for (let i = 0; i < 5_000; i++) file(entry(W, 1n, "processed"));
+    file(entry(W, 2_000_000n));
+    // first read: one catch-up step (2000 rows), still too long, so it throws and keeps the progress
+    await expect(zircuitPendingRequests("base", W)).rejects.toThrow("ZIRCUIT_REQUEST_LOG_TOO_LONG");
+    expect(cursor()).toMatchObject({ m: "2000", open: [] });
+    // second read: another step, then the rest fits
+    expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["5000"]);
+    expect(await zircuitExposureStrict("base", W)).toBeCloseTo(2.1, 6);
+  });
+
+  it("no finalized block (catch-up impossible) keeps failing closed, never reads as empty", async () => {
+    for (let i = 0; i < 2_500; i++) file(entry(W, 1n, "processed"));
+    file(entry(W, 2_000_000n));
+    chain.failFinalized = true;
+    await expect(zircuitGcExposureStrict("base", W)).rejects.toThrow("ZIRCUIT_REQUEST_LOG_TOO_LONG");
   });
 });
 

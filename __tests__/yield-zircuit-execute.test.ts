@@ -16,6 +16,8 @@
  *     "already processed" to 409
  *   - a Zircuit settle that reverted in the preflight (never broadcast) refunds the
  *     daily op slot; an on-chain revert does not
+ *   - a replayed withdraw request (same idempotency key) answers with the original
+ *     queued state, never as a payout (Codex 10-21)
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
@@ -325,6 +327,41 @@ describe("preflight revert (never broadcast)", () => {
     const res = await handleYieldAction(req("/x", { ...signed, chain: "base", token: "USDC", amount: "10" }), "withdraw");
     expect(res.status).toBe(502);
     expect(refundYieldOpBudget).not.toHaveBeenCalled();
+  });
+});
+
+describe("replay of a queued withdraw request (Codex 10-21)", () => {
+  const ZPOS = { protocol: "zircuit", chain: "base", asset: "USDC", balance: "25", marketAddress: "0x03067bbD0d41E3Fe4A0bb6ca67c99e7352Da4CAE" };
+
+  it("the durable-marker replay keeps action, pending, requestId and the window", async () => {
+    listAllPositionsStrict.mockResolvedValue([ZPOS]);
+    settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xreq", blockNumber: 3n, requestId: "42" });
+    const body = { ...signed, chain: "base", token: "USDC", amount: "10", idempotencyKey: "audit-replay-1021" };
+    const first = await (await handleYieldAction(req("/x", body), "withdraw")).json();
+    expect(first).toMatchObject({ pending: true, action: "yield_withdraw_request", requestId: "42" });
+    const second = await handleYieldAction(req("/x", body), "withdraw");
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({
+      status: "ok", idempotent: true, txHash: "0xreq",
+      action: "yield_withdraw_request", protocol: "zircuit", pending: true, requestId: "42",
+      withdrawal: { mode: "queued", typicalDays: 1, maxDays: 14 },
+    });
+    expect(settleZircuitAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("the short-lived claim also carries the request id and pending state", async () => {
+    listAllPositionsStrict.mockResolvedValue([ZPOS]);
+    settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xreq", blockNumber: 3n, requestId: "43" });
+    await handleYieldAction(req("/x", { ...signed, chain: "base", token: "USDC", amount: "10" }), "withdraw");
+    const claim = [...store.entries()].find(([k]) => k.startsWith("aw:yield:idem:"))?.[1] as Record<string, unknown>;
+    expect(claim).toMatchObject({ status: "settled", txHash: "0xreq", requestId: "43", pending: true });
+  });
+
+  it("a non-Zircuit replay is unchanged", async () => {
+    listAllPositionsStrict.mockResolvedValue([{ protocol: "morpho", chain: "base", asset: "USDC", balance: "25", marketAddress: "0xmorpho" }]);
+    const body = { ...signed, chain: "base", token: "USDC", amount: "5", idempotencyKey: "morpho-replay" };
+    await handleYieldAction(req("/x", body), "withdraw");
+    expect(await (await handleYieldAction(req("/x", body), "withdraw")).json()).toEqual({ status: "ok", idempotent: true, txHash: "0xmorphotx" });
   });
 });
 
