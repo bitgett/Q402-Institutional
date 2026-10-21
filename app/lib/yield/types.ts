@@ -128,4 +128,10 @@ export interface YieldWithdrawalRequest {
   /** Current value of the queued shares at today's share price, human units. */
   estimatedAssets: string;
   status: "pending" | "processed" | "canceled";
+  /**
+   * PENDING only: whether Zircuit can still process it. A request whose floor
+   * (minAssetsOut) is above today's previewRedeem(shares) reverts the keeper's
+   * batch and is skipped; it has to be canceled and filed again.
+   */
+  processable?: boolean;
 }

@@ -138,6 +138,7 @@ export function zircuitReferralCode(): Hex {
 const VAULT_ABI = [
   { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ name: "a", type: "address" }], outputs: [{ type: "uint256" }] },
   { type: "function", name: "convertToAssets", stateMutability: "view", inputs: [{ name: "shares", type: "uint256" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "previewRedeem", stateMutability: "view", inputs: [{ name: "shares", type: "uint256" }], outputs: [{ type: "uint256" }] },
 ] as const;
 
 const SEND_PARAM_COMPONENTS = [
@@ -448,7 +449,7 @@ async function scanFromLwm(c: Client, blockNumber?: bigint): Promise<{ id: bigin
   return rows;
 }
 
-function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: bigint): YieldWithdrawalRequest {
+function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: bigint, processable?: boolean): YieldWithdrawalRequest {
   return {
     protocol: "zircuit",
     chain,
@@ -459,6 +460,7 @@ function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: b
     minAssetsOut: formatUnits(e.sendParam.minAmountLD, ZIRCUIT_BASE_USDC.decimals),
     estimatedAssets: formatUnits(estimatedAssets, ZIRCUIT_BASE_USDC.decimals),
     status: e.fulfilled ? "processed" : e.canceled ? "canceled" : "pending",
+    ...(processable !== undefined ? { processable } : {}),
   };
 }
 
@@ -476,7 +478,14 @@ export async function zircuitPendingRequests(chain: string, walletAddress: strin
   const block = await c.getBlockNumber();
   const out: YieldWithdrawalRequest[] = [];
   for (const { id, e } of await pendingEntries(c, walletAddress, block)) {
-    out.push(requestRow(chain, id, e, await sharesToAssets(c, e.shareAmount, block)));
+    const [value, redeemable] = await Promise.all([
+      sharesToAssets(c, e.shareAmount, block),
+      c.readContract({
+        address: ZIRCUIT_BASE_USDC.vault, abi: VAULT_ABI, functionName: "previewRedeem", args: [e.shareAmount], blockNumber: block,
+      }) as Promise<bigint>,
+    ]);
+    // The composer enforces the floor at processing time against previewRedeem.
+    out.push(requestRow(chain, id, e, value, redeemable >= e.sendParam.minAmountLD));
   }
   return out;
 }

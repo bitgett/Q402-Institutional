@@ -132,6 +132,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // Queued (not yet paid out) Zircuit withdrawals. Not part of totalSuppliedUsd.
     withdrawalRequests,
     pendingWithdrawalUsd,
+    // Request-read failures are reported on their own list (positions on that
+    // chain may be fine); clients should treat pending withdrawals as unknown there.
     ...(requestsUnavailableChains.length > 0 ? { withdrawalRequestsUnavailableChains: requestsUnavailableChains } : {}),
     // Present only when at least one chain's read failed. When set, the
     // position list / total cover ONLY the chains that read cleanly —

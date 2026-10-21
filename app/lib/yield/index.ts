@@ -74,3 +74,13 @@ export async function listAllPositionsStrict(chain: string, walletAddress: strin
   const lists = await Promise.all(YIELD_ADAPTERS.map((a) => a.getPositionsStrict(chain, walletAddress)));
   return lists.flat();
 }
+
+/**
+ * Strict read of ONE venue's positions. A withdraw that names its venue only needs
+ * that venue's read, so a failing read of another venue on the chain (e.g. Zircuit
+ * on Base) can't block a Morpho withdraw. Unknown protocol = [].
+ */
+export async function listProtocolPositionsStrict(chain: string, walletAddress: string, protocol: string): Promise<YieldPosition[]> {
+  const a = YIELD_ADAPTERS.find((x) => x.protocol === protocol);
+  return a ? a.getPositionsStrict(chain, walletAddress) : [];
+}

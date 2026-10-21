@@ -38,6 +38,7 @@ const h = vi.hoisted(() => {
       action: p.action, amount: p.amount ?? "", vault: "0x03067bbD0d41E3Fe4A0bb6ca67c99e7352Da4CAE",
     })),
     listAllPositionsStrict: vi.fn(async () => [] as unknown[]),
+    listProtocolPositionsStrict: vi.fn(async (..._a: unknown[]) => [] as unknown[]),
     settleYieldAction: vi.fn(async () => ({ success: true, txHash: "0xmorphotx", blockNumber: 1n })),
     settleZircuitAction: vi.fn(async (_a: unknown) => ({ success: true, txHash: "0xzirctx", blockNumber: 2n } as Record<string, unknown>)),
     recordZircuitRequest: vi.fn(async (..._a: unknown[]) => {}),
@@ -45,7 +46,7 @@ const h = vi.hoisted(() => {
   };
 });
 const { store, WALLET, OWNER, requireIntentAuth, recordRelayedTx, signYieldAction, signZircuitAction,
-  listAllPositionsStrict, settleZircuitAction, recordZircuitRequest, zircuitPendingRequests } = h;
+  listAllPositionsStrict, listProtocolPositionsStrict, settleZircuitAction, recordZircuitRequest, zircuitPendingRequests } = h;
 
 vi.mock("@vercel/kv", () => ({ kv: h.mockKv }));
 vi.mock("@/app/lib/auth", () => ({ requireIntentAuth: h.requireIntentAuth }));
@@ -71,7 +72,10 @@ vi.mock("@/app/lib/agentic-wallet-sign", () => ({ isAgenticChainKey: (c: unknown
 vi.mock("@/app/lib/yield/sign", () => ({ signYieldAction: h.signYieldAction }));
 vi.mock("@/app/lib/yield/zircuit-sign", () => ({ signZircuitAction: h.signZircuitAction }));
 vi.mock("@/app/lib/yield/morpho", () => ({ morphoSupportedChains: () => ["base"] }));
-vi.mock("@/app/lib/yield/index", () => ({ listAllPositionsStrict: h.listAllPositionsStrict }));
+vi.mock("@/app/lib/yield/index", () => ({
+  listAllPositionsStrict: h.listAllPositionsStrict,
+  listProtocolPositionsStrict: h.listProtocolPositionsStrict,
+}));
 vi.mock("@/app/lib/yield/relay", () => ({
   settleYieldAction: h.settleYieldAction,
   settleZircuitAction: h.settleZircuitAction,
@@ -106,6 +110,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   delete process.env.ZIRCUIT_BLOCKED_COUNTRIES;
   listAllPositionsStrict.mockResolvedValue([]);
+  listProtocolPositionsStrict.mockResolvedValue([]);
   settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xzirctx", blockNumber: 2n });
 });
 
@@ -225,6 +230,60 @@ describe("Zircuit cancel", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("REQUEST_PROCESSED");
     expect([...store.keys()].some((k) => k.startsWith("aw:yield:idem:"))).toBe(false);
+  });
+});
+
+describe("review fixes", () => {
+  const ZPOS = { protocol: "zircuit", chain: "base", asset: "USDC", balance: "25", marketAddress: "0x03067bbD0d41E3Fe4A0bb6ca67c99e7352Da4CAE" };
+
+  it("a Zircuit deposit with deposits switched off is a venue-level error, not chain-wide", async () => {
+    signZircuitAction.mockRejectedValueOnce(new Error("YIELD_ZIRCUIT_DEPOSITS_DISABLED"));
+    const res = await handleYieldAction(req("/x", { ...signed, chain: "base", token: "USDC", amount: "10", protocol: "zircuit" }), "supply");
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("zircuit_deposits_disabled");
+  });
+
+  it("a Morpho pre-check failure is not reported as a Zircuit error", async () => {
+    listAllPositionsStrict.mockResolvedValue([{ protocol: "morpho", chain: "base", asset: "USDC", balance: "25", marketAddress: "0xmorpho" }]);
+    signYieldAction.mockRejectedValueOnce(new Error("YIELD_SLIPPAGE_PRECHECK_FAILED"));
+    const res = await handleYieldAction(req("/x", { ...signed, chain: "base", token: "USDC", amount: "5" }), "withdraw");
+    expect((await res.json()).error).not.toBe("zircuit_unavailable");
+  });
+
+  it("a withdraw that names its venue reads only that venue", async () => {
+    listProtocolPositionsStrict.mockResolvedValue([ZPOS]);
+    listAllPositionsStrict.mockRejectedValue(new Error("another venue's RPC is down"));
+    settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xreq", blockNumber: 3n, requestId: "5" });
+    const res = await handleYieldAction(req("/x", { ...signed, chain: "base", token: "USDC", amount: "10", protocol: "zircuit" }), "withdraw");
+    expect(res.status).toBe(200);
+    expect(listProtocolPositionsStrict).toHaveBeenCalledWith("base", WALLET, "zircuit");
+    expect(listAllPositionsStrict).not.toHaveBeenCalled();
+  });
+
+  it("cancel rejects a non-canonical request id", async () => {
+    expect((await handleZircuitCancel(req("/x", { ...signed, chain: "base", requestId: "07" }))).status).toBe(400);
+  });
+
+  it("request -> cancel restores the recorded principal (not today's value) and frees the claim for a re-file", async () => {
+    store.set(`aw:yield:${WALLET}`, { "base:zircuit:USDC": 20 });
+    listAllPositionsStrict.mockResolvedValue([ZPOS]);
+    settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xreq", blockNumber: 3n, requestId: "9" });
+    const body = { ...signed, chain: "base", token: "USDC", amount: "max" };
+    expect((await handleYieldAction(req("/x", body), "withdraw")).status).toBe(200);
+    expect((store.get(`aw:yield:${WALLET}`) as Record<string, number>)["base:zircuit:USDC"]).toBeUndefined();
+    expect(store.get(`aw:yield:zircuit:reqprincipal:${WALLET}:9`)).toBe(20);
+
+    // today's value is 25.4, but the book gets back exactly the 20 that was removed
+    zircuitPendingRequests.mockResolvedValue([{ requestId: "9", estimatedAssets: "25.4" }]);
+    settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xcancel", blockNumber: 4n });
+    const c = await handleZircuitCancel(req("/x", { ...signed, chain: "base", requestId: "9" }));
+    expect(c.status).toBe(200);
+    expect((store.get(`aw:yield:${WALLET}`) as Record<string, number>)["base:zircuit:USDC"]).toBe(20);
+    expect(store.has(`aw:yield:zircuit:reqprincipal:${WALLET}:9`)).toBe(false);
+
+    // the same request can be filed again right away (claim freed by the cancel)
+    settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xreq2", blockNumber: 5n, requestId: "10" });
+    expect((await handleYieldAction(req("/x", body), "withdraw")).status).toBe(200);
   });
 });
 

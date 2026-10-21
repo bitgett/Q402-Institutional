@@ -36,7 +36,7 @@ import { isAgenticChainKey, type AgenticChainKey, type AgenticToken } from "@/ap
 import { signYieldAction, type YieldAction, type YieldProtocol } from "./sign";
 import { signZircuitAction } from "./zircuit-sign";
 import { morphoSupportedChains } from "./morpho";
-import { listAllPositionsStrict } from "./index";
+import { listAllPositionsStrict, listProtocolPositionsStrict } from "./index";
 import {
   settleYieldAction,
   settleZircuitAction,
@@ -99,6 +99,13 @@ export function zircuitDepositGeoBlocked(country: string | null | undefined): bo
     : DEFAULT_ZIRCUIT_BLOCKED;
   return list.includes(c);
 }
+
+/** Principal removed from the Zircuit book when a request was filed (restored exactly on cancel). */
+const zircuitReqPrincipalKey = (wallet: string, requestId: string) => `aw:yield:zircuit:reqprincipal:${wallet}:${requestId}`;
+/** The withdraw idempotency claim a request holds, so a cancel can free it for a re-file. */
+const zircuitReqClaimKey = (wallet: string, requestId: string) => `aw:yield:zircuit:reqclaim:${wallet}:${requestId}`;
+/** Canonical decimal id (no leading zeros): one id, one idempotency key. */
+const REQUEST_ID_RE = /^(0|[1-9]\d{0,29})$/;
 
 /** What a Zircuit withdraw request response tells the caller about timing. */
 const ZIRCUIT_QUEUE_NOTE =
@@ -493,6 +500,9 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
   // catch only refunds when a slot was actually reserved (a throw before the
   // charge — e.g. in enforceYieldPolicy — must not decrement someone else's).
   let opReserved = false;
+  // Whether this request took the Zircuit path: only then are Zircuit error codes
+  // mapped (Morpho/Lista throw some of the same pre-check errors).
+  let zircuitPath = false;
 
   try {
     // YieldPolicy gate (Hooks) — max allocation, asset/protocol allowlist,
@@ -648,7 +658,11 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
     let chosenWithdraw: Awaited<ReturnType<typeof listAllPositionsStrict>>[number] | null = null;
     if (action === "withdraw") {
       try {
-        withdrawPositions = await listAllPositionsStrict(chain, walletAddr);
+        // A named venue only needs that venue's read (another venue's failing read
+        // must not block it); otherwise read every venue to pick or disambiguate.
+        withdrawPositions = wantProtocol
+          ? await listProtocolPositionsStrict(chain, walletAddr, wantProtocol)
+          : await listAllPositionsStrict(chain, walletAddr);
       } catch {
         withdrawPositions = null; // read failed
       }
@@ -714,6 +728,7 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
     const useZircuit =
       (action === "supply" && bodyProtocol === "zircuit") ||
       (action === "withdraw" && (chosenWithdraw ? chosenWithdraw.protocol === "zircuit" : bodyProtocol === "zircuit"));
+    zircuitPath = useZircuit;
 
     let settled: { amount: string; protocol: YieldProtocol; pool: string };
     let result: ZircuitSettleResult;
@@ -778,15 +793,25 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
       return NextResponse.json({ error: "settlement_failed", message: result.error }, { status: 502 });
     }
 
-    // Position tracking (best-effort): principal in human units. A Zircuit request
-    // moves the shares out of the wallet into the queue, so it is booked like a
-    // withdraw; a cancel books the shares back (handleZircuitCancel).
-    await updateYieldPosition(walletAddr, chain, settled.protocol, token, action, settled.amount).catch(() => {});
-
-    // Zircuit request: remember the id (history hint; status is always re-read on-chain).
+    // Zircuit request: remember the id (history hint; status is always re-read
+    // on-chain), the principal this request takes off the book (so a cancel restores
+    // exactly that, not today's value), and the idem claim it holds (so a cancel can
+    // free it and the same request can be filed again right away).
     if (zircuitRequest && result.requestId) {
       await recordZircuitRequest(walletAddr, result.requestId).catch(() => {});
+      try {
+        const book = (await kv.get<Record<string, number>>(`aw:yield:${walletAddr}`)) ?? {};
+        const cur = Number(book[`${chain}:zircuit:${token}`] ?? 0);
+        const removed = settled.amount === "max" ? cur : Math.min(cur, Number(settled.amount));
+        if (Number.isFinite(removed) && removed > 0) await kv.set(zircuitReqPrincipalKey(walletAddr, result.requestId), removed);
+      } catch { /* best-effort bookkeeping */ }
+      await kv.set(zircuitReqClaimKey(walletAddr, result.requestId), idemKey, { ex: IDEMPOTENCY_TTL_SEC }).catch(() => {});
     }
+
+    // Position tracking (best-effort): principal in human units. A Zircuit request
+    // moves the shares out of the wallet into the queue, so it is booked like a
+    // withdraw; a cancel books it back (handleZircuitCancel).
+    await updateYieldPosition(walletAddr, chain, settled.protocol, token, action, settled.amount).catch(() => {});
 
     const receipt = {
       action: action === "supply" ? "yield_deposit" : zircuitRequest ? "yield_withdraw_request" : "yield_withdraw",
@@ -894,18 +919,27 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
     if (msg.includes("YIELD_NO_VAULT")) {
       return NextResponse.json({ error: "yield_token_not_supported", message: "This token is not supported for yield on this chain yet." }, { status: 400 });
     }
-    if (msg.includes("YIELD_IMPL_NOT_DEPLOYED") || msg.includes("YIELD_NO_POOL") || msg.includes("YIELD_NO_PROTOCOL")
-      || msg.includes("YIELD_ZIRCUIT_DEPOSITS_DISABLED")) {
+    if (zircuitPath) {
+      // Venue-level codes, never the chain-wide yield_not_enabled: the dashboard turns
+      // that into "coming soon" for the whole chain, which would hide Morpho on Base.
+      const zircuitErr = zircuitErrorResponse(msg);
+      if (zircuitErr) return zircuitErr;
+    }
+    if (msg.includes("YIELD_IMPL_NOT_DEPLOYED") || msg.includes("YIELD_NO_POOL") || msg.includes("YIELD_NO_PROTOCOL")) {
       return NextResponse.json({ error: "yield_not_enabled", message: "Q402 Yield is not enabled on this chain yet." }, { status: 503 });
     }
-    const zircuitErr = zircuitErrorResponse(msg);
-    if (zircuitErr) return zircuitErr;
     return NextResponse.json({ error: "yield_action_failed", message: msg }, { status: 500 });
   }
 }
 
 /** Map signZircuitAction's fail-closed pre-check errors to caller-facing responses. */
 function zircuitErrorResponse(msg: string): NextResponse | null {
+  if (msg.includes("YIELD_ZIRCUIT_DEPOSITS_DISABLED")) {
+    return NextResponse.json({ error: "zircuit_deposits_disabled", message: "New Zircuit deposits are off right now. Existing Zircuit positions can still be withdrawn." }, { status: 503 });
+  }
+  if (msg.includes("YIELD_IMPL_NOT_DEPLOYED")) {
+    return NextResponse.json({ error: "zircuit_not_enabled", message: "Zircuit Finance is not enabled yet." }, { status: 503 });
+  }
   if (msg.includes("YIELD_ZIRCUIT_PAUSED")) {
     return NextResponse.json({ error: "zircuit_paused", message: "Zircuit Finance is paused right now. Funds are safe; retry later." }, { status: 503 });
   }
@@ -957,7 +991,7 @@ export async function handleZircuitCancel(req: NextRequest): Promise<NextRespons
   if (typeof body.protocol === "string" && body.protocol.trim() && body.protocol.trim().toLowerCase() !== "zircuit") {
     return NextResponse.json({ error: "INVALID_PROTOCOL", message: "Only Zircuit withdraw requests can be canceled." }, { status: 400 });
   }
-  if (typeof body.requestId !== "string" || !/^\d{1,30}$/.test(body.requestId)) {
+  if (typeof body.requestId !== "string" || !REQUEST_ID_RE.test(body.requestId)) {
     return NextResponse.json({ error: "INVALID_REQUEST_ID" }, { status: 400 });
   }
   const chain = body.chain as AgenticChainKey;
@@ -1055,9 +1089,25 @@ export async function handleZircuitCancel(req: NextRequest): Promise<NextRespons
       return NextResponse.json({ error: "settlement_failed", message: result.error }, { status: 502 });
     }
 
-    if (restoreAmount && Number(restoreAmount) > 0) {
-      await updateYieldPosition(walletAddr, chain, "zircuit", "USDC", "supply", restoreAmount).catch(() => {});
+    // Book back exactly the principal the request removed (recorded at filing);
+    // today's value is only the fallback for requests filed before that record.
+    let principalBack: number | null = null;
+    try {
+      const recorded = await kv.get<number | string>(zircuitReqPrincipalKey(walletAddr, requestId));
+      principalBack = recorded != null ? Number(recorded) : restoreAmount ? Number(restoreAmount) : null;
+    } catch {
+      principalBack = restoreAmount ? Number(restoreAmount) : null;
     }
+    if (principalBack != null && Number.isFinite(principalBack) && principalBack > 0) {
+      await updateYieldPosition(walletAddr, chain, "zircuit", "USDC", "supply", String(principalBack)).catch(() => {});
+    }
+    await kv.del(zircuitReqPrincipalKey(walletAddr, requestId)).catch(() => {});
+    // Free the withdraw claim this request held so the same request can be re-filed now.
+    try {
+      const claim = await kv.get<string>(zircuitReqClaimKey(walletAddr, requestId));
+      if (typeof claim === "string" && claim.startsWith(`aw:yield:idem:${walletAddr}:withdraw:`)) await kv.del(claim);
+      await kv.del(zircuitReqClaimKey(walletAddr, requestId));
+    } catch { /* the claim expires on its own */ }
     await kv.set(idemKey, { at: Date.now(), status: "settled", txHash: result.txHash }, { ex: IDEMPOTENCY_TTL_SEC }).catch(() => {});
     await releaseLock();
 
@@ -1095,9 +1145,6 @@ export async function handleZircuitCancel(req: NextRequest): Promise<NextRespons
     if (idemClaimed) await kv.del(idemKey).catch(() => {});
     await releaseLock();
     const msg = e instanceof Error ? e.message : String(e);
-    if (msg.includes("YIELD_IMPL_NOT_DEPLOYED")) {
-      return NextResponse.json({ error: "yield_not_enabled", message: "Q402 Yield is not enabled on this chain yet." }, { status: 503 });
-    }
     const zircuitErr = zircuitErrorResponse(msg);
     if (zircuitErr) return zircuitErr;
     return NextResponse.json({ error: "yield_action_failed", message: msg }, { status: 500 });

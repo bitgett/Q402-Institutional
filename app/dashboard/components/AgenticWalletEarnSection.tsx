@@ -47,6 +47,8 @@ interface WithdrawalRequest {
   estimatedAssets: string;
   minAssetsOut: string;
   status: "pending" | "processed" | "canceled";
+  /** Pending only: false = below its floor, must be canceled and re-requested. */
+  processable?: boolean;
 }
 
 interface PositionsPayload {
@@ -63,6 +65,8 @@ interface PositionsPayload {
   withdrawalRequests?: WithdrawalRequest[];
   /** Value of PENDING requests; not part of totalSuppliedUsd. */
   pendingWithdrawalUsd?: number;
+  /** Chains whose withdraw-request read failed (pending requests unknown there). */
+  withdrawalRequestsUnavailableChains?: string[];
 }
 
 interface Market {
@@ -193,6 +197,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
           unavailableChains: data.unavailableChains ?? [],
           withdrawalRequests: data.withdrawalRequests ?? [],
           pendingWithdrawalUsd: data.pendingWithdrawalUsd ?? 0,
+          withdrawalRequestsUnavailableChains: data.withdrawalRequestsUnavailableChains ?? [],
         });
       } else if (posRes.status === 503) {
         // Every requested chain's read failed — the route 503s so we don't
@@ -254,16 +259,19 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
   // total (mirrors the AgenticWalletCard "RPC failed" notice).
   const unreadableChains = positions?.unavailableChains ?? [];
   const partialRead = (positions?.unavailable ?? false) && unreadableChains.length > 0;
+  const requestsUnreadable = positions?.withdrawalRequestsUnavailableChains ?? [];
 
   // One row per (chain, asset, VENUE) so two venues on a chain (a legacy Aave and a
   // new Lista USDC position on BNB) never merge under one row and silently hide a
   // balance. Union the public markets (APY) with the wallet's positions (balance),
   // keyed by chain+asset+protocol.
-  type EarnRow = { chain: string; asset: string; protocol?: string; apy?: number; balance: number | null; withdrawal?: WithdrawalMode };
+  // hasMarket: the venue is open for deposits (in the markets feed). Position-only
+  // rows (e.g. a venue whose deposits were switched off) are withdraw-only.
+  type EarnRow = { chain: string; asset: string; protocol?: string; apy?: number; balance: number | null; withdrawal?: WithdrawalMode; hasMarket?: boolean };
   const rowMap = new Map<string, EarnRow>();
   for (const m of markets ?? []) {
     const k = `${m.chain}:${m.asset}:${m.protocol ?? ""}`;
-    rowMap.set(k, { chain: m.chain, asset: m.asset, protocol: m.protocol, apy: m.supplyApy, balance: null, withdrawal: m.withdrawal });
+    rowMap.set(k, { chain: m.chain, asset: m.asset, protocol: m.protocol, apy: m.supplyApy, balance: null, withdrawal: m.withdrawal, hasMarket: true });
   }
   for (const p of positions?.positions ?? []) {
     const k = `${p.chain}:${p.asset}:${p.protocol ?? ""}`;
@@ -350,6 +358,11 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
               total may be incomplete. Refresh to retry.
             </div>
           )}
+          {requestsUnreadable.length > 0 && (
+            <div className="text-[11px] text-amber-300/80 mb-2 pb-2 border-b" style={{ borderColor: "rgba(255,218,0,0.12)" }}>
+              Couldn&apos;t read pending withdrawal requests on {requestsUnreadable.map(chainLabel).join(", ")}. Refresh to retry.
+            </div>
+          )}
           {/* The market list IS the selector: tap a row to set chain + venue + token
               with the APY in view, then enter an amount — no separate chain/venue/token
               control. Deposit lists every venue (choose where); withdraw lists only
@@ -384,7 +397,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
 // rest of the session so the controls don't keep prompting wallet popups
 // against a feature that can't settle.
 
-type EarnMarketRow = { chain: string; asset: string; protocol?: string; apy: number; balance: number | null; withdrawal?: WithdrawalMode };
+type EarnMarketRow = { chain: string; asset: string; protocol?: string; apy: number; balance: number | null; withdrawal?: WithdrawalMode; hasMarket?: boolean };
 
 function AgenticWalletEarnActions({
   ownerAddress,
@@ -429,7 +442,7 @@ function AgenticWalletEarnActions({
   // DEPOSIT lists every market (choose where to put funds); WITHDRAW lists only the
   // venues the wallet actually holds a balance in (you can't pull from an empty
   // market). Both grouped by chain, best-rate-first within a chain.
-  const listRows = (mode === "deposit" ? rows : rows.filter((r) => (r.balance ?? 0) > 0))
+  const listRows = (mode === "deposit" ? rows.filter((r) => r.hasMarket) : rows.filter((r) => (r.balance ?? 0) > 0))
     .slice()
     .sort((a, b) => (CHAIN_ORDER[a.chain] ?? 9) - (CHAIN_ORDER[b.chain] ?? 9) || b.apy - a.apy);
 
@@ -797,7 +810,13 @@ function AgenticWalletEarnActions({
             <div key={`${r.chain}:${r.requestId}`} className="flex items-center gap-2 text-[11.5px]">
               <span className="font-mono shrink-0" style={{ color: atc.muted }}>#{r.requestId}</span>
               <span className="font-mono flex-1 min-w-0 truncate" style={{ color: atc.title }}>≈ {formatUsd(Number(r.estimatedAssets))} {r.asset}</span>
-              <span className="shrink-0" style={{ color: atc.accent }}>Pending</span>
+              {r.processable === false ? (
+                <span className="shrink-0 text-amber-300/90" title="Its value fell below the request's floor, so Zircuit can't process it. Cancel and request again.">
+                  Cancel and re-request
+                </span>
+              ) : (
+                <span className="shrink-0" style={{ color: atc.accent }}>Pending</span>
+              )}
               <button
                 type="button"
                 onClick={() => void cancelRequest(r)}

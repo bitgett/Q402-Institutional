@@ -30,6 +30,8 @@ const chain = vi.hoisted(() => ({
   failIds: new Set<bigint>(),
   multicallIds: [] as bigint[][],
   pricePpm: 1_050_000n, // 1 share = 1.05 USDC
+  /** previewRedeem price; null = same as convertToAssets. */
+  previewPpm: null as bigint | null,
 }));
 
 const store = vi.hoisted(() => ({
@@ -74,6 +76,7 @@ vi.mock("viem", async (importOriginal) => {
         return book.get(String(args[0]).toLowerCase()) ?? 0n;
       }
       if (functionName === "convertToAssets") return ((args[0] as bigint) * chain.pricePpm) / 1_000_000n;
+      if (functionName === "previewRedeem") return ((args[0] as bigint) * (chain.previewPpm ?? chain.pricePpm)) / 1_000_000n;
       if (functionName === "getWithdrawalQueueLength") return BigInt(queueAt(blockNumber).length);
       throw new Error(`unexpected read ${functionName}`);
     },
@@ -130,6 +133,19 @@ describe("pending requests come from the chain", () => {
     const rows = await zircuitPendingRequests("base", W);
     expect(rows.map((r) => [r.requestId, r.status])).toEqual([["2", "pending"]]);
     expect(rows[0].estimatedAssets).toBe("3.15");
+    expect(rows[0].processable).toBe(true);
+  });
+
+  it("flags a pending request whose floor is above today's previewRedeem as not processable", async () => {
+    chain.queue = [entry(W, 3_000_000n)]; // floor = 99% of shares = 2.97 USDC
+    chain.previewPpm = 900_000n;          // previewRedeem now 2.70 USDC
+    try {
+      const rows = await zircuitPendingRequests("base", W);
+      expect(rows[0].status).toBe("pending");
+      expect(rows[0].processable).toBe(false);
+    } finally {
+      chain.previewPpm = null;
+    }
   });
 
   it("exposure = wallet shares + pending queued shares (a fully-queued wallet is not $0)", async () => {
