@@ -18,7 +18,8 @@ import { requireAuth } from "@/app/lib/auth";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getApiKeyRecord } from "@/app/lib/db";
 import { resolveWallet } from "@/app/lib/agentic-wallet";
-import { listAllPositionsStrict, yieldSupportedChains, type YieldPosition } from "@/app/lib/yield";
+import { listAllPositionsStrict, yieldSupportedChains, type YieldPosition, type YieldWithdrawalRequest } from "@/app/lib/yield";
+import { zircuitConfiguredChains, zircuitWithdrawalRequests } from "@/app/lib/yield/zircuit";
 
 export const runtime = "nodejs";
 
@@ -79,7 +80,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const walletAddr = wallet.address.toLowerCase();
 
   const chainParam = url.searchParams.get("chain");
-  const chains = chainParam ? [chainParam] : yieldSupportedChains();
+  // Chains where Zircuit is wired are read even when deposits are off there, so a
+  // position or a pending withdraw request never disappears behind the deposit flag.
+  const chains = chainParam
+    ? [chainParam]
+    : Array.from(new Set([...yieldSupportedChains(), ...zircuitConfiguredChains()]));
 
   // Strict per-chain reads: a real "no position" (0 balance) reports as an
   // empty list, but an RPC read FAILURE surfaces as an unavailable chain —
@@ -95,6 +100,25 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     }),
   );
 
+  // Queued withdraw requests (Zircuit): pending from the chain + recent history.
+  // Separate from positions: queued shares are no longer in the wallet's balance.
+  const requestChains = chains.filter((c) => zircuitConfiguredChains().includes(c));
+  const requestResults = await Promise.all(
+    requestChains.map(async (c) => {
+      try {
+        return { chain: c, requests: await zircuitWithdrawalRequests(c, walletAddr) };
+      } catch (e) {
+        console.error(`[yield/positions] withdraw-request read failed on ${c}:`, e);
+        return { chain: c, requests: null as YieldWithdrawalRequest[] | null };
+      }
+    }),
+  );
+  const withdrawalRequests: YieldWithdrawalRequest[] = requestResults.flatMap((r) => r.requests ?? []);
+  const requestsUnavailableChains = requestResults.filter((r) => r.requests === null).map((r) => r.chain);
+  const pendingWithdrawalUsd = withdrawalRequests
+    .filter((r) => r.status === "pending")
+    .reduce((acc, r) => acc + Number(r.estimatedAssets), 0);
+
   const positions: YieldPosition[] = results
     .filter((r) => r.positions !== null)
     .flatMap((r) => r.positions as YieldPosition[]);
@@ -105,6 +129,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     walletId: walletAddr,
     positions,
     totalSuppliedUsd: totalUsd,
+    // Queued (not yet paid out) Zircuit withdrawals. Not part of totalSuppliedUsd.
+    withdrawalRequests,
+    pendingWithdrawalUsd,
+    ...(requestsUnavailableChains.length > 0 ? { withdrawalRequestsUnavailableChains: requestsUnavailableChains } : {}),
     // Present only when at least one chain's read failed. When set, the
     // position list / total cover ONLY the chains that read cleanly —
     // treat the figures as partial, not as "no position" on the rest.

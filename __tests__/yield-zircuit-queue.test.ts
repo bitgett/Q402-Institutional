@@ -263,6 +263,6 @@ describe("dust", () => {
     const [p] = await zircuitAdapter.getPositionsStrict("base", W);
     expect(p.protocol).toBe("zircuit");
     expect(p.balance).toBe("105");
-    expect(p.withdrawal).toEqual({ mode: "queued", windowDays: [14, 21] });
+    expect(p.withdrawal).toEqual({ mode: "queued", windowDays: [1, 14] });
   });
 });

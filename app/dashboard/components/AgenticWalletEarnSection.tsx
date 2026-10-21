@@ -3,7 +3,7 @@
 /**
  * AgenticWalletEarnSection — the "Earn" surface for an Agent Wallet.
  *
- * Q402 Yield (Aave V3 + Lista on BNB, Morpho on Base). Renders, for one wallet:
+ * Q402 Yield (Aave V3 + Lista on BNB, Morpho + Zircuit on Base). Renders, for one wallet:
  *   - Each current supply position per (chain, asset): redeemable balance,
  *     supply APY, accrued yield (when the principal is tracked).
  *   - Total supplied USD across positions.
@@ -23,6 +23,9 @@ import { useCallback, useEffect, useState } from "react";
 import { getAuthCreds, getActionAuth, clearAuthCache } from "@/app/lib/auth-client";
 import { v2 } from "@/app/dashboard/v2/theme";
 
+/** Absent = instant. "queued" (Zircuit): a withdraw files a request that pays out later. */
+type WithdrawalMode = { mode: "instant" | "queued"; windowDays?: [number, number] };
+
 interface Position {
   protocol: string;
   chain: string;
@@ -32,6 +35,18 @@ interface Position {
   principal: string | null;
   accrued: string | null;
   supplyApy: number;
+  withdrawal?: WithdrawalMode;
+}
+
+/** A queued withdraw request (Zircuit), from the positions route. */
+interface WithdrawalRequest {
+  protocol: string;
+  chain: string;
+  asset: string;
+  requestId: string;
+  estimatedAssets: string;
+  minAssetsOut: string;
+  status: "pending" | "processed" | "canceled";
 }
 
 interface PositionsPayload {
@@ -44,6 +59,10 @@ interface PositionsPayload {
   // chains that read cleanly — the figures are PARTIAL, not authoritative.
   unavailable?: boolean;
   unavailableChains?: string[];
+  /** Zircuit withdraw requests: pending (from the chain) + recent history. */
+  withdrawalRequests?: WithdrawalRequest[];
+  /** Value of PENDING requests; not part of totalSuppliedUsd. */
+  pendingWithdrawalUsd?: number;
 }
 
 interface Market {
@@ -51,9 +70,10 @@ interface Market {
   supplyApy: number;
   label?: string;
   chain: string;
-  /** Deposit venue (aave | morpho | lista) from the reserves feed; drives the
+  /** Deposit venue (aave | morpho | lista | zircuit) from the reserves feed; drives the
    *  chain selector's venue label so it tracks the real venue at flip time. */
   protocol?: string;
+  withdrawal?: WithdrawalMode;
 }
 
 interface Props {
@@ -95,10 +115,18 @@ const VENUE_META: Record<string, { label: string; logo: string }> = {
   aave: { label: "Aave V3", logo: "/aave.svg" },
   morpho: { label: "Morpho", logo: "/logos/morpho.png" },
   lista: { label: "Lista", logo: "/lista.svg" },
+  zircuit: { label: "Zircuit", logo: "" }, // no logo asset yet: label only
 };
 function venueMeta(p?: string): { label: string; logo: string | null } {
   if (p && VENUE_META[p]) return VENUE_META[p];
   return { label: p ? p.charAt(0).toUpperCase() + p.slice(1) : "Lending", logo: null };
+}
+
+/** How long a queued withdrawal takes, from the venue's [typical, max] days. */
+function queueTiming(w?: WithdrawalMode): string {
+  const [typical, max] = w?.windowDays ?? [1, 14];
+  const usual = typical <= 1 ? "usually within 24 hours" : `usually about ${typical} days`;
+  return `${usual}, up to ${max} days`;
 }
 
 function pct(fraction: number): string {
@@ -163,6 +191,8 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
           asOf: data.asOf,
           unavailable: data.unavailable === true || (data.unavailableChains?.length ?? 0) > 0,
           unavailableChains: data.unavailableChains ?? [],
+          withdrawalRequests: data.withdrawalRequests ?? [],
+          pendingWithdrawalUsd: data.pendingWithdrawalUsd ?? 0,
         });
       } else if (posRes.status === 503) {
         // Every requested chain's read failed — the route 503s so we don't
@@ -229,17 +259,17 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
   // new Lista USDC position on BNB) never merge under one row and silently hide a
   // balance. Union the public markets (APY) with the wallet's positions (balance),
   // keyed by chain+asset+protocol.
-  type EarnRow = { chain: string; asset: string; protocol?: string; apy?: number; balance: number | null };
+  type EarnRow = { chain: string; asset: string; protocol?: string; apy?: number; balance: number | null; withdrawal?: WithdrawalMode };
   const rowMap = new Map<string, EarnRow>();
   for (const m of markets ?? []) {
     const k = `${m.chain}:${m.asset}:${m.protocol ?? ""}`;
-    rowMap.set(k, { chain: m.chain, asset: m.asset, protocol: m.protocol, apy: m.supplyApy, balance: null });
+    rowMap.set(k, { chain: m.chain, asset: m.asset, protocol: m.protocol, apy: m.supplyApy, balance: null, withdrawal: m.withdrawal });
   }
   for (const p of positions?.positions ?? []) {
     const k = `${p.chain}:${p.asset}:${p.protocol ?? ""}`;
     const r = rowMap.get(k);
-    if (r) { r.balance = Number(p.balance); if (r.apy == null) r.apy = p.supplyApy; }
-    else rowMap.set(k, { chain: p.chain, asset: p.asset, protocol: p.protocol, apy: p.supplyApy, balance: Number(p.balance) });
+    if (r) { r.balance = Number(p.balance); if (r.apy == null) r.apy = p.supplyApy; if (!r.withdrawal) r.withdrawal = p.withdrawal; }
+    else rowMap.set(k, { chain: p.chain, asset: p.asset, protocol: p.protocol, apy: p.supplyApy, balance: Number(p.balance), withdrawal: p.withdrawal });
   }
   const marketRows = [...rowMap.values()].filter(
     (r): r is EarnRow & { apy: number } => typeof r.apy === "number" && Number.isFinite(r.apy),
@@ -296,6 +326,11 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
           ) : (
             <span style={{ color: tc.dim }}>$0.00</span>
           )}
+          {(positions?.pendingWithdrawalUsd ?? 0) > 0 && (
+            <div className="text-[10.5px] font-sans font-normal mt-1 text-right" style={{ color: tc.muted }}>
+              +{formatUsd(positions?.pendingWithdrawalUsd ?? 0)} withdrawing
+            </div>
+          )}
         </div>
       </div>
 
@@ -326,6 +361,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
             onChanged={() => { void loadPositions(); }}
             canDeposit={canDeposit}
             rows={marketRows}
+            requests={positions?.withdrawalRequests ?? []}
             theme={theme}
           />
         </>
@@ -348,7 +384,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
 // rest of the session so the controls don't keep prompting wallet popups
 // against a feature that can't settle.
 
-type EarnMarketRow = { chain: string; asset: string; protocol?: string; apy: number; balance: number | null };
+type EarnMarketRow = { chain: string; asset: string; protocol?: string; apy: number; balance: number | null; withdrawal?: WithdrawalMode };
 
 function AgenticWalletEarnActions({
   ownerAddress,
@@ -357,6 +393,7 @@ function AgenticWalletEarnActions({
   onChanged,
   canDeposit,
   rows,
+  requests,
   theme,
 }: {
   ownerAddress: string;
@@ -364,6 +401,8 @@ function AgenticWalletEarnActions({
   signMessage: (message: string) => Promise<string | null>;
   onChanged: () => void;
   canDeposit: boolean;
+  /** Zircuit withdraw requests (pending ones get a Cancel button). */
+  requests: WithdrawalRequest[];
   /** Unified market+position rows (chain, asset, venue, APY, balance). The list
    *  below IS the selector: tapping a row sets the chain + token + venue for the
    *  action, so there's no separate chain/venue/token control and the rate you're
@@ -378,6 +417,7 @@ function AgenticWalletEarnActions({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<{ action: string; txHash: string; chain: string } | null>(null);
+  const [cancelBusy, setCancelBusy] = useState<string | null>(null);
   // Chains whose route returned 503 yield_not_enabled (the v2 impl isn't
   // deployed there yet). Tracked per chain: BNB can be live while Base is not,
   // so a coming-soon chain disables only its own row's action.
@@ -402,6 +442,8 @@ function AgenticWalletEarnActions({
   const effToken: "USDC" | "USDT" = selectedRow?.asset === "USDT" ? "USDT" : "USDC";
   const effProtocol = selectedRow?.protocol;
   const comingSoon = comingSoonChains.has(chain);
+  // Queued venue (Zircuit): a withdraw files a request that pays out later.
+  const queued = selectedRow?.withdrawal?.mode === "queued";
 
   const action = mode === "deposit" ? "agentic.yield_deposit" : "agentic.yield_withdraw";
   const endpoint =
@@ -492,7 +534,16 @@ function AgenticWalletEarnActions({
         setErr(data.message ?? data.error ?? `Action failed (HTTP ${res.status}).`);
         return;
       }
-      setOkMsg({ action: mode === "deposit" ? "Deposited" : "Withdrew", txHash: String(data.txHash ?? ""), chain });
+      const requested = data.action === "yield_withdraw_request";
+      setOkMsg({
+        action: mode === "deposit"
+          ? "Deposited"
+          : requested
+            ? `Withdrawal requested${data.requestId ? ` (#${data.requestId})` : ""}. USDC arrives ${queueTiming(selectedRow?.withdrawal)}`
+            : "Withdrew",
+        txHash: String(data.txHash ?? ""),
+        chain,
+      });
       setAmount("");
       setMaxWithdraw(false);
       onChanged();
@@ -502,6 +553,55 @@ function AgenticWalletEarnActions({
       setBusy(false);
     }
   }
+
+  // Cancel a pending Zircuit withdraw request: intent-bound like deposit/withdraw,
+  // over { walletId, chain, protocol, requestId } (the server rebuilds the same).
+  async function cancelRequest(r: WithdrawalRequest) {
+    if (cancelBusy || busy) return;
+    setErr(null);
+    setOkMsg(null);
+    setCancelBusy(r.requestId);
+    try {
+      const intent: Record<string, string> = { walletId, chain: r.chain, protocol: r.protocol, requestId: r.requestId };
+      const auth = await getActionAuth(ownerAddress, "agentic.yield_cancel", intent, signMessage);
+      if (!auth) {
+        setErr("Sign the cancel challenge in your wallet to authorize.");
+        return;
+      }
+      const res = await fetch("/api/wallet/agentic/yield/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ownerAddress,
+          nonce: auth.challenge,
+          signature: auth.signature,
+          walletId,
+          chain: r.chain,
+          protocol: r.protocol,
+          requestId: r.requestId,
+        }),
+      });
+      if (res.status === 401) {
+        clearAuthCache(ownerAddress);
+        setErr("Session expired — refresh and retry.");
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErr(data.message ?? data.error ?? `Cancel failed (HTTP ${res.status}).`);
+        return;
+      }
+      setOkMsg({ action: `Withdrawal #${r.requestId} canceled. The shares are back in your position`, txHash: String(data.txHash ?? ""), chain: r.chain });
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCancelBusy(null);
+    }
+  }
+
+  const pendingRequests = requests.filter((r) => r.status === "pending");
+  const recentDone = requests.filter((r) => r.status !== "pending").slice(0, 3);
 
   // Colour table for EarnActions — mirrors AgenticWalletEarnSection's tc.
   const atc = theme === "light" ? {
@@ -659,9 +759,18 @@ function AgenticWalletEarnActions({
               disabled={busy || !amountValid || (mode === "deposit" && !canDeposit)}
               className="px-3 py-1.5 rounded-md text-[12px] font-semibold bg-emerald-400 text-slate-900 hover:bg-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed capitalize"
             >
-              {busy ? "…" : mode}
+              {busy ? "…" : mode === "withdraw" && queued ? "Request" : mode}
             </button>
           </div>
+
+          {/* Queued venue (Zircuit): say up front that a withdraw is a request. */}
+          {queued && (
+            <div className="text-[10.5px] leading-snug" style={{ color: atc.muted }}>
+              {mode === "withdraw"
+                ? `Zircuit pays out through a queue: USDC arrives ${queueTiming(selectedRow?.withdrawal)}. You can cancel while it is pending.`
+                : `Zircuit withdrawals are queued: ${queueTiming(selectedRow?.withdrawal)}.`}
+            </div>
+          )}
 
           {/* Max toggle: withdraw only */}
           {mode === "withdraw" && (
@@ -673,11 +782,42 @@ function AgenticWalletEarnActions({
                 disabled={busy}
                 className="accent-emerald-400 w-3.5 h-3.5"
               />
-              <span className="text-[11px]" style={{ color: atc.muted }}>Withdraw max currently redeemable</span>
+              <span className="text-[11px]" style={{ color: atc.muted }}>{queued ? "Request the full position" : "Withdraw max currently redeemable"}</span>
             </label>
           )}
         </>
       ))}
+
+      {/* Zircuit withdraw requests: pending ones can be canceled; a few recent
+          processed/canceled ones stay visible for context. */}
+      {(pendingRequests.length > 0 || recentDone.length > 0) && (
+        <div className="pt-1 space-y-1">
+          <div className="text-[9.5px] font-semibold uppercase tracking-wider" style={{ color: atc.dim }}>Withdrawal requests</div>
+          {pendingRequests.map((r) => (
+            <div key={`${r.chain}:${r.requestId}`} className="flex items-center gap-2 text-[11.5px]">
+              <span className="font-mono shrink-0" style={{ color: atc.muted }}>#{r.requestId}</span>
+              <span className="font-mono flex-1 min-w-0 truncate" style={{ color: atc.title }}>≈ {formatUsd(Number(r.estimatedAssets))} {r.asset}</span>
+              <span className="shrink-0" style={{ color: atc.accent }}>Pending</span>
+              <button
+                type="button"
+                onClick={() => void cancelRequest(r)}
+                disabled={cancelBusy !== null || busy}
+                className="px-2 py-0.5 rounded-md text-[11px] font-medium border disabled:opacity-40"
+                style={segUnsel}
+              >
+                {cancelBusy === r.requestId ? "…" : "Cancel"}
+              </button>
+            </div>
+          ))}
+          {recentDone.map((r) => (
+            <div key={`${r.chain}:${r.requestId}`} className="flex items-center gap-2 text-[11px]" style={{ color: atc.faint }}>
+              <span className="font-mono shrink-0">#{r.requestId}</span>
+              <span className="flex-1">{r.asset}</span>
+              <span className="shrink-0 capitalize">{r.status === "processed" ? "Paid out" : "Canceled"}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {err && <div className="text-[11px]" style={{ color: atc.error }}>{err}</div>}
       {okMsg && (

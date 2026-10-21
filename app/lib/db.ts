@@ -158,8 +158,8 @@ export interface RelayedTx {
    *                  but never as "Recurring only" — we don't lie about
    *                  provenance for rows we can't classify.
    */
-  source?: "recurring" | "redstone-trigger" | "send" | "batch" | "api" | "yield_deposit" | "yield_withdraw" | "request" | "stake" | "unstake";
-  /** Yield rows only: the venue the funds moved through (aave | morpho | lista).
+  source?: "recurring" | "redstone-trigger" | "send" | "batch" | "api" | "yield_deposit" | "yield_withdraw" | "yield_withdraw_request" | "yield_withdraw_cancel" | "request" | "stake" | "unstake";
+  /** Yield rows only: the venue the funds moved through (aave | morpho | lista | zircuit).
    *  Lets the dashboard + reconciliation tell venues apart after a protocol switch
    *  on a chain (BNB Aave→Lista); the toUser pool/vault address alone is opaque. */
   protocol?: string;

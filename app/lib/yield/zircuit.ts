@@ -5,7 +5,10 @@
  * allocates into institutional strategies (Monarq, Fidelity, WisdomTree, plus
  * Aave/Morpho for instant liquidity), charges a 20% performance fee, and settles
  * withdrawals through a QUEUE: a withdraw files a request, a Zircuit keeper later
- * processes it (Zircuit states 14-21 days) and USDC lands in the wallet.
+ * processes it and USDC lands in the wallet. Zircuit (CEO, 2026-10-21): most
+ * requests process within 24 hours (smaller ones from a liquidity buffer); the
+ * stated maximum is 14 days on Base. Q402's referral share is 15% of that 20% fee,
+ * paid by Zircuit, so users earn the same yield either way.
  *
  * Read: the vault share token IS the position token and the redeemable value is
  * `convertToAssets(shareBalanceOf(wallet))`, the same read surface as Morpho.
@@ -23,9 +26,11 @@
  * offered here.
  *
  * Gates (same model as Lista):
- *   ZIRCUIT_EXECUTION_WIRED  code constant, false until the execute/relay/MCP/UI
- *                            commit lands. While false the adapter is inert (no
- *                            reads, no market), so shipping this changes nothing.
+ *   ZIRCUIT_EXECUTION_WIRED  code constant. true since execute/relay (deposit,
+ *                            withdraw request, cancel), the cancel route, the MCP
+ *                            tools and the dashboard landed. Reads + withdraw/cancel
+ *                            are then live on Base; NEW deposits still need the
+ *                            flag below AND YIELD_IMPL_BASE_ZIRCUIT.
  *   ZIRCUIT_YIELD_ENABLED    env, gates NEW deposits + market advertising only.
  *                            Reads, withdraw requests and cancels do NOT depend on
  *                            it, so turning it off never hides or strands funds.
@@ -57,15 +62,17 @@ export const ZIRCUIT_BASE_USDC = {
 /** LayerZero V2 endpoint id of the hub (Base). Hub-local sends carry no LZ fee. */
 export const ZIRCUIT_HUB_EID = 30184;
 
-/** Zircuit's stated withdrawal window (docs: "14-21 Day Withdrawal"). */
-export const ZIRCUIT_WITHDRAWAL_WINDOW_DAYS: [number, number] = [14, 21];
+/** Withdrawal window shown to users, in days: [typical, stated maximum]. Zircuit
+ *  (2026-10-21): most requests process within 24 hours; the maximum is 14 days on
+ *  Base (21 on Ethereum, which Q402 does not use). */
+export const ZIRCUIT_WITHDRAWAL_WINDOW_DAYS: [number, number] = [1, 14];
 
 /**
- * Flip to true in the commit that routes protocol "zircuit" through execute/relay,
- * the MCP tools and the dashboard (queued-withdraw label + pending requests). Until
- * then no route can act on a Zircuit position, so the adapter must not surface one.
+ * true: protocol "zircuit" is routed through execute/relay (deposit, withdraw
+ * request, cancel), /api/wallet/agentic/yield/cancel, the MCP tools and the
+ * dashboard (queued-withdraw label + pending requests with cancel).
  */
-export const ZIRCUIT_EXECUTION_WIRED = false;
+export const ZIRCUIT_EXECUTION_WIRED = true;
 
 let wiredOverride: boolean | null = null;
 function executionWired(): boolean {

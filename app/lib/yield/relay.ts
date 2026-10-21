@@ -16,14 +16,17 @@ import {
   createPublicClient,
   http,
   encodeFunctionData,
+  decodeEventLog,
   formatEther,
   type Address,
+  type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { kv } from "@vercel/kv";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
 import { AGENTIC_CHAINS } from "@/app/lib/agentic-wallet-sign";
 import type { SignedYieldAction } from "./sign";
+import type { SignedZircuitAction } from "./zircuit-sign";
 
 // ── Per-owner daily yield-operation cap (gas-budget rail) ──────────────────
 //
@@ -279,6 +282,183 @@ export async function settleYieldAction(a: SignedYieldAction): Promise<YieldSett
       blockNumber: receipt.blockNumber,
       gasCostNative,
       error: receipt.status !== "success" ? "Transaction reverted" : undefined,
+    };
+  } catch (e) {
+    return { success: false, uncertain: true, txHash, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// ── Zircuit Finance (composer-based, queued withdrawals) ────────────────────
+//
+// Same EIP-7702 type-4 shape as settleYieldAction, but the Agent Wallet runs
+// Q402PaymentImplementationBASEZircuit (YIELD_IMPL_BASE_ZIRCUIT), whose entry
+// points are supplyToZircuit / requestZircuitRedeem / cancelZircuitRedeem. A
+// redeem request does not pay out: it files a queue entry and the impl emits
+// ZircuitRedeemRequested(owner, vault, requestId, ...). The request id is read
+// from that receipt log (never predicted from the queue length) so the caller
+// can record it.
+
+const ZIRCUIT_IMPL_ABI = [
+  {
+    type: "function", name: "supplyToZircuit", stateMutability: "nonpayable",
+    inputs: [
+      { name: "owner", type: "address" }, { name: "facilitator", type: "address" },
+      { name: "composer", type: "address" }, { name: "vault", type: "address" },
+      { name: "asset", type: "address" }, { name: "amount", type: "uint256" },
+      { name: "minSharesOut", type: "uint256" }, { name: "referralCode", type: "bytes32" },
+      { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" },
+      { name: "witnessSignature", type: "bytes" },
+    ],
+    outputs: [{ name: "shares", type: "uint256" }],
+  },
+  {
+    type: "function", name: "requestZircuitRedeem", stateMutability: "nonpayable",
+    inputs: [
+      { name: "owner", type: "address" }, { name: "facilitator", type: "address" },
+      { name: "composer", type: "address" }, { name: "vault", type: "address" },
+      { name: "asset", type: "address" }, { name: "shares", type: "uint256" },
+      { name: "minAssetsOut", type: "uint256" }, { name: "nonce", type: "uint256" },
+      { name: "deadline", type: "uint256" }, { name: "witnessSignature", type: "bytes" },
+    ],
+    outputs: [{ name: "requestId", type: "uint256" }],
+  },
+  {
+    type: "function", name: "cancelZircuitRedeem", stateMutability: "nonpayable",
+    inputs: [
+      { name: "owner", type: "address" }, { name: "facilitator", type: "address" },
+      { name: "composer", type: "address" }, { name: "requestId", type: "uint256" },
+      { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" },
+      { name: "witnessSignature", type: "bytes" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "event", name: "ZircuitRedeemRequested",
+    inputs: [
+      { name: "owner", type: "address", indexed: true },
+      { name: "vault", type: "address", indexed: true },
+      { name: "requestId", type: "uint256", indexed: true },
+      { name: "shares", type: "uint256", indexed: false },
+      { name: "minAssetsOut", type: "uint256", indexed: false },
+      { name: "nonce", type: "uint256", indexed: false },
+    ],
+  },
+] as const;
+
+export interface ZircuitSettleResult extends YieldSettleResult {
+  /** request only: the composer queue index from the ZircuitRedeemRequested log. */
+  requestId?: string;
+}
+
+/** Calldata for a signed Zircuit action; the relayer address is the facilitator. */
+export function encodeZircuitCall(a: SignedZircuitAction, facilitator: Address): Hex {
+  if (a.action === "supply") {
+    return encodeFunctionData({
+      abi: ZIRCUIT_IMPL_ABI, functionName: "supplyToZircuit",
+      args: [a.fromAddr, facilitator, a.composer, a.vault, a.assetAddress, a.amountRaw, a.minSharesOut, a.referralCode, a.nonceUint, a.deadline, a.witnessSig],
+    });
+  }
+  if (a.action === "request") {
+    return encodeFunctionData({
+      abi: ZIRCUIT_IMPL_ABI, functionName: "requestZircuitRedeem",
+      args: [a.fromAddr, facilitator, a.composer, a.vault, a.assetAddress, a.amountRaw, a.minAssetsOut, a.nonceUint, a.deadline, a.witnessSig],
+    });
+  }
+  return encodeFunctionData({
+    abi: ZIRCUIT_IMPL_ABI, functionName: "cancelZircuitRedeem",
+    args: [a.fromAddr, facilitator, a.composer, a.requestId, a.nonceUint, a.deadline, a.witnessSig],
+  });
+}
+
+/**
+ * The request id from a receipt's ZircuitRedeemRequested log. Under 7702 the impl
+ * code runs AT the Agent Wallet address, so the log is emitted by the wallet itself;
+ * logs from any other address (the composer, the vault, a token) are ignored, and so
+ * is a log for a different owner. undefined when absent.
+ */
+export function zircuitRequestIdFromLogs(
+  logs: ReadonlyArray<{ address: string; topics: readonly Hex[]; data: Hex }>,
+  wallet: string,
+): string | undefined {
+  for (const log of logs) {
+    if (log.address.toLowerCase() !== wallet.toLowerCase()) continue;
+    try {
+      const ev = decodeEventLog({ abi: ZIRCUIT_IMPL_ABI, topics: log.topics as [Hex, ...Hex[]], data: log.data });
+      if (ev.eventName === "ZircuitRedeemRequested" && ev.args.owner.toLowerCase() === wallet.toLowerCase()) {
+        return ev.args.requestId.toString();
+      }
+    } catch {
+      /* not our event */
+    }
+  }
+  return undefined;
+}
+
+/** Fallback gas when estimation fails (before the delegation is set). */
+const ZIRCUIT_FALLBACK_GAS: Record<SignedZircuitAction["action"], bigint> = {
+  supply: 900_000n,  // approve + composer deposit + vault mint
+  request: 700_000n, // share approve + composer queue write
+  cancel: 450_000n,  // queue update + share return + fee refund call
+};
+
+/**
+ * Submit a signed Zircuit deposit / redeem request / cancel as an EIP-7702 type-4
+ * tx. Same broadcast/confirm split as settleYieldAction: a broadcast failure is a
+ * plain failure, a receipt-read failure after broadcast is `uncertain`.
+ */
+export async function settleZircuitAction(a: SignedZircuitAction): Promise<ZircuitSettleResult> {
+  const k = loadRelayerKey();
+  if (!k.ok) {
+    return { success: false, error: k.reason === "mismatch" ? "Relayer key/address mismatch" : "RELAYER_PRIVATE_KEY not set" };
+  }
+  const cfg = AGENTIC_CHAINS[a.chain];
+  if (!cfg) return { success: false, error: `UNSUPPORTED_CHAIN:${a.chain}` };
+
+  const account = privateKeyToAccount(k.privateKey);
+  if (account.address.toLowerCase() !== a.signedFacilitator.toLowerCase()) {
+    return { success: false, error: "facilitator_mismatch" };
+  }
+  const walletClient = createWalletClient({ account, transport: http(cfg.rpc) });
+  const publicClient = createPublicClient({ transport: http(cfg.rpc) });
+
+  const callData = encodeZircuitCall(a, account.address);
+  const authorizationList = [{
+    chainId: a.authorization.chainId,
+    address: a.authorization.address, // the Zircuit impl
+    nonce: a.authorization.nonce,
+    yParity: a.authorization.yParity,
+    r: a.authorization.r,
+    s: a.authorization.s,
+  }];
+
+  const fallbackGas = ZIRCUIT_FALLBACK_GAS[a.action];
+  let gas = fallbackGas;
+  try {
+    const est = await publicClient.estimateGas({ account, to: a.fromAddr, data: callData, authorizationList });
+    const buffered = (est * 13n) / 10n;
+    gas = buffered > fallbackGas ? buffered : fallbackGas;
+  } catch {
+    // estimate can fail before delegation is set; use the fixed cap.
+  }
+
+  let txHash: `0x${string}`;
+  try {
+    txHash = await walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList });
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
+  }
+
+  try {
+    const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+    const gasCostNative = parseFloat(formatEther((receipt.gasUsed ?? 0n) * (receipt.effectiveGasPrice ?? 0n)));
+    const ok = receipt.status === "success";
+    return {
+      success: ok,
+      txHash,
+      blockNumber: receipt.blockNumber,
+      gasCostNative,
+      error: ok ? undefined : "Transaction reverted",
+      requestId: ok && a.action === "request" ? zircuitRequestIdFromLogs(receipt.logs, a.fromAddr) : undefined,
     };
   } catch (e) {
     return { success: false, uncertain: true, txHash, error: e instanceof Error ? e.message : String(e) };

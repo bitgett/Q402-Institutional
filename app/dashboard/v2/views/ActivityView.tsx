@@ -79,7 +79,7 @@ interface RelayedTx {
   relayTxHash: string;
   relayedAt: string;
   receiptId?: string;
-  source?: "recurring" | "send" | "batch" | "api" | "yield_deposit" | "yield_withdraw" | "request" | "stake" | "unstake";
+  source?: "recurring" | "send" | "batch" | "api" | "yield_deposit" | "yield_withdraw" | "yield_withdraw_request" | "yield_withdraw_cancel" | "request" | "stake" | "unstake";
   /** Yield rows: the venue (aave | morpho | lista) so a BNB Aave vs Lista row are
    *  distinguishable in the feed after the chain's deposit venue switches. */
   protocol?: string;
@@ -202,16 +202,23 @@ const SOURCE_LABEL: Record<NonNullable<RelayedTx["source"]>, string> = {
   api: "API settlement",
   yield_deposit: "Yield deposit",
   yield_withdraw: "Yield withdrawal",
+  yield_withdraw_request: "Yield withdrawal requested",
+  yield_withdraw_cancel: "Yield withdrawal canceled",
   request: "Payment request",
   stake: "Q stake",
   unstake: "Q unstake",
 };
 
+const YIELD_SOURCES = new Set(["yield_deposit", "yield_withdraw", "yield_withdraw_request", "yield_withdraw_cancel"]);
+function isYieldSource(s: RelayedTx["source"]): boolean {
+  return !!s && YIELD_SOURCES.has(s);
+}
+
 function settlementKind(tx: RelayedTx): string {
   const base = tx.source ? SOURCE_LABEL[tx.source] : "Settlement";
   // Tag yield rows with their venue so a BNB Aave vs Lista settlement are
   // distinguishable after the chain's deposit venue switches.
-  if ((tx.source === "yield_deposit" || tx.source === "yield_withdraw") && tx.protocol) {
+  if (isYieldSource(tx.source) && tx.protocol) {
     return `${base} · ${tx.protocol.charAt(0).toUpperCase()}${tx.protocol.slice(1)}`;
   }
   return base;
@@ -795,7 +802,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
         (tx) => tx.source === "send" || tx.source === "batch" || tx.source === "api",
       );
     if (tab === "recurring") return scopedTxs.filter((tx) => tx.source === "recurring");
-    if (tab === "yield") return scopedTxs.filter((tx) => tx.source === "yield_deposit" || tx.source === "yield_withdraw");
+    if (tab === "yield") return scopedTxs.filter((tx) => isYieldSource(tx.source));
     if (tab === "staking") return scopedTxs.filter((tx) => tx.source === "stake" || tx.source === "unstake");
     if (tab === "request") return scopedTxs.filter((tx) => tx.source === "request");
     if (tab === "receipts") return scopedTxs.filter((tx) => !!tx.receiptId);

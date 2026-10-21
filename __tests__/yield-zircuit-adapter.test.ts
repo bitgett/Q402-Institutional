@@ -50,10 +50,14 @@ afterEach(() => {
   __setZircuitExecutionWiredForTests(null);
 });
 
-describe("before execution is wired (as shipped)", () => {
-  it("the wiring constant ships false", () => {
-    expect(ZIRCUIT_EXECUTION_WIRED).toBe(false);
+describe("execution wiring", () => {
+  it("ships wired (execute/relay, cancel route, MCP and dashboard are in)", () => {
+    expect(ZIRCUIT_EXECUTION_WIRED).toBe(true);
   });
+});
+
+describe("when execution is NOT wired (rollback switch)", () => {
+  beforeEach(() => __setZircuitExecutionWiredForTests(false));
 
   it("is inert even with the deposit flag and impl set (no RPC needed)", async () => {
     process.env.ZIRCUIT_YIELD_ENABLED = "true";

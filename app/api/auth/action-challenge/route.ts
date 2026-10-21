@@ -68,6 +68,9 @@ const ALLOWED_ACTIONS = new Set([
   // opens. Allowlisted at build time alongside the routes.
   "agentic.yield_deposit",
   "agentic.yield_withdraw",
+  // Zircuit withdraw-request cancel — intent { walletId, chain, protocol, requestId };
+  // /api/wallet/agentic/yield/cancel rebuilds the same tuple (handleZircuitCancel).
+  "agentic.yield_cancel",
   "agentic.stake",
   "agentic.restore",
   "agentic.recurring.create",
