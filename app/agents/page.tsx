@@ -122,7 +122,7 @@ const TOOL_GROUPS = [
   { label: "Pay",              count: 2,  tools: ["q402_pay", "q402_batch_pay"] },
   { label: "Receipts",         count: 1,  tools: ["q402_receipt"] },
   { label: "Recurring",        count: 7,  tools: ["q402_recurring_list", "q402_recurring_create", "q402_recurring_fires", "q402_recurring_pause", "q402_recurring_resume", "q402_recurring_skip_next", "q402_recurring_cancel"] },
-  { label: "Yield",            count: 4,  tools: ["q402_yield_reserves", "q402_yield_positions", "q402_yield_deposit", "q402_yield_withdraw"] },
+  { label: "Yield",            count: 5,  tools: ["q402_yield_reserves", "q402_yield_positions", "q402_yield_deposit", "q402_yield_withdraw", "q402_yield_cancel"] },
   { label: "Staking",          count: 3,  tools: ["q402_stake", "q402_unstake", "q402_stake_positions"] },
   { label: "Bridge",           count: 4,  tools: ["q402_bridge_quote", "q402_bridge_send", "q402_bridge_history", "q402_bridge_gas_tank"] },
   { label: "Delegation",       count: 1,  tools: ["q402_clear_delegation"] },
