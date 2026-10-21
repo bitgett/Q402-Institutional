@@ -19,20 +19,23 @@
  *   - ERC-1271 parity with the deployed Base payment impl (Base USDC EIP-3009 /
  *     permit must keep verifying while a wallet is delegated here);
  *   - the per-wallet request log: its ERC-7201 slot is the one app/lib/yield/zircuit.ts
- *     reads, and an id is logged only after the queued entry was read back;
+ *     reads, an id is logged only after the queued entry was read back, and the
+ *     embedded ZircuitRequestLogReader runtime is the compiled reader source;
  *   - the agentic-wallet GC counts EVERY yield venue before destroying a key.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { encodeAbiParameters, hexToBigInt, keccak256, toHex } from "viem";
-import { ZIRCUIT_BASE_USDC, ZIRCUIT_HUB_EID, ZIRCUIT_REQUESTS_SLOT } from "@/app/lib/yield/zircuit";
+import { ZIRCUIT_BASE_USDC, ZIRCUIT_HUB_EID, ZIRCUIT_REQUESTS_SLOT, ZIRCUIT_LOG_READER_RUNTIME } from "@/app/lib/yield/zircuit";
 import { YIELD_ADAPTERS, type YieldProtocol } from "@/app/lib/yield";
 
 const ROOT = resolve(__dirname, "..");
 const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8").replace(/\r\n/g, "\n");
 
 const zSrc = read("contracts/yield/Q402PaymentImplementationBASEZircuit.sol");
+const readerSrc = read("contracts/yield/ZircuitRequestLogReader.sol");
 const morphoImplSrc = read("contracts/yield/Q402PaymentImplementationBASEv2.sol");
 const paymentImplSrc = read("contracts/deployed/base/Q402PaymentImplementationBASE.sol");
 const gcSrc = read("app/api/cron/agentic-wallet-gc/route.ts");
@@ -181,6 +184,23 @@ describe("Base Zircuit impl: per-wallet request log", () => {
     expect(zSrc).toContain("@custom:storage-location erc7201:q402.zircuit.requests");
     expect(fnBody(zSrc, "_requestLog")).toContain("$.slot := ZIRCUIT_REQUESTS_SLOT");
   });
+
+  it("the off-chain reader reads the same slot", () => {
+    expect(grab(/SLOT = (0x[0-9a-fA-F]{64});/, readerSrc, "reader SLOT").toLowerCase()).toBe(ZIRCUIT_REQUESTS_SLOT.toLowerCase());
+  });
+
+  it("the embedded reader runtime is the compiled reader source", () => {
+    const solc = createRequire(import.meta.url)("solc");
+    expect(solc.version()).toMatch(/^0\.8\.20/);
+    const out = JSON.parse(solc.compile(JSON.stringify({
+      language: "Solidity",
+      sources: { "ZircuitRequestLogReader.sol": { content: readerSrc } },
+      settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "london", metadata: { bytecodeHash: "none" },
+        outputSelection: { "*": { "*": ["evm.deployedBytecode.object"] } } },
+    })));
+    const runtime = `0x${out.contracts["ZircuitRequestLogReader.sol"].ZircuitRequestLogReader.evm.deployedBytecode.object}`;
+    expect(ZIRCUIT_LOG_READER_RUNTIME).toBe(runtime);
+  }, 60_000);
 
   it("logs a request id only after the queued entry was read back", () => {
     const queue = fnBody(zSrc, "_queueRedeem");

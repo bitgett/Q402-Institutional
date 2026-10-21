@@ -18,8 +18,9 @@
  *      request must never be queued)
  *   D  ERC-1271: Base USDC EIP-3009 transferWithAuthorization signed by the wallet
  *      settles while the wallet is delegated to this impl
- *   E  request-log layout: ids written at the slots app/lib/yield/zircuit.ts reads with
- *      eth_getStorageAt come back from zircuitRequestIds()
+ *   E  request-log reads: ZircuitRequestLogReader (embedded in app/lib/yield/zircuit.ts,
+ *      compiled here and compared) run at the wallet through a state override reads
+ *      the ids the impl wrote in A, and agrees with zircuitRequestIds() on a set log
  *   F  the relay RPC (BASE_RPC_URL, else the sim RPC) applies a 7702 authorizationList
  *      in eth_estimateGas. settleZircuitAction treats an estimate revert as "would
  *      revert, don't send"; on an RPC that ignored the list, the estimate would run the
@@ -70,6 +71,21 @@ const RUNTIME = `0x${C.evm.deployedBytecode.object}`;
 // as ZIRCUIT_REQUESTS_SLOT in app/lib/yield/zircuit.ts (pinned by the drift test).
 const REQUESTS_SLOT = "0x7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b00";
 const requestIdSlot = (i) => toHex(BigInt(keccak256(REQUESTS_SLOT)) + BigInt(i), { size: 32 });
+
+// The off-chain log reader: compiled from source and required to equal the runtime the
+// app embeds, so what is simulated here is what production runs.
+const readerOut = JSON.parse(solc.compile(JSON.stringify({
+  language: "Solidity",
+  sources: { "ZircuitRequestLogReader.sol": { content: readFileSync(new URL("../contracts/yield/ZircuitRequestLogReader.sol", import.meta.url), "utf8").replace(/\r\n/g, "\n") } },
+  settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "london", metadata: { bytecodeHash: "none" },
+    outputSelection: { "*": { "*": ["evm.deployedBytecode.object"] } } },
+})));
+const READER = `0x${readerOut.contracts["ZircuitRequestLogReader.sol"].ZircuitRequestLogReader.evm.deployedBytecode.object}`;
+const embedded = readFileSync(new URL("../app/lib/yield/zircuit.ts", import.meta.url), "utf8").match(/ZIRCUIT_LOG_READER_RUNTIME: Hex = "(0x[0-9a-f]+)"/)?.[1];
+if (embedded !== READER) { console.error("app/lib/yield/zircuit.ts ZIRCUIT_LOG_READER_RUNTIME != compiled reader"); process.exit(1); }
+const READER_ABI = parseAbi(["function read(uint256 from) view returns (uint256 length, uint256[] ids)"]);
+const readerCall = (to, from = 0n) => ({ from: facilitator, to, data: encodeFunctionData({ abi: READER_ABI, functionName: "read", args: [from] }) });
+const readerOutput = (cr) => String(decodeFunctionResult({ abi: READER_ABI, functionName: "read", data: cr.returnData }));
 
 const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "function allowance(address,address) view returns (uint256)"]);
 const V4626 = parseAbi(["function previewDeposit(uint256) view returns (uint256)", "function previewRedeem(uint256) view returns (uint256)"]);
@@ -196,7 +212,11 @@ const request = await requestCall(2n, expShares, minAssetsOut);
 const cancel = await cancelCall(3n, qLen);
 
 console.log("\nA: bad composer -> deposit -> request -> cancel -> replay");
-const a = await simulate(blocks([await supplyCall(9n, minSharesOut, VAULT), supply, bal(VAULT), allowance(USDC), request, bal(VAULT), allowance(VAULT), cancel, bal(VAULT), cancel, requestIds()]));
+const a = await simulate([
+  ...blocks([await supplyCall(9n, minSharesOut, VAULT), supply, bal(VAULT), allowance(USDC), request, bal(VAULT), allowance(VAULT), cancel, bal(VAULT), cancel, requestIds()]),
+  // what production does: the reader's code at the wallet (code only), its real storage
+  { stateOverrides: { [W]: { code: READER } }, calls: [readerCall(W)] },
+]);
 expect("bad composer", outcome(a[0]), "ComposerNotAllowed");
 expect("deposit", outcome(a[1]), "OK");
 expect("deposit shares", String(decodeFunctionResult({ abi: IMPL_ABI, functionName: "supplyToZircuit", data: a[1].returnData })), String(expShares));
@@ -213,6 +233,7 @@ if (!NO_RECEIVE) {
   expect("cancel replay", outcome(a[9]), "NonceAlreadyUsed");
 }
 expect("request log holds the filed id (kept after cancel)", ids(a[10]), String(qLen));
+expect("the off-chain reader reads that log (length, ids)", readerOutput(a[11]), `1,${qLen}`);
 
 if (!NO_RECEIVE) {
   console.log("\nB: deposit -> request -> keeper processWithdrawals");
@@ -264,8 +285,12 @@ console.log("\nE: request-log storage layout");
       [REQUESTS_SLOT]: pad(toHex(2n)), [requestIdSlot(0)]: pad(toHex(7n)), [requestIdSlot(1)]: pad(toHex(1234n)),
     } } },
     calls: [requestIds(probe)],
+  }, {
+    stateOverrides: { [probe]: { code: READER } },
+    calls: [readerCall(probe, 1n)],
   }]);
   expect("ids at the off-chain slots", ids(e[0]), "7,1234");
+  expect("reader from position 1", readerOutput(e[1]), "2,1234");
 }
 
 console.log("\nF: relay RPC applies the authorization list in eth_estimateGas");

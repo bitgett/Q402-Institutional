@@ -56,17 +56,17 @@ vi.mock("@/app/lib/cron-auth", () => ({ requireCronAuth: () => null }));
 vi.mock("viem", async (importOriginal) => {
   const actual = await importOriginal<typeof import("viem")>();
   const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-  const SLOT = "0x7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b00";
-  const base = BigInt(actual.keccak256(SLOT));
+  const READER_ABI = actual.parseAbi(["function read(uint256 from) view returns (uint256 length, uint256[] ids)"]);
   // The impl's log: every queue index this wallet initiated.
   const log = (wallet: string) => h.queue.flatMap((e, i) => (e.initiator.toLowerCase() === wallet.toLowerCase() ? [BigInt(i)] : []));
   const fake = {
     getBlockNumber: async () => 1000n,
     getBlock: async () => ({ number: 900n }),
-    getStorageAt: async ({ address, slot }: { address: string; slot: string }) => {
-      const ids = log(address);
-      const v = slot.toLowerCase() === SLOT ? BigInt(ids.length) : ids[Number(BigInt(slot) - base)] ?? 0n;
-      return actual.toHex(v, { size: 32 });
+    // ZircuitRequestLogReader run at the wallet through a state override
+    call: async ({ to, data }: { to: string; data: `0x${string}` }) => {
+      const from = Number(actual.decodeFunctionData({ abi: READER_ABI, data }).args[0] as bigint);
+      const ids = log(to);
+      return { data: actual.encodeFunctionResult({ abi: READER_ABI, functionName: "read", result: [BigInt(ids.length), ids.slice(from)] }) };
     },
     readContract: async ({ address, functionName, args }: { address: string; functionName: string; args: unknown[] }) => {
       if (functionName === "balanceOf") {

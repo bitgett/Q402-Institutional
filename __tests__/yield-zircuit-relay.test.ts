@@ -6,12 +6,13 @@
  *     values and the relayer as facilitator (arg order = the contract's)
  *   - the request id is read only from a ZircuitRedeemRequested log emitted BY the
  *     Agent Wallet (7702: impl code runs at the wallet) for that owner
- *   - a gas estimate that REVERTS (delegation applied) is never broadcast; an RPC
- *     error on the estimate still falls back to the fixed gas cap
+ *   - a gas estimate that reverts WITH revert data (delegation applied) is never
+ *     broadcast; a data-less revert (unknown selector: the node did not apply the
+ *     authorization) and an RPC error still fall back to the fixed gas cap
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
-  BaseError, ExecutionRevertedError, HttpRequestError,
+  BaseError, ExecutionRevertedError, HttpRequestError, RpcRequestError,
   decodeFunctionData, encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Address, type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -37,7 +38,7 @@ const RELAYER_KEY = ("0x" + "22".repeat(32)) as Hex;
 vi.mock("@/app/lib/relayer-key", () => ({ loadRelayerKey: () => ({ ok: true, privateKey: "0x" + "22".repeat(32) }) }));
 vi.mock("@/app/lib/agentic-wallet-sign", () => ({ AGENTIC_CHAINS: { base: { rpc: "http://rpc.invalid" } } }));
 
-import { encodeZircuitCall, isExecutionRevert, settleZircuitAction, zircuitRequestIdFromLogs } from "@/app/lib/yield/relay";
+import { encodeZircuitCall, isAuthoritativeRevert, isExecutionRevert, settleZircuitAction, zircuitRequestIdFromLogs } from "@/app/lib/yield/relay";
 import type { SignedZircuitAction } from "@/app/lib/yield/zircuit-sign";
 
 const WALLET = getAddress("0x00000000000000000000000000000000000000aa");
@@ -114,15 +115,37 @@ describe("preflight: an estimate revert is not broadcast", () => {
     net.sent = [];
   });
 
+  // The shape viem 2 produces for an estimate revert: EstimateGasExecutionError >
+  // ExecutionRevertedError > RpcRequestError(code 3, data = revert data).
+  const revert = (data?: string) => new BaseError("estimate failed", {
+    cause: new ExecutionRevertedError({
+      cause: new RpcRequestError({ body: {}, url: "http://rpc", error: { code: 3, message: "execution reverted", ...(data ? { data } : {}) } }),
+      message: "execution reverted",
+    }),
+  });
+
   it("classifies viem's wrapped execution revert, not transport errors", () => {
-    const wrapped = new BaseError("estimate failed", { cause: new ExecutionRevertedError({ message: "execution reverted: Paused" }) });
-    expect(isExecutionRevert(wrapped)).toBe(true);
+    expect(isExecutionRevert(revert("0x0f6fae87"))).toBe(true);
     expect(isExecutionRevert(new HttpRequestError({ url: "http://rpc", status: 429 }))).toBe(false);
     expect(isExecutionRevert(new Error("execution reverted"))).toBe(false); // not a viem error: fall back, don't guess
   });
 
+  it("trusts a revert only when it carries revert data", () => {
+    expect(isAuthoritativeRevert(revert("0x0f6fae87"))).toBe(true); // custom error selector
+    expect(isAuthoritativeRevert(revert())).toBe(false);            // unknown selector: no data
+    expect(isAuthoritativeRevert(revert("0x"))).toBe(false);
+    expect(isAuthoritativeRevert(new HttpRequestError({ url: "http://rpc", status: 429 }))).toBe(false);
+  });
+
+  it("a data-less revert (authorization not applied) still broadcasts with the fixed cap", async () => {
+    net.estimate = async () => { throw revert(); };
+    const r = await settleZircuitAction(action());
+    expect(r.success).toBe(true);
+    expect(net.sent.map((t) => t.gas)).toEqual([450_000n]);
+  });
+
   it("a reverting estimate returns preflightReverted and sends nothing", async () => {
-    net.estimate = async () => { throw new BaseError("estimate failed", { cause: new ExecutionRevertedError({ message: "execution reverted" }) }); };
+    net.estimate = async () => { throw revert("0x0f6fae87"); };
     const r = await settleZircuitAction(action());
     expect(r).toMatchObject({ success: false, preflightReverted: true });
     expect(r.txHash).toBeUndefined();

@@ -170,7 +170,7 @@ export interface YieldSettleResult {
    *  (RPC timeout). The caller MUST NOT release idempotency on this — the
    *  action may have settled; a retry would double it. */
   uncertain?: boolean;
-  /** true when gas estimation REVERTED and nothing was broadcast (no gas spent). */
+  /** true when gas estimation reverted with revert data and nothing was broadcast (no gas spent). */
   preflightReverted?: boolean;
 }
 
@@ -403,6 +403,21 @@ export function isExecutionRevert(e: unknown): boolean {
   return e instanceof BaseError && e.walk((x) => x instanceof ExecutionRevertedError) instanceof ExecutionRevertedError;
 }
 
+/**
+ * A revert worth trusting enough not to broadcast: an execution revert WITH revert
+ * data (a custom error, a reason string or a panic from the impl, the composer or the
+ * vault). A revert with no data is what an unknown selector looks like, which is what
+ * an estimate shows when the node did not apply the authorization (an RPC that ignores
+ * authorizationList, or a lagging node whose nonce makes the authorization invalid):
+ * it then ran the wallet's CURRENT delegation. That case still broadcasts.
+ */
+export function isAuthoritativeRevert(e: unknown): boolean {
+  if (!isExecutionRevert(e)) return false;
+  const withData = (e as BaseError).walk((x) => typeof (x as { data?: unknown }).data === "string");
+  const data = (withData as { data?: string } | null)?.data ?? "";
+  return /^0x[0-9a-fA-F]{8,}$/.test(data);
+}
+
 /** Fallback gas when estimation fails for a non-revert reason (RPC error). */
 const ZIRCUIT_FALLBACK_GAS: Record<SignedZircuitAction["action"], bigint> = {
   supply: 900_000n,  // approve + composer deposit + vault mint
@@ -440,10 +455,10 @@ export async function settleZircuitAction(a: SignedZircuitAction): Promise<Zircu
     s: a.authorization.s,
   }];
 
-  // The estimate runs WITH the authorization list, so the delegation is applied: an
-  // execution revert there means the call would revert on-chain too (paused, request
-  // already processed, slippage), and it is NOT broadcast. Any other estimate error
-  // (RPC, rate limit) falls back to the fixed cap.
+  // The estimate runs WITH the authorization list, so the delegation is applied: a
+  // revert with revert data there means the call would revert on-chain too (paused,
+  // request already processed, slippage), and it is NOT broadcast. Any other estimate
+  // error (a data-less revert, RPC, rate limit) falls back to the fixed cap.
   const fallbackGas = ZIRCUIT_FALLBACK_GAS[a.action];
   let gas = fallbackGas;
   try {
@@ -451,7 +466,7 @@ export async function settleZircuitAction(a: SignedZircuitAction): Promise<Zircu
     const buffered = (est * 13n) / 10n;
     gas = buffered > fallbackGas ? buffered : fallbackGas;
   } catch (e) {
-    if (isExecutionRevert(e)) {
+    if (isAuthoritativeRevert(e)) {
       return { success: false, preflightReverted: true, error: `Simulation reverted, not sent: ${e instanceof BaseError ? e.shortMessage : String(e)}` };
     }
   }

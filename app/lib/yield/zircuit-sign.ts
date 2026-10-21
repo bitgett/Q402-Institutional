@@ -208,13 +208,24 @@ export async function signZircuitAction(p: SignZircuitParams): Promise<SignedZir
     const composerWord = await pub.getStorageAt({ address: vault, slot: VAULT_STORAGE_VAULT_COMPOSER_SLOT });
     const factory = `0x${(factoryWord ?? "0x").slice(-40)}` as Address;
     const paused = (await pub.readContract({ address: factory, abi: FACTORY_PAUSED_ABI, functionName: "paused", args: [] })) as boolean;
-    health = { paused, vaultComposer: `0x${(composerWord ?? "0x").slice(-40)}` };
+    const vaultComposer = `0x${(composerWord ?? "0x").slice(-40)}`;
+    // A zero word means the slot moved (layout change), not the composer: unreadable.
+    if (/^0x0{40}$/.test(vaultComposer)) throw new Error("composer slot empty");
+    health = { paused, vaultComposer };
   } catch {
     if (p.action === "supply") throw new Error("YIELD_ZIRCUIT_PRECHECK_FAILED");
   }
   if (health?.paused) throw new Error("YIELD_ZIRCUIT_PAUSED");
   if (health && p.action !== "cancel" && health.vaultComposer.toLowerCase() !== composer.toLowerCase()) {
-    throw new Error("YIELD_ZIRCUIT_COMPOSER_CHANGED");
+    // A deposit stops on any mismatch. A request stops only for a REAL rotation (a
+    // contract at the new address); a word that is not a contract means the layout
+    // moved, and the request goes ahead like an unreadable check.
+    let rotated = true;
+    if (p.action === "request") {
+      const code = await pub.getCode({ address: health.vaultComposer as Address }).catch(() => undefined);
+      rotated = code !== undefined && code !== "0x";
+    }
+    if (rotated) throw new Error("YIELD_ZIRCUIT_COMPOSER_CHANGED");
   }
 
   let amount = "";

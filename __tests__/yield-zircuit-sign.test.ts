@@ -9,6 +9,8 @@
  *     preflight still stop a call that would fail)
  *   - when the reads succeed, paused stops everything and a changed composer stops
  *     deposit + request (the vault would refuse them), not cancel
+ *   - a zero composer word, or a "new composer" with no code, means Zircuit's layout
+ *     moved: a request goes ahead, a deposit does not
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
@@ -21,6 +23,8 @@ const z = vi.hoisted(() => ({
   failHealth: false,
   paused: false,
   vaultComposer: "",
+  /** addresses with code (for the rotated-composer check) */
+  contracts: new Set<string>(),
 }));
 
 vi.mock("viem", async (importOriginal) => {
@@ -42,6 +46,7 @@ vi.mock("viem", async (importOriginal) => {
       throw new Error(`unexpected read ${functionName}`);
     },
     getTransactionCount: async () => 0,
+    getCode: async ({ address }: { address: string }) => (z.contracts.has(address.toLowerCase()) ? "0x6080" : undefined),
   };
   return { ...actual, createPublicClient: () => fake };
 });
@@ -57,6 +62,7 @@ beforeEach(() => {
   z.failHealth = false;
   z.paused = false;
   z.vaultComposer = "";
+  z.contracts.clear();
   process.env.ZIRCUIT_YIELD_ENABLED = "true";
   process.env.YIELD_IMPL_BASE_ZIRCUIT = "0x00000000000000000000000000000000000000ee";
 });
@@ -96,9 +102,22 @@ describe("health reads succeed", () => {
 
   it("a changed vault composer stops deposit and request, not cancel", async () => {
     z.vaultComposer = "0x00000000000000000000000000000000000000c2";
+    z.contracts.add(z.vaultComposer);
     await expect(signZircuitAction({ ...base, action: "supply", amount: "5" })).rejects.toThrow("YIELD_ZIRCUIT_COMPOSER_CHANGED");
     await expect(signZircuitAction({ ...base, action: "request", amount: "5" })).rejects.toThrow("YIELD_ZIRCUIT_COMPOSER_CHANGED");
     expect((await signZircuitAction({ ...base, action: "cancel", requestId: "7" })).action).toBe("cancel");
+  });
+
+  it("a zero composer word (layout moved) lets a request through, not a deposit", async () => {
+    z.vaultComposer = "0x0000000000000000000000000000000000000000";
+    expect((await signZircuitAction({ ...base, action: "request", amount: "5" })).action).toBe("request");
+    await expect(signZircuitAction({ ...base, action: "supply", amount: "5" })).rejects.toThrow("YIELD_ZIRCUIT_PRECHECK_FAILED");
+  });
+
+  it("a mismatched word that is not a contract lets a request through, not a deposit", async () => {
+    z.vaultComposer = "0x00000000000000000000000000000000000000d3"; // no code there
+    expect((await signZircuitAction({ ...base, action: "request", amount: "5" })).action).toBe("request");
+    await expect(signZircuitAction({ ...base, action: "supply", amount: "5" })).rejects.toThrow("YIELD_ZIRCUIT_COMPOSER_CHANGED");
   });
 
   it("a healthy vault signs a deposit", async () => {

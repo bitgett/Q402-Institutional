@@ -15,7 +15,7 @@
  * Shares sitting in a pending withdraw request are NOT in the wallet balance; the
  * CHAIN is the source of truth for them: the request log the impl keeps in the
  * wallet's own storage, then each entry from the composer queue (see
- * zircuitPendingRequests). KV holds no request state.
+ * zircuitPendingRequests). KV only holds a scan cursor that skips finished requests.
  *
  * Write: deposit / redeem request / cancel go through the Zircuit VaultComposer
  * (the vault only accepts calls from it) via the EIP-7702 impl
@@ -39,7 +39,7 @@
  *                            whatever the gates say.
  */
 
-import { createPublicClient, http, formatUnits, hexToBigInt, keccak256, stringToHex, toHex, type Address, type Hex } from "viem";
+import { createPublicClient, http, formatUnits, decodeFunctionResult, encodeFunctionData, stringToHex, type Address, type Hex } from "viem";
 import { kv } from "@vercel/kv";
 import { getPrimaryRpc } from "@/app/lib/relayer";
 import { yieldImplFor } from "./sign";
@@ -344,21 +344,43 @@ export const zircuitAdapter: YieldAdapter = {
 // ── Withdrawal requests (chain = source of truth) ───────────────────────────
 //
 // The impl appends every request id it files to a log in the wallet's OWN storage
-// (ERC-7201 slot ZIRCUIT_REQUESTS_SLOT, see the contract). It is read with
-// eth_getStorageAt, which works whatever impl the wallet is delegated to at the time,
-// and each row's status is then read from the composer queue at the SAME block. So a
-// wallet's requests cost O(its own requests): the shared queue, which anyone can grow
-// with junk entries, is never scanned, and KV holds no request state. A request whose
-// receipt was lost needs no reconciliation either: if it landed, its id is in the log.
+// (ERC-7201 slot ZIRCUIT_REQUESTS_SLOT, see the contract). It is read in ONE eth_call
+// that runs ZircuitRequestLogReader at the wallet's address through a code-only state
+// override (so it sees the wallet's real storage, whatever impl the wallet is
+// delegated to), and each logged entry is then read from the composer queue at the
+// SAME block. The shared queue, which anyone can grow with junk entries, is never
+// scanned. A request whose receipt was lost needs no reconciliation: if it landed,
+// its id is in the log.
+//
+// The log is append-only, so a per-wallet cursor in KV skips its finished prefix:
+// positions [0, n) were all processed or canceled at FINALIZED block b. It is only
+// written from finalized-block reads and only used by reads pinned at or after b
+// (a lagging RPC node below b reads from 0), so a reorg or a lagging node can never
+// skip a pending request. A missing or unreadable cursor only makes the read longer.
 
 /** ERC-7201 slot of the impl's request log: length here, ids at keccak256(slot) + i.
  *  MUST equal ZIRCUIT_REQUESTS_SLOT in the contract (pinned by the drift test). */
 export const ZIRCUIT_REQUESTS_SLOT: Hex = "0x7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b00";
 
-/** A longer log is refused (fail closed) rather than read slot by slot. Only the
- *  wallet's own requests land in it, and the daily op cap bounds how fast it grows. */
-const MAX_REQUEST_LOG = 2_000n;
-const STORAGE_READ_BATCH = 10n;
+/** Runtime of contracts/yield/ZircuitRequestLogReader.sol (solc 0.8.20, optimizer 200,
+ *  london, bytecodeHash none). Never deployed; pinned to the source by the drift test. */
+export const ZIRCUIT_LOG_READER_RUNTIME: Hex = "0x608060405234801561001057600080fd5b506004361061002b5760003560e01c8063ed2e5a9714610030575b600080fd5b61004361003e366004610158565b61005a565b604051610051929190610171565b60405180910390f35b7f7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b008054906060908284111561008d578293505b61009784846101d5565b67ffffffffffffffff8111156100af576100af6101ee565b6040519080825280602002602001820160405280156100d8578160200160208202803683370190505b5091506000816040516020016100f091815260200190565b60408051601f1981840301815291905280516020909101209050845b848110156101505781810154808561012489856101d5565b8151811061013457610134610204565b6020908102919091010152506101498161021a565b905061010c565b505050915091565b60006020828403121561016a57600080fd5b5035919050565b6000604082018483526020604081850152818551808452606086019150828701935060005b818110156101b257845183529383019391830191600101610196565b5090979650505050505050565b634e487b7160e01b600052601160045260246000fd5b818103818111156101e8576101e86101bf565b92915050565b634e487b7160e01b600052604160045260246000fd5b634e487b7160e01b600052603260045260246000fd5b60006001820161022c5761022c6101bf565b506001019056fea164736f6c6343000814000a";
+
+const LOG_READER_ABI = [
+  {
+    type: "function", name: "read", stateMutability: "view",
+    inputs: [{ name: "from", type: "uint256" }],
+    outputs: [{ name: "length", type: "uint256" }, { name: "ids", type: "uint256[]" }],
+  },
+] as const;
+
+/** More unfinished log entries than this are refused (fail closed) rather than read.
+ *  Only the wallet's own requests land in the log, and the cursor drops finished ones. */
+const MAX_REQUESTS_READ = 1_000;
+/** Finished rows before the cursor still shown as history. */
+const HISTORY_ROWS = 10n;
+
+const cursorKey = (walletAddress: string) => `aw:yield:zircuit:done:${walletAddress.toLowerCase()}`;
 
 interface QueueEntry {
   initiator: Address;
@@ -376,29 +398,20 @@ interface WalletRequest {
 const isPending = (e: QueueEntry) => !e.fulfilled && !e.canceled;
 const isOwnedBy = (e: QueueEntry, wallet: string) => e.initiator.toLowerCase() === wallet.toLowerCase();
 
-const range = (from: bigint, to: bigint) => {
-  const ids: bigint[] = [];
-  for (let i = from; i < to; i++) ids.push(i);
-  return ids;
-};
-
-async function readWord(c: Client, wallet: Address, slot: Hex, blockNumber: bigint): Promise<bigint> {
-  const v = await c.getStorageAt({ address: wallet, slot, blockNumber });
-  return v ? hexToBigInt(v) : 0n;
-}
-
-/** The wallet's logged request ids at `blockNumber`. THROWS on RPC failure. */
-async function readRequestLog(c: Client, wallet: Address, blockNumber: bigint): Promise<bigint[]> {
-  const len = await readWord(c, wallet, ZIRCUIT_REQUESTS_SLOT, blockNumber);
-  if (len === 0n) return [];
-  if (len > MAX_REQUEST_LOG) throw new Error(`ZIRCUIT_REQUEST_LOG_TOO_LONG:${len}`);
-  const base = hexToBigInt(keccak256(ZIRCUIT_REQUESTS_SLOT));
-  const ids: bigint[] = [];
-  for (let i = 0n; i < len; i += STORAGE_READ_BATCH) {
-    const end = i + STORAGE_READ_BATCH < len ? i + STORAGE_READ_BATCH : len;
-    ids.push(...(await Promise.all(range(i, end).map((k) => readWord(c, wallet, toHex(base + k, { size: 32 }), blockNumber)))));
-  }
-  return [...new Set(ids)];
+/** Log ids at positions [from, length) at `blockNumber`, in one call. THROWS on RPC
+ *  failure, and on an empty or malformed result (never "no requests"). */
+async function readRequestLog(c: Client, wallet: Address, blockNumber: bigint, from: bigint): Promise<{ length: bigint; ids: bigint[] }> {
+  const { data } = await c.call({
+    to: wallet,
+    data: encodeFunctionData({ abi: LOG_READER_ABI, functionName: "read", args: [from] }),
+    blockNumber,
+    stateOverride: [{ address: wallet, code: ZIRCUIT_LOG_READER_RUNTIME }],
+  });
+  if (!data || data === "0x") throw new Error("ZIRCUIT_REQUEST_LOG_UNREADABLE");
+  const [length, ids] = decodeFunctionResult({ abi: LOG_READER_ABI, functionName: "read", data });
+  const start = from < length ? from : length;
+  if (BigInt(ids.length) !== length - start) throw new Error("ZIRCUIT_REQUEST_LOG_UNREADABLE");
+  return { length, ids: [...ids] };
 }
 
 /** Read queue entries; THROWS if any read fails (no silent gaps). */
@@ -419,16 +432,69 @@ async function readEntries(c: Client, ids: bigint[], blockNumber: bigint): Promi
   return out;
 }
 
+/** The wallet's cursor `{ n, b }`, or null (none, unreadable, or malformed). */
+async function readCursor(walletAddress: string): Promise<{ n: bigint; b: bigint } | null> {
+  try {
+    const v = await kv.get<unknown>(cursorKey(walletAddress));
+    if (v && typeof v === "object" && "n" in v && "b" in v) {
+      const o = v as { n: string | number; b: string | number };
+      return { n: BigInt(o.n), b: BigInt(o.b) };
+    }
+  } catch {
+    /* a KV miss only makes the read longer, never wrong */
+  }
+  return null;
+}
+
 /**
- * Every logged request of the wallet with its queue entry, all read at `blockNumber`.
- * A row the wallet did not initiate is dropped (defense in depth: the impl logs an id
- * only after reading its entry back). THROWS on RPC failure.
+ * Move the cursor past the entries finished at the FINALIZED block. `start` is the
+ * cursor in use (valid from block `startBlock`). Best effort: any failure leaves the
+ * cursor where it is.
  */
-async function walletRequestsAt(c: Client, walletAddress: string, blockNumber: bigint): Promise<WalletRequest[]> {
-  const ids = await readRequestLog(c, walletAddress as Address, blockNumber);
-  if (ids.length === 0) return [];
-  const entries = await readEntries(c, ids, blockNumber);
-  return ids.map((id, i) => ({ id, e: entries[i] })).filter((r) => isOwnedBy(r.e, walletAddress));
+async function advanceCursor(c: Client, walletAddress: string, start: bigint, startBlock: bigint): Promise<void> {
+  try {
+    const fin = (await c.getBlock({ blockTag: "finalized" })).number;
+    if (fin === null || fin < startBlock) return; // the prefix in use is not known finished at `fin`
+    const { ids } = await readRequestLog(c, walletAddress as Address, fin, start);
+    const head = ids.slice(0, MAX_REQUESTS_READ);
+    if (head.length === 0) return;
+    const entries = await readEntries(c, head, fin);
+    let k = 0;
+    // A row the wallet did not initiate is not its funds: skippable like a finished one.
+    while (k < entries.length && (!isPending(entries[k]) || !isOwnedBy(entries[k], walletAddress))) k++;
+    if (k > 0) await kv.set(cursorKey(walletAddress), { n: (start + BigInt(k)).toString(), b: fin.toString() });
+  } catch {
+    /* hint only */
+  }
+}
+
+/**
+ * The wallet's logged requests from the cursor on (plus `historyBack` finished rows
+ * before it), each with its queue entry, all read at `blockNumber`. A row the wallet
+ * did not initiate is dropped (defense in depth: the impl logs an id only after
+ * reading its entry back). THROWS on RPC failure.
+ */
+async function walletRequestsAt(
+  c: Client, walletAddress: string, blockNumber: bigint, historyBack = 0n, ignoreCursor = false,
+): Promise<WalletRequest[]> {
+  const cursor = ignoreCursor ? null : await readCursor(walletAddress);
+  // Use the cursor only at a block at or after the finalized block it came from.
+  const usable = cursor !== null && blockNumber >= cursor.b;
+  const n = usable ? cursor.n : 0n;
+  const from = n > historyBack ? n - historyBack : 0n;
+  const { length, ids } = await readRequestLog(c, walletAddress as Address, blockNumber, from);
+  if (n > length) {
+    // A cursor past the log end is corrupt: read the whole log instead.
+    return walletRequestsAt(c, walletAddress, blockNumber, historyBack, true);
+  }
+  if (ids.length > MAX_REQUESTS_READ + Number(historyBack)) throw new Error(`ZIRCUIT_REQUEST_LOG_TOO_LONG:${ids.length}`);
+  const entries = ids.length ? await readEntries(c, ids, blockNumber) : [];
+  const rows = ids.map((id, i) => ({ pos: from + BigInt(i), id, e: entries[i] }));
+  // Only worth a finalized read when the first row at the cursor is already finished:
+  // a row pending now was also pending at the (earlier) finalized block.
+  const atCursor = rows.find((r) => r.pos === n);
+  if (atCursor && !isPending(atCursor.e)) await advanceCursor(c, walletAddress, n, usable ? cursor.b : 0n);
+  return rows.filter((r) => isOwnedBy(r.e, walletAddress)).map(({ id, e }) => ({ id, e }));
 }
 
 function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: bigint, processable?: boolean): YieldWithdrawalRequest {
@@ -461,8 +527,8 @@ async function pendingRows(c: Client, chain: string, reqs: WalletRequest[], bloc
 }
 
 /**
- * The wallet's pending Zircuit withdraw requests, from the chain (KV-independent).
- * THROWS on RPC failure.
+ * The wallet's pending Zircuit withdraw requests, from the chain (KV only holds the
+ * scan cursor). THROWS on RPC failure.
  */
 export async function zircuitPendingRequests(chain: string, walletAddress: string): Promise<YieldWithdrawalRequest[]> {
   if (!zircuitConfiguredChains().includes(chain)) return [];
@@ -472,14 +538,14 @@ export async function zircuitPendingRequests(chain: string, walletAddress: strin
 }
 
 /**
- * Pending requests plus processed/canceled history, newest first, all from the
- * chain at one block (KV-independent). THROWS on RPC failure.
+ * Pending requests plus the most recent processed/canceled ones, newest first, all
+ * from the chain at one block. THROWS on RPC failure.
  */
 export async function zircuitWithdrawalRequests(chain: string, walletAddress: string): Promise<YieldWithdrawalRequest[]> {
   if (!zircuitConfiguredChains().includes(chain)) return [];
   const c = client(chain);
   const block = await c.getBlockNumber();
-  const reqs = await walletRequestsAt(c, walletAddress, block);
+  const reqs = await walletRequestsAt(c, walletAddress, block, HISTORY_ROWS);
   const pending = await pendingRows(c, chain, reqs, block);
   const history = reqs.filter((r) => !isPending(r.e)).map((r) => requestRow(chain, r.id, r.e, 0n));
   return [...pending, ...history].sort((a, b) => Number(BigInt(b.requestId) - BigInt(a.requestId)));
@@ -498,7 +564,8 @@ async function exposureSharesAt(c: Client, walletAddress: string, block: bigint)
  * Total Zircuit exposure of the wallet in USDC (human units): shares in the wallet
  * PLUS shares in its pending withdraw requests (they stay in the vault until the
  * keeper pays out), read at a single block so a cancel (queue -> wallet shares)
- * cannot fall between two reads. UNGATED and KV-independent. THROWS on RPC failure.
+ * cannot fall between two reads. UNGATED; KV failure never hides funds. THROWS on
+ * RPC failure.
  */
 export async function zircuitExposureStrict(chain: string, walletAddress: string): Promise<number> {
   if (!isZircuitChain(chain)) return 0;
@@ -515,7 +582,7 @@ export async function zircuitExposureStrict(chain: string, walletAddress: string
  * the queue or in wallet USDC, and this sum cannot drop to 0 while a payout lands
  * between the GC's separate token-balance read and this one. The USDC may also be
  * counted by the GC's own balance check; over-counting only defers a delete.
- * UNGATED, KV-independent. THROWS on RPC failure.
+ * UNGATED; KV failure never hides funds. THROWS on RPC failure.
  */
 export async function zircuitGcExposureStrict(chain: string, walletAddress: string): Promise<number> {
   if (!isZircuitChain(chain)) return 0;
