@@ -100,6 +100,7 @@ export async function GET(): Promise<NextResponse> {
         { name: "q402_redstone_trigger_create", description: "Arm a gasless payout that fires once when a RedStone feed crosses a threshold (Mode C)." },
         { name: "q402_redstone_trigger_list", description: "List the Agent Wallet's RedStone triggers." },
         { name: "q402_redstone_trigger_cancel", description: "Permanently cancel a RedStone trigger." },
+        { name: "q402_governance_analyze", description: "Paid Snapshot proposal analysis: a vote recommendation with ratings and reasoning ($0.05 USDC per call on Base via x402)." },
       ],
       // Hint for indexers + humans — the canonical hosts.
       docs: "https://q402.quackai.ai/docs",
