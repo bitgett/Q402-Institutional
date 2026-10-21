@@ -15,6 +15,10 @@
  *   # 2) real deploy (deployer wallet must hold Base ETH for gas):
  *   DEPLOYER_PRIVATE_KEY=0x<key> node scripts/deploy-yield-impl.mjs --chain base
  *
+ *   # Zircuit Finance impl (Base, queued withdrawals) -> YIELD_IMPL_BASE_ZIRCUIT:
+ *   node scripts/deploy-yield-impl.mjs --chain base-zircuit --compile-only
+ *   DEPLOYER_PRIVATE_KEY=0x<key> node scripts/deploy-yield-impl.mjs --chain base-zircuit
+ *
  * After a green run: set YIELD_IMPL_BASE=<address> in the Vercel env. Until then
  * the deposit/withdraw routes fail closed (503 yield_not_enabled). Then re-run
  * `vitest run yield-base-vault-drift` and do a small smoke deposit + withdraw.
@@ -70,6 +74,23 @@ const YIELD_IMPL = {
   },
 };
 
+// Zircuit Finance (Base hub). Separate impl: composer-based deposit, queued redeem
+// request + cancel, receive() for the composer's cancel fee refund, ERC-1271.
+// After deploy: YIELD_IMPL_BASE_ZIRCUIT=<addr>, register its codehash in
+// app/lib/eip7702.ts Q402_IMPL_CODEHASHES, then ZIRCUIT_YIELD_ENABLED=true.
+YIELD_IMPL["base-zircuit"] = {
+  rpcChain: "base",
+  source: "contracts/yield/Q402PaymentImplementationBASEZircuit.sol",
+  name: "Q402PaymentImplementationBASEZircuit",
+  domainName: "Q402 Base",
+  erc4626: false,
+  zircuit: true,
+  envVar: "YIELD_IMPL_BASE_ZIRCUIT",
+  composer: "0xBb801ED781dF31F660cC743bEf7Bb9D04B030923", // Zircuit USDC VaultComposer
+  vault: "0x03067bbD0d41E3Fe4A0bb6ca67c99e7352Da4CAE",    // Zircuit USDC vault
+  asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",    // native Base USDC
+};
+
 const argv = process.argv;
 const chain = (() => { const i = argv.indexOf("--chain"); return i >= 0 ? argv[i + 1] : null; })();
 const compileOnly = argv.includes("--compile-only");
@@ -78,6 +99,7 @@ if (!chain || !YIELD_IMPL[chain]) {
   process.exit(2);
 }
 const cfg = YIELD_IMPL[chain];
+const rpcChain = cfg.rpcChain ?? chain;
 
 // ── Compile (no key needed) ────────────────────────────────────────────────
 const source = readFileSync(resolve(root, cfg.source), "utf8");
@@ -119,7 +141,14 @@ const abiChecks = {
   transferWithAuthorization: hasFn("transferWithAuthorization"),
   supplyToErc4626: cfg.erc4626 ? hasFn("supplyToErc4626") : true,
   withdrawFromErc4626: cfg.erc4626 ? hasFn("withdrawFromErc4626") : true,
-  VaultNotAllowed: cfg.erc4626 ? hasError("VaultNotAllowed") : true,
+  VaultNotAllowed: cfg.erc4626 || cfg.zircuit ? hasError("VaultNotAllowed") : true,
+  supplyToZircuit: cfg.zircuit ? hasFn("supplyToZircuit") : true,
+  requestZircuitRedeem: cfg.zircuit ? hasFn("requestZircuitRedeem") : true,
+  cancelZircuitRedeem: cfg.zircuit ? hasFn("cancelZircuitRedeem") : true,
+  ComposerNotAllowed: cfg.zircuit ? hasError("ComposerNotAllowed") : true,
+  // the composer's cancel refund calls the wallet; without receive() a cancel reverts
+  receive: cfg.zircuit ? abi.some((x) => x.type === "receive") : true,
+  isValidSignature: cfg.zircuit ? hasFn("isValidSignature") : true,
 };
 const abiOk = Object.values(abiChecks).every(Boolean);
 console.error(`Compiled ${cfg.name}: ${(bytecode.length - 2) / 2} bytes. ABI checks: ${JSON.stringify(abiChecks)}`);
@@ -136,7 +165,7 @@ if (!pk || !/^0x[0-9a-fA-F]{64}$/.test(pk)) {
   console.error("Set DEPLOYER_PRIVATE_KEY=0x<64-hex> in your environment (it is never logged). Or pass --compile-only to just verify the build.");
   process.exit(2);
 }
-const rpc = process.env[`${chain.toUpperCase()}_RPC_URL`] || RPCS[chain];
+const rpc = process.env[`${rpcChain.toUpperCase()}_RPC_URL`] || RPCS[rpcChain];
 const provider = new ethers.JsonRpcProvider(rpc);
 const wallet = new ethers.Wallet(pk, provider);
 const chainId = Number((await provider.getNetwork()).chainId);
@@ -208,6 +237,22 @@ if (cfg.erc4626) {
   ]);
   allowlistDetail = { vaults, vaultsAllowed, randomVaultDenied: !vaultNo, assets, assetsAllowed, randomAssetDenied: !assetNo };
   allowlistOk = vaultsAllowed.every(Boolean) && !vaultNo && assetsAllowed.every(Boolean) && !assetNo;
+}
+if (cfg.zircuit) {
+  const zc = new ethers.Contract(address, [
+    "function isAllowedComposer(address) view returns (bool)",
+    "function isAllowedVault(address) view returns (bool)",
+    "function isAllowedAsset(address) view returns (bool)",
+    "function IMPL_VERSION() view returns (string)",
+  ], provider);
+  const [composerOk, vaultOk, assetOk, composerNo, vaultNo, assetNo, implVersion] = await Promise.all([
+    zc.isAllowedComposer(cfg.composer), zc.isAllowedVault(cfg.vault), zc.isAllowedAsset(cfg.asset),
+    zc.isAllowedComposer(PROBE), zc.isAllowedVault(PROBE), zc.isAllowedAsset(PROBE), zc.IMPL_VERSION(),
+  ]);
+  allowlistDetail = { composerOk, vaultOk, assetOk, randomDenied: !composerNo && !vaultNo && !assetNo, implVersion };
+  allowlistOk = composerOk && vaultOk && assetOk && !composerNo && !vaultNo && !assetNo;
+  // codehash for app/lib/eip7702.ts Q402_IMPL_CODEHASHES (same commit as the env wiring)
+  allowlistDetail.codehash = ethers.keccak256(await provider.getCode(address));
 }
 
 console.log(JSON.stringify({
