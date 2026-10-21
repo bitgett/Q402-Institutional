@@ -198,20 +198,22 @@ export async function signZircuitAction(p: SignZircuitParams): Promise<SignedZir
   const rd = (fn: "previewDeposit" | "previewWithdraw" | "previewRedeem" | "balanceOf", arg: bigint | Address) =>
     pub.readContract({ address: vault, abi: VAULT_PREVIEW_ABI, functionName: fn, args: [arg] } as never) as Promise<bigint>;
 
-  // Zircuit health pre-checks (fail closed on a read error too).
-  let paused: boolean;
-  let vaultComposer: string;
+  // Zircuit health pre-checks. A deposit fails CLOSED on a read error too. A withdraw
+  // request or cancel goes ahead when the reads fail (fund recovery must not hang on
+  // Zircuit's private storage layout): the impl's allowlist and the relay's revert
+  // preflight still stop a call that would fail.
+  let health: { paused: boolean; vaultComposer: string } | null = null;
   try {
     const factoryWord = await pub.getStorageAt({ address: composer, slot: FACTORY_CLIENT_FACTORY_SLOT });
     const composerWord = await pub.getStorageAt({ address: vault, slot: VAULT_STORAGE_VAULT_COMPOSER_SLOT });
     const factory = `0x${(factoryWord ?? "0x").slice(-40)}` as Address;
-    paused = (await pub.readContract({ address: factory, abi: FACTORY_PAUSED_ABI, functionName: "paused", args: [] })) as boolean;
-    vaultComposer = `0x${(composerWord ?? "0x").slice(-40)}`;
+    const paused = (await pub.readContract({ address: factory, abi: FACTORY_PAUSED_ABI, functionName: "paused", args: [] })) as boolean;
+    health = { paused, vaultComposer: `0x${(composerWord ?? "0x").slice(-40)}` };
   } catch {
-    throw new Error("YIELD_ZIRCUIT_PRECHECK_FAILED");
+    if (p.action === "supply") throw new Error("YIELD_ZIRCUIT_PRECHECK_FAILED");
   }
-  if (paused) throw new Error("YIELD_ZIRCUIT_PAUSED");
-  if (p.action !== "cancel" && vaultComposer.toLowerCase() !== composer.toLowerCase()) {
+  if (health?.paused) throw new Error("YIELD_ZIRCUIT_PAUSED");
+  if (health && p.action !== "cancel" && health.vaultComposer.toLowerCase() !== composer.toLowerCase()) {
     throw new Error("YIELD_ZIRCUIT_COMPOSER_CHANGED");
   }
 

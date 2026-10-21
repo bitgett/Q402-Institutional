@@ -6,7 +6,9 @@
  *
  * The wallet's code is overridden with the compiled impl (what EIP-7702 delegation
  * does), its USDC balance is overridden, and a throwaway key signs the witnesses.
- * Compiler matches deploy-yield-impl.mjs: solc 0.8.20 / optimizer 200 / london.
+ * Compiler matches deploy-yield-impl.mjs exactly (solc 0.8.20 / optimizer 200 / london
+ * / viaIR), so the simulated runtime is the bytecode that gets deployed. The runtime
+ * codehash is printed; deploy-yield-impl.mjs prints and checks the same value.
  *
  * Scenarios:
  *   A  bad composer -> deposit -> request(exact shares) -> cancel -> cancel replay
@@ -16,6 +18,12 @@
  *      request must never be queued)
  *   D  ERC-1271: Base USDC EIP-3009 transferWithAuthorization signed by the wallet
  *      settles while the wallet is delegated to this impl
+ *   E  request-log layout: ids written at the slots app/lib/yield/zircuit.ts reads with
+ *      eth_getStorageAt come back from zircuitRequestIds()
+ *   F  the relay RPC (BASE_RPC_URL, else the sim RPC) applies a 7702 authorizationList
+ *      in eth_estimateGas. settleZircuitAction treats an estimate revert as "would
+ *      revert, don't send"; on an RPC that ignored the list, the estimate would run the
+ *      wallet's CURRENT delegation and could refuse a valid request or cancel.
  *
  *   node scripts/sim-zircuit-impl.mjs                # default build
  *   node scripts/sim-zircuit-impl.mjs --no-receive   # strips receive(): cancel must revert RefundFailed
@@ -26,11 +34,15 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeErrorResult, decodeEventLog,
-  keccak256, encodeAbiParameters, toHex, pad, parseAbi, stringToHex, parseSignature,
+  keccak256, encodeAbiParameters, toHex, pad, parseAbi, stringToHex, parseSignature, BaseError, ExecutionRevertedError,
 } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 
 const solc = createRequire(import.meta.url)("solc");
+if (!solc.version().startsWith("0.8.20")) {
+  console.error(`solc ${solc.version()} loaded; the deploy build is 0.8.20 (npm i -D solc@0.8.20)`);
+  process.exit(1);
+}
 const RPC = process.env.BASE_SIM_RPC || "https://mainnet.base.org"; // must serve eth_simulateV1
 const NO_RECEIVE = process.argv.includes("--no-receive");
 
@@ -40,19 +52,24 @@ const COMPOSER = "0xBb801ED781dF31F660cC743bEf7Bb9D04B030923";
 const USDC_BALANCE_SLOT = 9n; // FiatTokenV2_2 balanceAndBlacklistStates
 const ACCESS_CONTROL_BASE = "0x02dd7bc7dec4dceedda775e58dd541e08a116c6c53815c0bd028192f7b626800"; // OZ v5 namespaced
 
-let src = readFileSync(new URL("../contracts/yield/Q402PaymentImplementationBASEZircuit.sol", import.meta.url), "utf8");
+let src = readFileSync(new URL("../contracts/yield/Q402PaymentImplementationBASEZircuit.sol", import.meta.url), "utf8")
+  .replace(/\r\n/g, "\n"); // LF-normalized, same bytes as the deploy build
 if (NO_RECEIVE) src = src.replace("receive() external payable {}", "");
 const out = JSON.parse(solc.compile(JSON.stringify({
   language: "Solidity",
-  sources: { "Z.sol": { content: src } },
-  settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "london",
+  sources: { "Q402.sol": { content: src } }, // same unit name as the deploy build (it is in the metadata hash)
+  settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "london", viaIR: true,
     outputSelection: { "*": { "*": ["abi", "evm.deployedBytecode.object"] } } },
 })));
 const compileErrors = (out.errors || []).filter((e) => e.severity === "error");
 if (compileErrors.length) { for (const e of compileErrors) console.error(e.formattedMessage); process.exit(1); }
-const C = out.contracts["Z.sol"].Q402PaymentImplementationBASEZircuit;
+const C = out.contracts["Q402.sol"].Q402PaymentImplementationBASEZircuit;
 const IMPL_ABI = C.abi;
 const RUNTIME = `0x${C.evm.deployedBytecode.object}`;
+// Request log (ERC-7201): length at the slot, ids at keccak256(slot) + i. Same values
+// as ZIRCUIT_REQUESTS_SLOT in app/lib/yield/zircuit.ts (pinned by the drift test).
+const REQUESTS_SLOT = "0x7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b00";
+const requestIdSlot = (i) => toHex(BigInt(keccak256(REQUESTS_SLOT)) + BigInt(i), { size: 32 });
 
 const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "function allowance(address,address) view returns (uint256)"]);
 const V4626 = parseAbi(["function previewDeposit(uint256) view returns (uint256)", "function previewRedeem(uint256) view returns (uint256)"]);
@@ -140,7 +157,8 @@ const expShares = await pub.readContract({ address: VAULT, abi: V4626, functionN
 const minSharesOut = (expShares * 9950n) / 10000n;
 const expAssets = await pub.readContract({ address: VAULT, abi: V4626, functionName: "previewRedeem", args: [expShares] });
 const minAssetsOut = (expAssets * 9900n) / 10000n;
-console.log(`build=${NO_RECEIVE ? "no-receive" : "default"} runtime=${(RUNTIME.length - 2) / 2}B wallet=${W} queueLen=${qLen} shares=${expShares}`);
+console.log(`build=${NO_RECEIVE ? "no-receive" : "default"} runtime=${(RUNTIME.length - 2) / 2}B codehash=${keccak256(RUNTIME)}`);
+console.log(`wallet=${W} queueLen=${qLen} shares=${expShares}`);
 
 const sign = (types, primaryType, message) => owner.signTypedData({ domain, types, primaryType, message });
 const call = (functionName, args) => ({ from: facilitator, to: W, data: encodeFunctionData({ abi: IMPL_ABI, functionName, args }) });
@@ -159,6 +177,8 @@ async function cancelCall(nonce, requestId) {
   return call("cancelZircuitRedeem", [W, facilitator, COMPOSER, requestId, nonce, deadline, sig]);
 }
 const bal = (token) => ({ from: facilitator, to: token, data: encodeFunctionData({ abi: ERC20, functionName: "balanceOf", args: [W] }) });
+const requestIds = (to = W) => ({ from: facilitator, to, data: encodeFunctionData({ abi: IMPL_ABI, functionName: "zircuitRequestIds", args: [] }) });
+const ids = (cr) => String(decodeFunctionResult({ abi: IMPL_ABI, functionName: "zircuitRequestIds", data: cr.returnData }));
 const allowance = (token) => ({ from: facilitator, to: token, data: encodeFunctionData({ abi: ERC20, functionName: "allowance", args: [W, COMPOSER] }) });
 const processW = { from: keeper, to: COMPOSER, data: encodeFunctionData({ abi: COMPOSER_ABI, functionName: "processWithdrawals", args: [[qLen], [0n]] }) };
 
@@ -176,7 +196,7 @@ const request = await requestCall(2n, expShares, minAssetsOut);
 const cancel = await cancelCall(3n, qLen);
 
 console.log("\nA: bad composer -> deposit -> request -> cancel -> replay");
-const a = await simulate(blocks([await supplyCall(9n, minSharesOut, VAULT), supply, bal(VAULT), allowance(USDC), request, bal(VAULT), allowance(VAULT), cancel, bal(VAULT), cancel]));
+const a = await simulate(blocks([await supplyCall(9n, minSharesOut, VAULT), supply, bal(VAULT), allowance(USDC), request, bal(VAULT), allowance(VAULT), cancel, bal(VAULT), cancel, requestIds()]));
 expect("bad composer", outcome(a[0]), "ComposerNotAllowed");
 expect("deposit", outcome(a[1]), "OK");
 expect("deposit shares", String(decodeFunctionResult({ abi: IMPL_ABI, functionName: "supplyToZircuit", data: a[1].returnData })), String(expShares));
@@ -192,6 +212,7 @@ if (!NO_RECEIVE) {
   expect("shares back after cancel", String(num(a[8])), String(expShares));
   expect("cancel replay", outcome(a[9]), "NonceAlreadyUsed");
 }
+expect("request log holds the filed id (kept after cancel)", ids(a[10]), String(qLen));
 
 if (!NO_RECEIVE) {
   console.log("\nB: deposit -> request -> keeper processWithdrawals");
@@ -233,6 +254,39 @@ if (!NO_RECEIVE) {
   const d = await simulate(blocks([{ from: facilitator, to: USDC, data: encodeFunctionData({ abi: USDC_ABI, functionName: "transferWithAuthorization",
     args: [W, to, 1_000_000n, 0n, deadline, n3009, Number(v), r, s] }) }]));
   expect("EIP-3009 transfer while delegated", outcome(d[0]), "OK");
+}
+
+console.log("\nE: request-log storage layout");
+{
+  const probe = privateKeyToAccount(generatePrivateKey()).address;
+  const e = await simulate([{
+    stateOverrides: { [probe]: { code: RUNTIME, stateDiff: {
+      [REQUESTS_SLOT]: pad(toHex(2n)), [requestIdSlot(0)]: pad(toHex(7n)), [requestIdSlot(1)]: pad(toHex(1234n)),
+    } } },
+    calls: [requestIds(probe)],
+  }]);
+  expect("ids at the off-chain slots", ids(e[0]), "7,1234");
+}
+
+console.log("\nF: relay RPC applies the authorization list in eth_estimateGas");
+{
+  // A fresh EOA delegated (in the estimate only) to the deployed Q402 Base payment impl,
+  // called with a transfer the impl rejects (facilitator != msg.sender): it must revert
+  // with the list and succeed without it (plain call to a codeless EOA).
+  const relayRpc = process.env.BASE_RPC_URL || RPC;
+  const rc = createPublicClient({ transport: http(relayRpc) });
+  const BASE_PAYMENT_IMPL = "0xcb1C912D3849857754A0aE8CAA11b72f5a96142E";
+  const probe = privateKeyToAccount(generatePrivateKey());
+  const auth = await probe.signAuthorization({ chainId: 8453, address: BASE_PAYMENT_IMPL, nonce: 0 });
+  const data = encodeFunctionData({ abi: IMPL_ABI, functionName: "transferWithAuthorization",
+    args: [probe.address, probe.address, USDC, facilitator, 1n, 1n, deadline, "0x"] });
+  const est = async (extra) => {
+    try { await rc.estimateGas({ account: facilitator, to: probe.address, data, ...extra }); return "OK"; }
+    catch (e) { return e instanceof BaseError && e.walk((x) => x instanceof ExecutionRevertedError) instanceof ExecutionRevertedError ? "REVERT" : `ERROR ${e.shortMessage ?? e.message}`; }
+  };
+  console.log(`       rpc=${relayRpc.replace(/\/\/([^/]+).*/, "//$1")}`);
+  expect("estimate with the authorization reverts", await est({ authorizationList: [auth] }), "REVERT");
+  expect("estimate without it succeeds", await est({}), "OK");
 }
 
 console.log(failures ? `\n${failures} expectation(s) FAILED` : "\nall expectations met");

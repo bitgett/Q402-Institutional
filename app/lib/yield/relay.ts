@@ -18,6 +18,8 @@ import {
   encodeFunctionData,
   decodeEventLog,
   formatEther,
+  BaseError,
+  ExecutionRevertedError,
   type Address,
   type Hex,
 } from "viem";
@@ -168,6 +170,8 @@ export interface YieldSettleResult {
    *  (RPC timeout). The caller MUST NOT release idempotency on this — the
    *  action may have settled; a retry would double it. */
   uncertain?: boolean;
+  /** true when gas estimation REVERTED and nothing was broadcast (no gas spent). */
+  preflightReverted?: boolean;
 }
 
 /** Relayer/facilitator address, or null if the key is unset/mismatched. */
@@ -394,7 +398,12 @@ export function zircuitRequestIdFromLogs(
   return undefined;
 }
 
-/** Fallback gas when estimation fails (before the delegation is set). */
+/** viem wraps a node's "execution reverted" in its estimate error; transport errors don't carry it. */
+export function isExecutionRevert(e: unknown): boolean {
+  return e instanceof BaseError && e.walk((x) => x instanceof ExecutionRevertedError) instanceof ExecutionRevertedError;
+}
+
+/** Fallback gas when estimation fails for a non-revert reason (RPC error). */
 const ZIRCUIT_FALLBACK_GAS: Record<SignedZircuitAction["action"], bigint> = {
   supply: 900_000n,  // approve + composer deposit + vault mint
   request: 700_000n, // share approve + composer queue write
@@ -431,14 +440,20 @@ export async function settleZircuitAction(a: SignedZircuitAction): Promise<Zircu
     s: a.authorization.s,
   }];
 
+  // The estimate runs WITH the authorization list, so the delegation is applied: an
+  // execution revert there means the call would revert on-chain too (paused, request
+  // already processed, slippage), and it is NOT broadcast. Any other estimate error
+  // (RPC, rate limit) falls back to the fixed cap.
   const fallbackGas = ZIRCUIT_FALLBACK_GAS[a.action];
   let gas = fallbackGas;
   try {
     const est = await publicClient.estimateGas({ account, to: a.fromAddr, data: callData, authorizationList });
     const buffered = (est * 13n) / 10n;
     gas = buffered > fallbackGas ? buffered : fallbackGas;
-  } catch {
-    // estimate can fail before delegation is set; use the fixed cap.
+  } catch (e) {
+    if (isExecutionRevert(e)) {
+      return { success: false, preflightReverted: true, error: `Simulation reverted, not sent: ${e instanceof BaseError ? e.shortMessage : String(e)}` };
+    }
   }
 
   let txHash: `0x${string}`;

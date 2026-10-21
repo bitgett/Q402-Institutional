@@ -47,7 +47,6 @@ import {
 } from "./relay";
 import {
   isZircuitChain,
-  recordZircuitRequest,
   zircuitPendingRequests,
   ZIRCUIT_WITHDRAWAL_WINDOW_DAYS,
 } from "./zircuit";
@@ -788,17 +787,18 @@ export async function handleYieldAction(req: NextRequest, action: YieldAction): 
       // the op-budget slot stays consumed (the cap bounds relayer gas spend,
       // including reverts an abusive caller could spam). Only the short-lived
       // idem claim is released so an honest user can retry the corrected op.
+      // A Zircuit preflight revert was never broadcast: no gas, slot refunded.
+      if (result.preflightReverted) await refundOp().catch(() => {});
       await kv.del(idemKey).catch(() => {});
       await releaseLock();
       return NextResponse.json({ error: "settlement_failed", message: result.error }, { status: 502 });
     }
 
-    // Zircuit request: remember the id (history hint; status is always re-read
-    // on-chain), the principal this request takes off the book (so a cancel restores
-    // exactly that, not today's value), and the idem claim it holds (so a cancel can
-    // free it and the same request can be filed again right away).
+    // Zircuit request: the id itself needs no recording (the impl logs it in the
+    // wallet's storage). Remember the principal this request takes off the book (so a
+    // cancel restores exactly that, not today's value) and the idem claim it holds (so
+    // a cancel can free it and the same request can be filed again right away).
     if (zircuitRequest && result.requestId) {
-      await recordZircuitRequest(walletAddr, result.requestId).catch(() => {});
       try {
         const book = (await kv.get<Record<string, number>>(`aw:yield:${walletAddr}`)) ?? {};
         const cur = Number(book[`${chain}:zircuit:${token}`] ?? 0);
@@ -1057,8 +1057,8 @@ export async function handleZircuitCancel(req: NextRequest): Promise<NextRespons
       return NextResponse.json({ error: "key_decrypt_failed" }, { status: 503 });
     }
 
-    // What the queued shares are worth now, to book the principal back after the
-    // cancel (best-effort: a read failure only leaves accrued looking higher).
+    // What the queued shares are worth now, for the response and the activity row only
+    // (best-effort). The principal booked back is the one recorded at filing.
     let restoreAmount: string | null = null;
     try {
       const pending = await zircuitPendingRequests(chain, walletAddr);
@@ -1084,19 +1084,26 @@ export async function handleZircuitCancel(req: NextRequest): Promise<NextRespons
       );
     }
     if (!result.success) {
+      // Never broadcast (preflight revert): no gas spent, so the op slot comes back.
+      if (result.preflightReverted && opReserved) {
+        opReserved = false;
+        await refundYieldOpBudget(owner).catch(() => {});
+      }
       await kv.del(idemKey).catch(() => {});
       await releaseLock();
       return NextResponse.json({ error: "settlement_failed", message: result.error }, { status: 502 });
     }
 
-    // Book back exactly the principal the request removed (recorded at filing);
-    // today's value is only the fallback for requests filed before that record.
+    // Book back exactly the principal the request removed, as recorded at filing. No
+    // record (the filing was uncertain, so nothing was taken off the book, or the
+    // record write failed) means nothing to restore: never today's value, which would
+    // add principal that was never removed.
     let principalBack: number | null = null;
     try {
       const recorded = await kv.get<number | string>(zircuitReqPrincipalKey(walletAddr, requestId));
-      principalBack = recorded != null ? Number(recorded) : restoreAmount ? Number(restoreAmount) : null;
+      principalBack = recorded != null ? Number(recorded) : null;
     } catch {
-      principalBack = restoreAmount ? Number(restoreAmount) : null;
+      principalBack = null;
     }
     if (principalBack != null && Number.isFinite(principalBack) && principalBack > 0) {
       await updateYieldPosition(walletAddr, chain, "zircuit", "USDC", "supply", String(principalBack)).catch(() => {});

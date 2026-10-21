@@ -6,10 +6,38 @@
  *     values and the relayer as facilitator (arg order = the contract's)
  *   - the request id is read only from a ZircuitRedeemRequested log emitted BY the
  *     Agent Wallet (7702: impl code runs at the wallet) for that owner
+ *   - a gas estimate that REVERTS (delegation applied) is never broadcast; an RPC
+ *     error on the estimate still falls back to the fixed gas cap
  */
-import { describe, it, expect } from "vitest";
-import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Address, type Hex } from "viem";
-import { encodeZircuitCall, zircuitRequestIdFromLogs } from "@/app/lib/yield/relay";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  BaseError, ExecutionRevertedError, HttpRequestError,
+  decodeFunctionData, encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Address, type Hex,
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+const net = vi.hoisted(() => ({
+  estimate: null as null | (() => Promise<bigint>),
+  sent: [] as { gas: bigint }[],
+}));
+vi.mock("viem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("viem")>();
+  return {
+    ...actual,
+    createPublicClient: () => ({
+      estimateGas: () => (net.estimate ? net.estimate() : Promise.resolve(100_000n)),
+      waitForTransactionReceipt: async () => ({ status: "success", blockNumber: 9n, gasUsed: 1n, effectiveGasPrice: 1n, logs: [] }),
+    }),
+    createWalletClient: () => ({
+      sendTransaction: async (tx: { gas: bigint }) => { net.sent.push(tx); return "0xsent"; },
+    }),
+  };
+});
+const RELAYER_KEY = ("0x" + "22".repeat(32)) as Hex;
+vi.mock("@/app/lib/relayer-key", () => ({ loadRelayerKey: () => ({ ok: true, privateKey: "0x" + "22".repeat(32) }) }));
+vi.mock("@/app/lib/agentic-wallet-sign", () => ({ AGENTIC_CHAINS: { base: { rpc: "http://rpc.invalid" } } }));
+
+import { encodeZircuitCall, isExecutionRevert, settleZircuitAction, zircuitRequestIdFromLogs } from "@/app/lib/yield/relay";
 import type { SignedZircuitAction } from "@/app/lib/yield/zircuit-sign";
 
 const WALLET = getAddress("0x00000000000000000000000000000000000000aa");
@@ -75,5 +103,36 @@ describe("zircuitRequestIdFromLogs", () => {
   it("skips unrelated logs and finds the event among them", () => {
     const junk = { address: WALLET, topics: ["0x" + "00".repeat(32)] as Hex[], data: "0x" as Hex };
     expect(zircuitRequestIdFromLogs([junk, logFor(WALLET, WALLET, 3n)], WALLET)).toBe("3");
+  });
+});
+
+describe("preflight: an estimate revert is not broadcast", () => {
+  const relayerAddr = privateKeyToAccount(RELAYER_KEY).address;
+  const action = () => ({ ...signedAction("cancel"), signedFacilitator: relayerAddr });
+  beforeEach(() => {
+    net.estimate = null;
+    net.sent = [];
+  });
+
+  it("classifies viem's wrapped execution revert, not transport errors", () => {
+    const wrapped = new BaseError("estimate failed", { cause: new ExecutionRevertedError({ message: "execution reverted: Paused" }) });
+    expect(isExecutionRevert(wrapped)).toBe(true);
+    expect(isExecutionRevert(new HttpRequestError({ url: "http://rpc", status: 429 }))).toBe(false);
+    expect(isExecutionRevert(new Error("execution reverted"))).toBe(false); // not a viem error: fall back, don't guess
+  });
+
+  it("a reverting estimate returns preflightReverted and sends nothing", async () => {
+    net.estimate = async () => { throw new BaseError("estimate failed", { cause: new ExecutionRevertedError({ message: "execution reverted" }) }); };
+    const r = await settleZircuitAction(action());
+    expect(r).toMatchObject({ success: false, preflightReverted: true });
+    expect(r.txHash).toBeUndefined();
+    expect(net.sent).toEqual([]);
+  });
+
+  it("an RPC error on the estimate still broadcasts with the fixed cap", async () => {
+    net.estimate = async () => { throw new HttpRequestError({ url: "http://rpc", status: 429 }); };
+    const r = await settleZircuitAction(action());
+    expect(r.success).toBe(true);
+    expect(net.sent.map((t) => t.gas)).toEqual([450_000n]);
   });
 });

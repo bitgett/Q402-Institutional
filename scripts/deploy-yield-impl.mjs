@@ -102,7 +102,9 @@ const cfg = YIELD_IMPL[chain];
 const rpcChain = cfg.rpcChain ?? chain;
 
 // ── Compile (no key needed) ────────────────────────────────────────────────
-const source = readFileSync(resolve(root, cfg.source), "utf8");
+// LF-normalized: the source bytes are in the metadata hash, so a CRLF checkout
+// (core.autocrlf) would otherwise build a different codehash than the simulated one.
+const source = readFileSync(resolve(root, cfg.source), "utf8").replace(/\r\n/g, "\n");
 const solc = require("solc");
 if (!solc.version().startsWith("0.8.20")) {
   console.error(`solc ${solc.version()} loaded; install the pinned compiler: npm i -D solc@0.8.20`);
@@ -121,7 +123,7 @@ const input = {
     // the deployed payment impl is preserved. Match these EXACT settings when
     // verifying on BaseScan: solc 0.8.20, optimizer 200, london, viaIR=true.
     viaIR: true,
-    outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
+    outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "evm.deployedBytecode.object"] } },
   },
 };
 const out = JSON.parse(solc.compile(JSON.stringify(input)));
@@ -131,6 +133,10 @@ const c = out.contracts["Q402.sol"][cfg.name];
 if (!c) { console.error(`compiled output has no contract ${cfg.name}`); process.exit(1); }
 const abi = c.abi;
 const bytecode = "0x" + c.evm.bytecode.object;
+// keccak256 of the runtime code = the codehash the deployed impl will have (no
+// immutables). scripts/sim-zircuit-impl.mjs prints the same value for the build it
+// simulated; after deploy it is compared with the on-chain codehash.
+const runtimeCodehash = ethers.keccak256("0x" + c.evm.deployedBytecode.object);
 
 // Guard checks on the compiled ABI — refuse to ship a build missing the owner
 // binding, the ERC-4626 entrypoints, or the vault allowlist error.
@@ -149,13 +155,15 @@ const abiChecks = {
   // the composer's cancel refund calls the wallet; without receive() a cancel reverts
   receive: cfg.zircuit ? abi.some((x) => x.type === "receive") : true,
   isValidSignature: cfg.zircuit ? hasFn("isValidSignature") : true,
+  // the per-wallet request log Q402 reads instead of scanning the shared queue
+  zircuitRequestIds: cfg.zircuit ? hasFn("zircuitRequestIds") : true,
 };
 const abiOk = Object.values(abiChecks).every(Boolean);
 console.error(`Compiled ${cfg.name}: ${(bytecode.length - 2) / 2} bytes. ABI checks: ${JSON.stringify(abiChecks)}`);
 if (!abiOk) { console.error("! ABI guard checks FAILED — refusing to deploy a non-guarded build."); process.exit(1); }
 
 if (compileOnly) {
-  console.log(JSON.stringify({ chain, contract: cfg.name, bytecodeBytes: (bytecode.length - 2) / 2, abiChecks, compileOnly: true }, null, 2));
+  console.log(JSON.stringify({ chain, contract: cfg.name, bytecodeBytes: (bytecode.length - 2) / 2, runtimeCodehash, abiChecks, compileOnly: true }, null, 2));
   process.exit(0);
 }
 
@@ -251,8 +259,11 @@ if (cfg.zircuit) {
   ]);
   allowlistDetail = { composerOk, vaultOk, assetOk, randomDenied: !composerNo && !vaultNo && !assetNo, implVersion };
   allowlistOk = composerOk && vaultOk && assetOk && !composerNo && !vaultNo && !assetNo;
-  // codehash for app/lib/eip7702.ts Q402_IMPL_CODEHASHES (same commit as the env wiring)
+  // codehash for app/lib/eip7702.ts Q402_IMPL_CODEHASHES (same commit as the env wiring).
+  // It must equal the compiled runtime codehash (the build the simulation ran).
   allowlistDetail.codehash = ethers.keccak256(await provider.getCode(address));
+  allowlistDetail.codehashMatchesBuild = allowlistDetail.codehash === runtimeCodehash;
+  allowlistOk = allowlistOk && allowlistDetail.codehashMatchesBuild;
 }
 
 console.log(JSON.stringify({

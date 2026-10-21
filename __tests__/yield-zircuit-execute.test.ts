@@ -7,11 +7,15 @@
  *     ("supply") and settles with settleZircuitAction, never the ERC-4626 path
  *   - Zircuit is Base + USDC only; a deposit is refused for blocked regions
  *     (withdraw requests and cancels never are)
- *   - a withdraw from a Zircuit position files a REQUEST, records the request id
- *     from the receipt, and answers "pending" with the queue timing
+ *   - a withdraw from a Zircuit position files a REQUEST and answers "pending" with
+ *     the receipt's request id and the queue timing (the id is logged on-chain by the
+ *     impl, nothing is written to a KV request set)
  *   - a non-Zircuit withdraw still takes the existing signYieldAction path
  *   - cancel binds { walletId, chain, protocol, requestId } into the signed intent,
- *     signs "cancel", books the principal back and maps "already processed" to 409
+ *     signs "cancel", books back only the principal recorded at filing and maps
+ *     "already processed" to 409
+ *   - a Zircuit settle that reverted in the preflight (never broadcast) refunds the
+ *     daily op slot; an on-chain revert does not
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
@@ -41,12 +45,12 @@ const h = vi.hoisted(() => {
     listProtocolPositionsStrict: vi.fn(async (..._a: unknown[]) => [] as unknown[]),
     settleYieldAction: vi.fn(async () => ({ success: true, txHash: "0xmorphotx", blockNumber: 1n })),
     settleZircuitAction: vi.fn(async (_a: unknown) => ({ success: true, txHash: "0xzirctx", blockNumber: 2n } as Record<string, unknown>)),
-    recordZircuitRequest: vi.fn(async (..._a: unknown[]) => {}),
     zircuitPendingRequests: vi.fn(async () => [] as { requestId: string; estimatedAssets: string }[]),
+    refundYieldOpBudget: vi.fn(async (..._a: unknown[]) => {}),
   };
 });
 const { store, WALLET, OWNER, requireIntentAuth, recordRelayedTx, signYieldAction, signZircuitAction,
-  listAllPositionsStrict, listProtocolPositionsStrict, settleZircuitAction, recordZircuitRequest, zircuitPendingRequests } = h;
+  listAllPositionsStrict, listProtocolPositionsStrict, settleZircuitAction, zircuitPendingRequests, refundYieldOpBudget } = h;
 
 vi.mock("@vercel/kv", () => ({ kv: h.mockKv }));
 vi.mock("@/app/lib/auth", () => ({ requireIntentAuth: h.requireIntentAuth }));
@@ -81,7 +85,7 @@ vi.mock("@/app/lib/yield/relay", () => ({
   settleZircuitAction: h.settleZircuitAction,
   yieldFacilitator: () => "0x00000000000000000000000000000000000000fa",
   chargeYieldOpBudget: vi.fn(async () => ({ allowed: true, count: 1, cap: 50 })),
-  refundYieldOpBudget: vi.fn(async () => {}),
+  refundYieldOpBudget: h.refundYieldOpBudget,
 }));
 vi.mock("@/app/lib/yield/policy", () => ({
   enforceYieldPolicy: vi.fn(async () => ({ allow: true })),
@@ -89,7 +93,6 @@ vi.mock("@/app/lib/yield/policy", () => ({
 }));
 vi.mock("@/app/lib/yield/zircuit", () => ({
   isZircuitChain: (c: string) => c === "base",
-  recordZircuitRequest: h.recordZircuitRequest,
   zircuitPendingRequests: h.zircuitPendingRequests,
   ZIRCUIT_WITHDRAWAL_WINDOW_DAYS: [1, 14],
 }));
@@ -161,7 +164,7 @@ describe("Zircuit deposit", () => {
 });
 
 describe("Zircuit withdraw = queued request", () => {
-  it("files a request, records the receipt's request id and answers pending", async () => {
+  it("files a request and answers pending with the receipt's request id", async () => {
     listAllPositionsStrict.mockResolvedValue([
       { protocol: "zircuit", chain: "base", asset: "USDC", balance: "25", marketAddress: "0x03067bbD0d41E3Fe4A0bb6ca67c99e7352Da4CAE" },
     ]);
@@ -173,7 +176,7 @@ describe("Zircuit withdraw = queued request", () => {
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(signZircuitAction).toHaveBeenCalledWith(expect.objectContaining({ action: "request", amount: "10" }));
-    expect(recordZircuitRequest).toHaveBeenCalledWith(WALLET, "42");
+    expect([...store.keys()].some((k) => k.startsWith("aw:yield:zircuit:requests:"))).toBe(false);
     expect(body).toMatchObject({ action: "yield_withdraw_request", pending: true, requestId: "42", withdrawal: { mode: "queued", typicalDays: 1, maxDays: 14 } });
     expect(recordRelayedTx).toHaveBeenCalledWith(OWNER, expect.objectContaining({ source: "yield_withdraw_request" }));
   });
@@ -209,7 +212,8 @@ describe("Zircuit cancel", () => {
     expect(requireIntentAuth).not.toHaveBeenCalled();
   });
 
-  it("binds the request into the signed intent, signs cancel and books the principal back", async () => {
+  it("binds the request into the signed intent, signs cancel and books the recorded principal back", async () => {
+    store.set(`aw:yield:zircuit:reqprincipal:${WALLET}:7`, 12);
     zircuitPendingRequests.mockResolvedValue([{ requestId: "7", estimatedAssets: "12.5" }]);
     const res = await handleZircuitCancel(req("/api/wallet/agentic/yield/cancel", { ...signed, chain: "base", requestId: "7" }));
     const body = await res.json();
@@ -220,8 +224,17 @@ describe("Zircuit cancel", () => {
     }));
     expect(signZircuitAction).toHaveBeenCalledWith(expect.objectContaining({ action: "cancel", requestId: "7" }));
     expect(body).toMatchObject({ action: "yield_withdraw_cancel", requestId: "7", restoredAmount: "12.5" });
-    expect((store.get(`aw:yield:${WALLET}`) as Record<string, number>)["base:zircuit:USDC"]).toBe(12.5);
+    expect((store.get(`aw:yield:${WALLET}`) as Record<string, number>)["base:zircuit:USDC"]).toBe(12);
     expect(recordRelayedTx).toHaveBeenCalledWith(OWNER, expect.objectContaining({ source: "yield_withdraw_cancel" }));
+  });
+
+  it("with no principal recorded at filing (uncertain filing) books nothing back, never today's value", async () => {
+    store.set(`aw:yield:${WALLET}`, { "base:zircuit:USDC": 30 });
+    zircuitPendingRequests.mockResolvedValue([{ requestId: "8", estimatedAssets: "12.5" }]);
+    const res = await handleZircuitCancel(req("/x", { ...signed, chain: "base", requestId: "8" }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).restoredAmount).toBe("12.5"); // shown, not booked
+    expect((store.get(`aw:yield:${WALLET}`) as Record<string, number>)["base:zircuit:USDC"]).toBe(30);
   });
 
   it("maps an already-processed request to 409 and releases the claim", async () => {
@@ -284,6 +297,34 @@ describe("review fixes", () => {
     // the same request can be filed again right away (claim freed by the cancel)
     settleZircuitAction.mockResolvedValue({ success: true, txHash: "0xreq2", blockNumber: 5n, requestId: "10" });
     expect((await handleYieldAction(req("/x", body), "withdraw")).status).toBe(200);
+  });
+});
+
+describe("preflight revert (never broadcast)", () => {
+  const ZPOS = { protocol: "zircuit", chain: "base", asset: "USDC", balance: "25", marketAddress: "0x03067bbD0d41E3Fe4A0bb6ca67c99e7352Da4CAE" };
+
+  it("a withdraw request refunds the op slot and releases the claim", async () => {
+    listAllPositionsStrict.mockResolvedValue([ZPOS]);
+    settleZircuitAction.mockResolvedValue({ success: false, preflightReverted: true, error: "Simulation reverted, not sent: Paused" });
+    const res = await handleYieldAction(req("/x", { ...signed, chain: "base", token: "USDC", amount: "10" }), "withdraw");
+    expect(res.status).toBe(502);
+    expect(refundYieldOpBudget).toHaveBeenCalledTimes(1);
+    expect([...store.keys()].some((k) => k.startsWith("aw:yield:idem:"))).toBe(false);
+  });
+
+  it("a cancel refunds the op slot", async () => {
+    settleZircuitAction.mockResolvedValue({ success: false, preflightReverted: true, error: "Simulation reverted, not sent" });
+    const res = await handleZircuitCancel(req("/x", { ...signed, chain: "base", requestId: "7" }));
+    expect(res.status).toBe(502);
+    expect(refundYieldOpBudget).toHaveBeenCalledTimes(1);
+  });
+
+  it("an on-chain revert keeps the op slot consumed (the relayer paid gas)", async () => {
+    listAllPositionsStrict.mockResolvedValue([ZPOS]);
+    settleZircuitAction.mockResolvedValue({ success: false, txHash: "0xrev", error: "Transaction reverted" });
+    const res = await handleYieldAction(req("/x", { ...signed, chain: "base", token: "USDC", amount: "10" }), "withdraw");
+    expect(res.status).toBe(502);
+    expect(refundYieldOpBudget).not.toHaveBeenCalled();
   });
 });
 

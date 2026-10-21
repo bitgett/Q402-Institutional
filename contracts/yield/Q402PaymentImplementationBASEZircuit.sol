@@ -20,8 +20,9 @@ pragma solidity ^0.8.20;
  *      Withdrawals are ASYNC. redeemAndSend only pulls the shares and enqueues a request;
  *      a Zircuit keeper later calls processWithdrawals, which redeems at the THEN-current
  *      share price, checks it against the stored sendParam.minAmountLD, and transfers USDC
- *      to `sendParam.to`. Zircuit documents a 14–21 day window. Until then the request
- *      can be canceled by its initiator (this wallet), which returns the shares.
+ *      to `sendParam.to`. Zircuit (2026-10-21): most requests within 24 hours, at most 14
+ *      days on Base. Until then the request can be canceled by its initiator (this
+ *      wallet), which returns the shares.
  *
  *  FUND-SAFETY INVARIANTS (enforced here, not trusted from the signer):
  *    - composer / vault / asset are immutable constants (allowlist). A compromised or
@@ -44,7 +45,9 @@ pragma solidity ^0.8.20;
  *    and Q402PaymentImplementationBASEv2) so a wallet re-delegating between them carries
  *    its used-nonce set forward. `_reentrancyStatus` is slot 1 with the same semantics as
  *    BASEv2 (the payment impl uses slot 0 only). Never insert before `usedNonces`. Diff
- *    `forge inspect storage-layout` before shipping.
+ *    `forge inspect storage-layout` before shipping. The request log lives in its own
+ *    ERC-7201 slot (ZIRCUIT_REQUESTS_SLOT), outside the sequential layout, so no other
+ *    impl's variables can overlap it.
  *
  *  PAYMENT SURFACE vs the deployed Base payment impl (contracts/deployed/base):
  *    transferWithAuthorization, isValidSignature (ERC-1271, so Base USDC EIP-3009 /
@@ -65,7 +68,7 @@ pragma solidity ^0.8.20;
  *    - Register the deployed address + codehash in app/lib/eip7702.ts
  *      (Q402_IMPL_CODEHASHES / clearable list) so wallets left on it are recognized.
  *    - Confirm with Zircuit who holds UPGRADE_MANAGER / PAUSE_MANAGER on the composer and
- *      vault (multisig? timelock?): queued shares sit in composer custody for 14-21 days.
+ *      vault (multisig? timelock?): queued shares sit in composer custody for up to 14 days.
  *
  *  EIP-712 domain name : "Q402 Base"   |  version "1"
  *  Witnesses           : TransferAuthorization, ZircuitSupplyAuthorization,
@@ -132,6 +135,26 @@ contract Q402PaymentImplementationBASEZircuit {
         _reentrancyStatus = _ENTERED;
         _;
         _reentrancyStatus = 1;
+    }
+
+    // Request log — every withdraw request id this wallet filed, append-only, in an
+    // ERC-7201 namespaced slot so no other Q402 impl the wallet re-delegates to can
+    // collide with it. Q402 finds the wallet's requests by reading this with
+    // eth_getStorageAt (works whatever impl the wallet is delegated to at the time),
+    // never by scanning the shared composer queue, which anyone can grow.
+    // Layout: length at ZIRCUIT_REQUESTS_SLOT, ids at keccak256(slot) + i.
+    /// @custom:storage-location erc7201:q402.zircuit.requests
+    struct ZircuitRequestLog { uint256[] ids; }
+    // keccak256(abi.encode(uint256(keccak256("q402.zircuit.requests")) - 1)) & ~bytes32(uint256(0xff))
+    bytes32 internal constant ZIRCUIT_REQUESTS_SLOT = 0x7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b00;
+
+    function _requestLog() private pure returns (ZircuitRequestLog storage $) {
+        assembly { $.slot := ZIRCUIT_REQUESTS_SLOT }
+    }
+
+    /// @notice Every withdraw request id this wallet filed (oldest first).
+    function zircuitRequestIds() external view returns (uint256[] memory) {
+        return _requestLog().ids;
     }
 
     // ─── Events ───────────────────────────────────────────────────────────────
@@ -321,6 +344,7 @@ contract Q402PaymentImplementationBASEZircuit {
 
         if (shareBefore - IERC20(vault).balanceOf(owner) != shares) revert ShareDeltaMismatch();
         _checkQueued(composer, requestId, owner, shares, minAssetsOut);
+        _requestLog().ids.push(requestId);
     }
 
     /// @dev Read the queued entry back and require it to be exactly what was filed: this

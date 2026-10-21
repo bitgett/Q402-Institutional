@@ -18,12 +18,15 @@
  *     checked against previewRedeem, queued entry read back field by field);
  *   - ERC-1271 parity with the deployed Base payment impl (Base USDC EIP-3009 /
  *     permit must keep verifying while a wallet is delegated here);
+ *   - the per-wallet request log: its ERC-7201 slot is the one app/lib/yield/zircuit.ts
+ *     reads, and an id is logged only after the queued entry was read back;
  *   - the agentic-wallet GC counts EVERY yield venue before destroying a key.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ZIRCUIT_BASE_USDC, ZIRCUIT_HUB_EID } from "@/app/lib/yield/zircuit";
+import { encodeAbiParameters, hexToBigInt, keccak256, toHex } from "viem";
+import { ZIRCUIT_BASE_USDC, ZIRCUIT_HUB_EID, ZIRCUIT_REQUESTS_SLOT } from "@/app/lib/yield/zircuit";
 import { YIELD_ADAPTERS, type YieldProtocol } from "@/app/lib/yield";
 
 const ROOT = resolve(__dirname, "..");
@@ -162,6 +165,28 @@ describe("Base Zircuit impl: no unprocessable request can be queued", () => {
       "e.sendParam.dstEid != HUB_EID", "e.sendParam.minAmountLD != minAssetsOut", "e.refundAddress != owner", "e.fulfilled || e.canceled"]) {
       expect(check).toContain(f);
     }
+  });
+});
+
+describe("Base Zircuit impl: per-wallet request log", () => {
+  const erc7201 = (id: string) => {
+    const inner = hexToBigInt(keccak256(toHex(id))) - 1n;
+    return toHex(hexToBigInt(keccak256(encodeAbiParameters([{ type: "uint256" }], [inner]))) & ~0xffn, { size: 32 });
+  };
+
+  it("uses the ERC-7201 slot the off-chain reader reads", () => {
+    const slot = grab(/ZIRCUIT_REQUESTS_SLOT = (0x[0-9a-fA-F]{64});/, zSrc, "ZIRCUIT_REQUESTS_SLOT").toLowerCase();
+    expect(slot).toBe(erc7201("q402.zircuit.requests"));
+    expect(ZIRCUIT_REQUESTS_SLOT.toLowerCase()).toBe(slot);
+    expect(zSrc).toContain("@custom:storage-location erc7201:q402.zircuit.requests");
+    expect(fnBody(zSrc, "_requestLog")).toContain("$.slot := ZIRCUIT_REQUESTS_SLOT");
+  });
+
+  it("logs a request id only after the queued entry was read back", () => {
+    const queue = fnBody(zSrc, "_queueRedeem");
+    const push = queue.indexOf("_requestLog().ids.push(requestId);");
+    expect(push).toBeGreaterThan(queue.indexOf("_checkQueued("));
+    expect(zSrc.match(/_requestLog\(\)\.ids\.push/g)).toHaveLength(1);
   });
 });
 

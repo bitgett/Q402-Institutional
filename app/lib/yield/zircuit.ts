@@ -13,8 +13,9 @@
  * Read: the vault share token IS the position token and the redeemable value is
  * `convertToAssets(shareBalanceOf(wallet))`, the same read surface as Morpho.
  * Shares sitting in a pending withdraw request are NOT in the wallet balance; the
- * CHAIN is the source of truth for them (composer queue scan, see
- * zircuitPendingRequests). KV only holds hints (scan start, request history).
+ * CHAIN is the source of truth for them: the request log the impl keeps in the
+ * wallet's own storage, then each entry from the composer queue (see
+ * zircuitPendingRequests). KV holds no request state.
  *
  * Write: deposit / redeem request / cancel go through the Zircuit VaultComposer
  * (the vault only accepts calls from it) via the EIP-7702 impl
@@ -38,7 +39,7 @@
  *                            whatever the gates say.
  */
 
-import { createPublicClient, http, formatUnits, stringToHex, type Address, type Hex } from "viem";
+import { createPublicClient, http, formatUnits, hexToBigInt, keccak256, stringToHex, toHex, type Address, type Hex } from "viem";
 import { kv } from "@vercel/kv";
 import { getPrimaryRpc } from "@/app/lib/relayer";
 import { yieldImplFor } from "./sign";
@@ -152,7 +153,6 @@ const SEND_PARAM_COMPONENTS = [
 ] as const;
 
 const COMPOSER_ABI = [
-  { type: "function", name: "getWithdrawalQueueLength", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   {
     type: "function", name: "getWithdrawalQueueEntry", stateMutability: "view",
     inputs: [{ name: "_index", type: "uint256" }],
@@ -341,31 +341,24 @@ export const zircuitAdapter: YieldAdapter = {
   },
 };
 
-// ── Withdrawal queue (chain = source of truth) ──────────────────────────────
+// ── Withdrawal requests (chain = source of truth) ───────────────────────────
 //
-// Pending requests are found by scanning the composer queue from a low-water mark
-// (LWM). The mark is advanced ONLY from FINALIZED-block reads: every index below it
-// was processed or canceled by finalized block F, so (a) a reorg cannot bring an
-// entry below the mark back to pending, and (b) the entry is also finished in every
-// block >= F. The mark is stored WITH F, and a scan pinned to a block below F (a
-// lagging load-balanced RPC node) ignores it and scans from 0: at such a block an
-// entry below the mark can still be pending, and skipping it could let the GC see 0
-// exposure. A missing/unreadable/legacy mark also means scanning from 0 (the whole
-// queue is ~80 entries today, one multicall). Per-wallet request ids are kept in a KV SET (atomic SADD)
-// only as history hints for processed/canceled rows; every row's status is re-read
-// on-chain.
+// The impl appends every request id it files to a log in the wallet's OWN storage
+// (ERC-7201 slot ZIRCUIT_REQUESTS_SLOT, see the contract). It is read with
+// eth_getStorageAt, which works whatever impl the wallet is delegated to at the time,
+// and each row's status is then read from the composer queue at the SAME block. So a
+// wallet's requests cost O(its own requests): the shared queue, which anyone can grow
+// with junk entries, is never scanned, and KV holds no request state. A request whose
+// receipt was lost needs no reconciliation either: if it landed, its id is in the log.
 
-const LWM_KEY = "aw:yield:zircuit:queue-lwm";
+/** ERC-7201 slot of the impl's request log: length here, ids at keccak256(slot) + i.
+ *  MUST equal ZIRCUIT_REQUESTS_SLOT in the contract (pinned by the drift test). */
+export const ZIRCUIT_REQUESTS_SLOT: Hex = "0x7d40f453dc13f44d97e9b17ba69e79984fd064f37a81123239ddd99368848b00";
 
-function requestsKey(walletAddress: string): string {
-  return `aw:yield:zircuit:requests:${walletAddress.toLowerCase()}`;
-}
-
-/** Record a settled request id for the wallet's history (atomic). The relay must
- *  take the id from the ZircuitRedeemRequested receipt log, never predict it. */
-export async function recordZircuitRequest(walletAddress: string, requestId: bigint | number | string): Promise<void> {
-  await kv.sadd(requestsKey(walletAddress), String(requestId));
-}
+/** A longer log is refused (fail closed) rather than read slot by slot. Only the
+ *  wallet's own requests land in it, and the daily op cap bounds how fast it grows. */
+const MAX_REQUEST_LOG = 2_000n;
+const STORAGE_READ_BATCH = 10n;
 
 interface QueueEntry {
   initiator: Address;
@@ -375,46 +368,9 @@ interface QueueEntry {
   canceled: boolean;
 }
 
-async function readQueueLength(c: Client, blockNumber?: bigint): Promise<bigint> {
-  return (await c.readContract({
-    address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueLength", args: [], ...at(blockNumber),
-  })) as bigint;
-}
-
-export async function zircuitQueueLength(chain = "base"): Promise<bigint> {
-  return readQueueLength(client(chain));
-}
-
-/** Read queue entries; THROWS if any read fails (no silent gaps). */
-async function readEntries(c: Client, ids: bigint[], blockNumber?: bigint): Promise<QueueEntry[]> {
-  const out: QueueEntry[] = [];
-  for (let i = 0; i < ids.length; i += Number(QUEUE_BATCH)) {
-    const batch = ids.slice(i, i + Number(QUEUE_BATCH));
-    const res = await c.multicall({
-      multicallAddress: MULTICALL3,
-      allowFailure: false,
-      contracts: batch.map((id) => ({
-        address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueEntry", args: [id],
-      } as const)),
-      ...at(blockNumber),
-    });
-    out.push(...(res as unknown as QueueEntry[]));
-  }
-  return out;
-}
-
-/** The mark and the finalized block it was read at; null block = no usable mark. */
-async function readLwm(): Promise<{ index: bigint; block: bigint | null }> {
-  try {
-    const v = await kv.get<unknown>(LWM_KEY);
-    if (v && typeof v === "object" && "i" in v && "b" in v) {
-      const o = v as { i: string | number; b: string | number };
-      return { index: BigInt(o.i), block: BigInt(o.b) };
-    }
-  } catch {
-    /* a KV miss only makes the scan longer, never wrong */
-  }
-  return { index: 0n, block: null };
+interface WalletRequest {
+  id: bigint;
+  e: QueueEntry;
 }
 
 const isPending = (e: QueueEntry) => !e.fulfilled && !e.canceled;
@@ -426,40 +382,53 @@ const range = (from: bigint, to: bigint) => {
   return ids;
 };
 
-/**
- * Advance the LWM from the FINALIZED block only (see the section comment). Best
- * effort: it is a scan-start hint, so any failure just leaves the mark where it is.
- */
-async function advanceLwmFromFinalized(c: Client, start: bigint): Promise<void> {
-  try {
-    const fin = (await c.getBlock({ blockTag: "finalized" })).number;
-    if (fin === null) return;
-    const lenF = await readQueueLength(c, fin);
-    if (lenF <= start) return;
-    const ids = range(start, lenF);
-    const entries = await readEntries(c, ids, fin);
-    const firstPendingF = ids.find((_, i) => isPending(entries[i])) ?? lenF;
-    if (firstPendingF > start) await kv.set(LWM_KEY, { i: firstPendingF.toString(), b: fin.toString() });
-  } catch {
-    /* hint only */
-  }
+async function readWord(c: Client, wallet: Address, slot: Hex, blockNumber: bigint): Promise<bigint> {
+  const v = await c.getStorageAt({ address: wallet, slot, blockNumber });
+  return v ? hexToBigInt(v) : 0n;
 }
 
-/** Scan [lwm, len) at `blockNumber` (latest when omitted). */
-async function scanFromLwm(c: Client, blockNumber?: bigint): Promise<{ id: bigint; e: QueueEntry }[]> {
-  const len = await readQueueLength(c, blockNumber);
-  const mark = await readLwm();
-  // Use the mark only at a block at or after the finalized block it came from.
-  const usable = mark.block !== null && blockNumber !== undefined && blockNumber >= mark.block;
-  let start = usable ? mark.index : 0n;
-  if (start > len) start = 0n; // a corrupt mark falls back to a full scan
-  const ids = range(start, len);
+/** The wallet's logged request ids at `blockNumber`. THROWS on RPC failure. */
+async function readRequestLog(c: Client, wallet: Address, blockNumber: bigint): Promise<bigint[]> {
+  const len = await readWord(c, wallet, ZIRCUIT_REQUESTS_SLOT, blockNumber);
+  if (len === 0n) return [];
+  if (len > MAX_REQUEST_LOG) throw new Error(`ZIRCUIT_REQUEST_LOG_TOO_LONG:${len}`);
+  const base = hexToBigInt(keccak256(ZIRCUIT_REQUESTS_SLOT));
+  const ids: bigint[] = [];
+  for (let i = 0n; i < len; i += STORAGE_READ_BATCH) {
+    const end = i + STORAGE_READ_BATCH < len ? i + STORAGE_READ_BATCH : len;
+    ids.push(...(await Promise.all(range(i, end).map((k) => readWord(c, wallet, toHex(base + k, { size: 32 }), blockNumber)))));
+  }
+  return [...new Set(ids)];
+}
+
+/** Read queue entries; THROWS if any read fails (no silent gaps). */
+async function readEntries(c: Client, ids: bigint[], blockNumber: bigint): Promise<QueueEntry[]> {
+  const out: QueueEntry[] = [];
+  for (let i = 0; i < ids.length; i += Number(QUEUE_BATCH)) {
+    const batch = ids.slice(i, i + Number(QUEUE_BATCH));
+    const res = await c.multicall({
+      multicallAddress: MULTICALL3,
+      allowFailure: false,
+      contracts: batch.map((id) => ({
+        address: ZIRCUIT_BASE_USDC.composer, abi: COMPOSER_ABI, functionName: "getWithdrawalQueueEntry", args: [id],
+      } as const)),
+      blockNumber,
+    });
+    out.push(...(res as unknown as QueueEntry[]));
+  }
+  return out;
+}
+
+/**
+ * Every logged request of the wallet with its queue entry, all read at `blockNumber`.
+ * A row the wallet did not initiate is dropped (defense in depth: the impl logs an id
+ * only after reading its entry back). THROWS on RPC failure.
+ */
+async function walletRequestsAt(c: Client, walletAddress: string, blockNumber: bigint): Promise<WalletRequest[]> {
+  const ids = await readRequestLog(c, walletAddress as Address, blockNumber);
+  if (ids.length === 0) return [];
   const entries = await readEntries(c, ids, blockNumber);
-  const rows = ids.map((id, i) => ({ id, e: entries[i] }));
-  // Only worth a finalized read when the head of the scan is already finished: an
-  // entry pending now was also pending at the (earlier) finalized block.
-  if (rows.length > 0 && !isPending(rows[0].e)) await advanceLwmFromFinalized(c, start);
-  return rows;
+  return ids.map((id, i) => ({ id, e: entries[i] })).filter((r) => isOwnedBy(r.e, walletAddress));
 }
 
 function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: bigint, processable?: boolean): YieldWithdrawalRequest {
@@ -477,8 +446,18 @@ function requestRow(chain: string, id: bigint, e: QueueEntry, estimatedAssets: b
   };
 }
 
-async function pendingEntries(c: Client, walletAddress: string, blockNumber?: bigint): Promise<{ id: bigint; e: QueueEntry }[]> {
-  return (await scanFromLwm(c, blockNumber)).filter((r) => isOwnedBy(r.e, walletAddress) && isPending(r.e));
+/** Pending rows valued at `blockNumber`, flagged processable when the keeper can pay
+ *  them (the composer checks previewRedeem against the floor at processing time). */
+async function pendingRows(c: Client, chain: string, reqs: WalletRequest[], blockNumber: bigint): Promise<YieldWithdrawalRequest[]> {
+  return Promise.all(reqs.filter((r) => isPending(r.e)).map(async ({ id, e }) => {
+    const [value, redeemable] = await Promise.all([
+      sharesToAssets(c, e.shareAmount, blockNumber),
+      c.readContract({
+        address: ZIRCUIT_BASE_USDC.vault, abi: VAULT_ABI, functionName: "previewRedeem", args: [e.shareAmount], blockNumber,
+      }) as Promise<bigint>,
+    ]);
+    return requestRow(chain, id, e, value, redeemable >= e.sendParam.minAmountLD);
+  }));
 }
 
 /**
@@ -489,56 +468,30 @@ export async function zircuitPendingRequests(chain: string, walletAddress: strin
   if (!zircuitConfiguredChains().includes(chain)) return [];
   const c = client(chain);
   const block = await c.getBlockNumber();
-  const out: YieldWithdrawalRequest[] = [];
-  for (const { id, e } of await pendingEntries(c, walletAddress, block)) {
-    const [value, redeemable] = await Promise.all([
-      sharesToAssets(c, e.shareAmount, block),
-      c.readContract({
-        address: ZIRCUIT_BASE_USDC.vault, abi: VAULT_ABI, functionName: "previewRedeem", args: [e.shareAmount], blockNumber: block,
-      }) as Promise<bigint>,
-    ]);
-    // The composer enforces the floor at processing time against previewRedeem.
-    out.push(requestRow(chain, id, e, value, redeemable >= e.sendParam.minAmountLD));
-  }
-  return out;
+  return pendingRows(c, chain, await walletRequestsAt(c, walletAddress, block), block);
 }
 
 /**
- * Pending requests (from the chain) plus processed/canceled history (ids from KV,
- * status from the chain). Ids at or past the queue end are stale hints and are
- * skipped. THROWS on RPC failure; a KV failure only drops the history part.
+ * Pending requests plus processed/canceled history, newest first, all from the
+ * chain at one block (KV-independent). THROWS on RPC failure.
  */
 export async function zircuitWithdrawalRequests(chain: string, walletAddress: string): Promise<YieldWithdrawalRequest[]> {
   if (!zircuitConfiguredChains().includes(chain)) return [];
   const c = client(chain);
-  const pending = await zircuitPendingRequests(chain, walletAddress);
-  const seen = new Set(pending.map((r) => r.requestId));
-  const len = await zircuitQueueLength(chain);
-  // History ids are hints only; a KV failure must not hide the on-chain pending rows.
-  let hints: string[] = [];
-  try {
-    hints = (await kv.smembers(requestsKey(walletAddress))) ?? [];
-  } catch {
-    hints = [];
-  }
-  const hinted = hints
-    .map((x) => BigInt(x))
-    .filter((id) => id < len && !seen.has(id.toString()));
-  const entries = await readEntries(c, hinted);
-  const history = hinted
-    .map((id, i) => ({ id, e: entries[i] }))
-    .filter((r) => isOwnedBy(r.e, walletAddress))
-    .map((r) => requestRow(chain, r.id, r.e, 0n));
+  const block = await c.getBlockNumber();
+  const reqs = await walletRequestsAt(c, walletAddress, block);
+  const pending = await pendingRows(c, chain, reqs, block);
+  const history = reqs.filter((r) => !isPending(r.e)).map((r) => requestRow(chain, r.id, r.e, 0n));
   return [...pending, ...history].sort((a, b) => Number(BigInt(b.requestId) - BigInt(a.requestId)));
 }
 
 /** Shares in the wallet + shares in its pending requests, all read at ONE block. */
 async function exposureSharesAt(c: Client, walletAddress: string, block: bigint): Promise<bigint> {
-  const [shares, pending] = await Promise.all([
+  const [shares, reqs] = await Promise.all([
     readShares(c, walletAddress as Address, block),
-    pendingEntries(c, walletAddress, block),
+    walletRequestsAt(c, walletAddress, block),
   ]);
-  return pending.reduce((s, r) => s + r.e.shareAmount, shares);
+  return reqs.filter((r) => isPending(r.e)).reduce((s, r) => s + r.e.shareAmount, shares);
 }
 
 /**
