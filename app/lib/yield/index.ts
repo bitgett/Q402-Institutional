@@ -29,7 +29,7 @@ export type {
 
 /** All installed yield adapters. Aave (BNB) + Morpho (Base/Arbitrum, ENV-gated)
  *  + Lista Lending (BNB ERC-4626, gated by LISTA_YIELD_ENABLED) + Zircuit Finance
- *  (Base USDC, queued withdrawals, gated by ZIRCUIT_YIELD_MODE; inert when off). */
+ *  (Base USDC, queued withdrawals; deposits gated by ZIRCUIT_YIELD_ENABLED). */
 export const YIELD_ADAPTERS: YieldAdapter[] = [aaveAdapter, morphoAdapter, listaAdapter, zircuitAdapter];
 
 /** Chains with at least one yield market (union across adapters; Lista counted
@@ -73,6 +73,25 @@ export async function listAllPositions(chain: string, walletAddress: string): Pr
 export async function listAllPositionsStrict(chain: string, walletAddress: string): Promise<YieldPosition[]> {
   const lists = await Promise.all(YIELD_ADAPTERS.map((a) => a.getPositionsStrict(chain, walletAddress)));
   return lists.flat();
+}
+
+/**
+ * Per-venue strict read for display: positions of every venue that read cleanly,
+ * plus the venues whose read failed. One venue's RPC failure (e.g. Zircuit) then
+ * doesn't hide another venue's position on the same chain (e.g. Morpho on Base).
+ */
+export async function listAllPositionsSettled(
+  chain: string,
+  walletAddress: string,
+): Promise<{ positions: YieldPosition[]; failed: string[] }> {
+  const res = await Promise.allSettled(YIELD_ADAPTERS.map((a) => a.getPositionsStrict(chain, walletAddress)));
+  const positions: YieldPosition[] = [];
+  const failed: string[] = [];
+  res.forEach((r, i) => {
+    if (r.status === "fulfilled") positions.push(...r.value);
+    else failed.push(YIELD_ADAPTERS[i].protocol);
+  });
+  return { positions, failed };
 }
 
 /**

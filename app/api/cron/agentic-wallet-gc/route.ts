@@ -211,7 +211,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // GC hard-delete a key with funds still in Lista.
     const listaChains = new Set(listaConfiguredChains());
     // Zircuit is counted UNGATED (whatever its flags say) and includes shares in
-    // pending withdraw requests: the keeper pays USDC to this address 14-21 days
+    // pending withdraw requests: the keeper pays USDC to this address within days (most within 24 hours, up to 14)
     // after the request, so deleting the key in between strands the payout. The
     // GC view also adds the wallet's USDC read at the SAME block, so a payout that
     // lands between the token-balance check above and this read is still counted.

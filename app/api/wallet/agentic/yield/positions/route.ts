@@ -18,7 +18,7 @@ import { requireAuth } from "@/app/lib/auth";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getApiKeyRecord } from "@/app/lib/db";
 import { resolveWallet } from "@/app/lib/agentic-wallet";
-import { listAllPositionsStrict, yieldSupportedChains, type YieldPosition, type YieldWithdrawalRequest } from "@/app/lib/yield";
+import { listAllPositionsSettled, yieldSupportedChains, type YieldPosition, type YieldWithdrawalRequest } from "@/app/lib/yield";
 import { zircuitConfiguredChains, zircuitWithdrawalRequests } from "@/app/lib/yield/zircuit";
 
 export const runtime = "nodejs";
@@ -86,16 +86,19 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     ? [chainParam]
     : Array.from(new Set([...yieldSupportedChains(), ...zircuitConfiguredChains()]));
 
-  // Strict per-chain reads: a real "no position" (0 balance) reports as an
-  // empty list, but an RPC read FAILURE surfaces as an unavailable chain —
-  // so callers never mistake "couldn't read" for "nothing deposited".
+  // Strict per-VENUE reads: a real "no position" (0 balance) reports as an
+  // empty list, but an RPC read FAILURE marks the chain unavailable (and names
+  // the venue) — so callers never mistake "couldn't read" for "nothing
+  // deposited". Venues that read cleanly on that chain are still returned.
   const results = await Promise.all(
     chains.map(async (c) => {
       try {
-        return { chain: c, positions: await listAllPositionsStrict(c, walletAddr) };
+        const r = await listAllPositionsSettled(c, walletAddr);
+        if (r.failed.length) console.error(`[yield/positions] read failed on ${c}: ${r.failed.join(", ")}`);
+        return { chain: c, positions: r.positions, failed: r.failed };
       } catch (e) {
         console.error(`[yield/positions] read failed on ${c}:`, e);
-        return { chain: c, positions: null as YieldPosition[] | null };
+        return { chain: c, positions: [] as YieldPosition[], failed: ["*"] };
       }
     }),
   );
@@ -119,10 +122,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     .filter((r) => r.status === "pending")
     .reduce((acc, r) => acc + Number(r.estimatedAssets), 0);
 
-  const positions: YieldPosition[] = results
-    .filter((r) => r.positions !== null)
-    .flatMap((r) => r.positions as YieldPosition[]);
-  const unavailableChains = results.filter((r) => r.positions === null).map((r) => r.chain);
+  const positions: YieldPosition[] = results.flatMap((r) => r.positions);
+  const unavailableChains = results.filter((r) => r.failed.length > 0).map((r) => r.chain);
+  const unavailableVenues = results.flatMap((r) => r.failed.map((p) => `${r.chain}:${p}`));
   const totalUsd = positions.reduce((acc, p) => acc + Number(p.balance), 0);
 
   const body = {
@@ -138,13 +140,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // Present only when at least one chain's read failed. When set, the
     // position list / total cover ONLY the chains that read cleanly —
     // treat the figures as partial, not as "no position" on the rest.
-    ...(unavailableChains.length > 0 ? { unavailable: true, unavailableChains } : {}),
+    ...(unavailableChains.length > 0 ? { unavailable: true, unavailableChains, unavailableVenues } : {}),
     asOf: new Date().toISOString(),
   };
 
   // If EVERY requested chain failed, the payload would otherwise look like
   // "no positions anywhere" — surface a 503 so the caller knows it's a read
   // failure, not an empty wallet.
-  const allFailed = unavailableChains.length === chains.length && chains.length > 0;
+  const allFailed = unavailableChains.length === chains.length && chains.length > 0 && positions.length === 0;
   return NextResponse.json(body, { status: allFailed ? 503 : 200 });
 }

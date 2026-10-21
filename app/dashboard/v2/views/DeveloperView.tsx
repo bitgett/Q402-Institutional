@@ -103,7 +103,7 @@ const STEPS: ReadonlyArray<{ n: string; title: string; label: string; code: stri
 ];
 
 /**
- * Canonical @quackai/q402-mcp tool surface - 46 tools, source of truth is
+ * Canonical @quackai/q402-mcp tool surface - 49 tools, source of truth is
  * mcp-server/src/index.ts (ListTools order). One-line purposes condensed from
  * each tool's own `description` + app/docs/page.tsx. Grouped so the grid reads
  * as Core → Memory → Recurring → Bridge (CCIP + LayerZero) → Yield → Staking →
@@ -499,7 +499,7 @@ const SECTIONS = [
   { id: "credentials", label: "Credentials", hint: "API keys · scopes" },
   { id: "integration", label: "Integration guide", hint: "SDK in 4 steps" },
   { id: "mcp", label: "MCP setup", hint: "Claude · Cursor · Cline" },
-  { id: "tools", label: "MCP tool reference", hint: "46 tools" },
+  { id: "tools", label: "MCP tool reference", hint: "49 tools" },
   { id: "webhook", label: "Webhook", hint: "Signed settlement POSTs" },
   { id: "playground", label: "API playground", hint: "Simulate a quote" },
   { id: "docs", label: "Documentation", hint: "Full reference" },
@@ -1926,7 +1926,7 @@ function IntegrationGuide() {
   );
 }
 
-// ── MCP tool reference grid (46 tools) ───────────────────────────────────────
+// ── MCP tool reference grid (49 tools) ───────────────────────────────────────
 // The full @quackai/q402-mcp tool surface with one-line purposes + npm/GitHub
 // source links. Grouped Core → Recurring → Bridge → Yield → Staking → Requests → Escrow.
 function McpToolGrid() {
@@ -2355,7 +2355,7 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
             <McpSetupCard sandboxKey={mcpSandboxKey} demo={demoMode && !custodialActive} />
           </div>
 
-          {/* ── MCP tool reference grid (46 tools) ──────────────────── */}
+          {/* ── MCP tool reference grid (49 tools) ──────────────────── */}
           <div ref={refs.tools} style={section(3)}>
             <McpToolGrid />
           </div>

@@ -72,6 +72,7 @@ interface PositionsPayload {
 interface Market {
   asset: string;
   supplyApy: number;
+  apyUnavailable?: boolean;
   label?: string;
   chain: string;
   /** Deposit venue (aave | morpho | lista | zircuit) from the reserves feed; drives the
@@ -267,11 +268,11 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
   // keyed by chain+asset+protocol.
   // hasMarket: the venue is open for deposits (in the markets feed). Position-only
   // rows (e.g. a venue whose deposits were switched off) are withdraw-only.
-  type EarnRow = { chain: string; asset: string; protocol?: string; apy?: number; balance: number | null; withdrawal?: WithdrawalMode; hasMarket?: boolean };
+  type EarnRow = { chain: string; asset: string; protocol?: string; apy?: number; apyUnavailable?: boolean; balance: number | null; withdrawal?: WithdrawalMode; hasMarket?: boolean };
   const rowMap = new Map<string, EarnRow>();
   for (const m of markets ?? []) {
     const k = `${m.chain}:${m.asset}:${m.protocol ?? ""}`;
-    rowMap.set(k, { chain: m.chain, asset: m.asset, protocol: m.protocol, apy: m.supplyApy, balance: null, withdrawal: m.withdrawal, hasMarket: true });
+    rowMap.set(k, { chain: m.chain, asset: m.asset, protocol: m.protocol, apy: m.supplyApy, apyUnavailable: m.apyUnavailable, balance: null, withdrawal: m.withdrawal, hasMarket: true });
   }
   for (const p of positions?.positions ?? []) {
     const k = `${p.chain}:${p.asset}:${p.protocol ?? ""}`;
@@ -397,7 +398,7 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
 // rest of the session so the controls don't keep prompting wallet popups
 // against a feature that can't settle.
 
-type EarnMarketRow = { chain: string; asset: string; protocol?: string; apy: number; balance: number | null; withdrawal?: WithdrawalMode; hasMarket?: boolean };
+type EarnMarketRow = { chain: string; asset: string; protocol?: string; apy: number; apyUnavailable?: boolean; balance: number | null; withdrawal?: WithdrawalMode; hasMarket?: boolean };
 
 function AgenticWalletEarnActions({
   ownerAddress,
@@ -431,10 +432,10 @@ function AgenticWalletEarnActions({
   const [err, setErr] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<{ action: string; txHash: string; chain: string } | null>(null);
   const [cancelBusy, setCancelBusy] = useState<string | null>(null);
-  // Chains whose route returned 503 yield_not_enabled (the v2 impl isn't
-  // deployed there yet). Tracked per chain: BNB can be live while Base is not,
-  // so a coming-soon chain disables only its own row's action.
-  const [comingSoonChains, setComingSoonChains] = useState<Set<string>>(new Set());
+  // Venues ("chain:protocol") whose route returned 503 yield_not_enabled (the impl
+  // isn't deployed there yet). Tracked per venue: Morpho on Base can be off while a
+  // Zircuit position on Base still has to be withdrawable, and vice versa.
+  const [comingSoonVenues, setComingSoonVenues] = useState<Set<string>>(new Set());
 
   const rowKey = (r: { chain: string; asset: string; protocol?: string }) => `${r.chain}:${r.asset}:${r.protocol ?? ""}`;
   const CHAIN_ORDER: Record<string, number> = { bnb: 0, base: 1 };
@@ -454,7 +455,8 @@ function AgenticWalletEarnActions({
   const chain = selectedRow?.chain ?? "bnb";
   const effToken: "USDC" | "USDT" = selectedRow?.asset === "USDT" ? "USDT" : "USDC";
   const effProtocol = selectedRow?.protocol;
-  const comingSoon = comingSoonChains.has(chain);
+  const venueKey = `${chain}:${effProtocol ?? ""}`;
+  const comingSoon = comingSoonVenues.has(venueKey);
   // Queued venue (Zircuit): a withdraw files a request that pays out later.
   const queued = selectedRow?.withdrawal?.mode === "queued";
 
@@ -540,7 +542,7 @@ function AgenticWalletEarnActions({
       // Deploy-gated: contract not live on THIS chain yet. Mark only this
       // chain coming-soon (the other may be live) instead of erroring loudly.
       if (res.status === 503 && data.error === "yield_not_enabled") {
-        setComingSoonChains((s) => new Set(s).add(chain));
+        setComingSoonVenues((s) => new Set(s).add(venueKey));
         return;
       }
       if (!res.ok) {
@@ -721,7 +723,7 @@ function AgenticWalletEarnActions({
                       {/* APY + balance are FIXED-WIDTH right-aligned columns so they line
                           up vertically across every row (venue flex-1 absorbs the slack);
                           otherwise a wider balance pushes that row's APY out of column. */}
-                      <span className="w-[46px] text-right font-mono text-[12.5px] font-semibold shrink-0" style={{ color: atc.accent }}>{pct(r.apy)}</span>
+                      <span className="w-[46px] text-right font-mono text-[12.5px] font-semibold shrink-0" style={{ color: atc.accent }} title={r.apyUnavailable ? "APY unavailable right now" : undefined}>{r.apyUnavailable ? "—" : pct(r.apy)}</span>
                       <span
                         className="w-[52px] text-right whitespace-nowrap font-mono text-[12px] shrink-0"
                         style={{ color: r.balance != null ? atc.accent : atc.noBalance }}

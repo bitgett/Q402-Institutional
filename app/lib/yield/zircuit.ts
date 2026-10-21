@@ -212,7 +212,8 @@ async function sharesToAssets(c: Client, shares: bigint, blockNumber?: bigint): 
 // shows (net of the performance fee, since fees are taken out of NAV). It needs a
 // historical eth_call; the default Base RPC (mainnet.base.org) serves one. Any
 // read error yields 0 ("unknown") and the market still lists, like Morpho's
-// API-on-error. Successful reads are cached in-process for 10 minutes.
+// API-on-error, but flagged apyUnavailable so it isn't shown as a real 0%.
+// Successful reads are cached in-process for 10 minutes.
 
 const APY_WINDOW_DAYS = 30;
 const BASE_BLOCKS_PER_DAY = 43_200n; // 2s blocks
@@ -227,7 +228,7 @@ export function annualizedFromPrices(now: bigint, then: bigint, days: number): n
   return Number.isFinite(apy) && apy > 0 ? apy : 0;
 }
 
-async function fetchZircuitApy(chain: string): Promise<number> {
+async function fetchZircuitApy(chain: string): Promise<number | null> {
   const hit = apyCache.get(chain);
   if (hit && Date.now() - hit.at < APY_TTL_MS) return hit.apy;
   try {
@@ -239,7 +240,7 @@ async function fetchZircuitApy(chain: string): Promise<number> {
     apyCache.set(chain, { at: Date.now(), apy });
     return apy;
   } catch {
-    return 0;
+    return null; // unknown, never cached
   }
 }
 
@@ -248,7 +249,7 @@ export function __resetZircuitApyCache(): void {
   apyCache.clear();
 }
 
-function marketRow(chain: string, supplyApy: number): YieldMarket {
+function marketRow(chain: string, apy: number | null): YieldMarket {
   return {
     protocol: "zircuit",
     chain,
@@ -256,7 +257,8 @@ function marketRow(chain: string, supplyApy: number): YieldMarket {
     assetAddress: ZIRCUIT_BASE_USDC.token, // what the wallet deposits (the vault's asset() is the OFT wrapper)
     positionToken: ZIRCUIT_BASE_USDC.vault,
     marketAddress: ZIRCUIT_BASE_USDC.vault,
-    supplyApy,
+    supplyApy: apy ?? 0,
+    ...(apy === null ? { apyUnavailable: true } : {}),
     label: "Zircuit Finance USDC vault",
     withdrawal: { mode: "queued", windowDays: ZIRCUIT_WITHDRAWAL_WINDOW_DAYS },
   };
@@ -271,7 +273,7 @@ async function readPrincipalMap(walletAddress: string): Promise<Record<string, n
   }
 }
 
-function positionRow(chain: string, assetsRaw: bigint, sharesRaw: bigint, principalHuman: number | undefined, apy: number): YieldPosition {
+function positionRow(chain: string, assetsRaw: bigint, sharesRaw: bigint, principalHuman: number | undefined, apy: number | null): YieldPosition {
   const balance = formatUnits(assetsRaw, ZIRCUIT_BASE_USDC.decimals);
   let principal: string | null = null;
   let accrued: string | null = null;
@@ -290,7 +292,8 @@ function positionRow(chain: string, assetsRaw: bigint, sharesRaw: bigint, princi
     balanceRaw: sharesRaw.toString(),
     principal,
     accrued,
-    supplyApy: apy,
+    supplyApy: apy ?? 0,
+    ...(apy === null ? { apyUnavailable: true } : {}),
     withdrawal: { mode: "queued", windowDays: ZIRCUIT_WITHDRAWAL_WINDOW_DAYS },
   };
 }
@@ -342,11 +345,13 @@ export const zircuitAdapter: YieldAdapter = {
 //
 // Pending requests are found by scanning the composer queue from a low-water mark
 // (LWM). The mark is advanced ONLY from FINALIZED-block reads: every index below it
-// was processed or canceled in a finalized block, so (a) a reorg cannot bring an
+// was processed or canceled by finalized block F, so (a) a reorg cannot bring an
 // entry below the mark back to pending, and (b) the entry is also finished in every
-// later block, so a scan pinned to any current block can safely start there. A
-// missing/unreadable mark just means scanning from 0 (the whole queue is ~80 entries
-// today, one multicall). Per-wallet request ids are kept in a KV SET (atomic SADD)
+// block >= F. The mark is stored WITH F, and a scan pinned to a block below F (a
+// lagging load-balanced RPC node) ignores it and scans from 0: at such a block an
+// entry below the mark can still be pending, and skipping it could let the GC see 0
+// exposure. A missing/unreadable/legacy mark also means scanning from 0 (the whole
+// queue is ~80 entries today, one multicall). Per-wallet request ids are kept in a KV SET (atomic SADD)
 // only as history hints for processed/canceled rows; every row's status is re-read
 // on-chain.
 
@@ -398,13 +403,18 @@ async function readEntries(c: Client, ids: bigint[], blockNumber?: bigint): Prom
   return out;
 }
 
-async function readLwm(): Promise<bigint> {
+/** The mark and the finalized block it was read at; null block = no usable mark. */
+async function readLwm(): Promise<{ index: bigint; block: bigint | null }> {
   try {
-    const v = await kv.get<string | number>(LWM_KEY);
-    return v == null ? 0n : BigInt(v);
+    const v = await kv.get<unknown>(LWM_KEY);
+    if (v && typeof v === "object" && "i" in v && "b" in v) {
+      const o = v as { i: string | number; b: string | number };
+      return { index: BigInt(o.i), block: BigInt(o.b) };
+    }
   } catch {
-    return 0n; // a KV miss only makes the scan longer, never wrong
+    /* a KV miss only makes the scan longer, never wrong */
   }
+  return { index: 0n, block: null };
 }
 
 const isPending = (e: QueueEntry) => !e.fulfilled && !e.canceled;
@@ -429,7 +439,7 @@ async function advanceLwmFromFinalized(c: Client, start: bigint): Promise<void> 
     const ids = range(start, lenF);
     const entries = await readEntries(c, ids, fin);
     const firstPendingF = ids.find((_, i) => isPending(entries[i])) ?? lenF;
-    if (firstPendingF > start) await kv.set(LWM_KEY, firstPendingF.toString());
+    if (firstPendingF > start) await kv.set(LWM_KEY, { i: firstPendingF.toString(), b: fin.toString() });
   } catch {
     /* hint only */
   }
@@ -438,7 +448,10 @@ async function advanceLwmFromFinalized(c: Client, start: bigint): Promise<void> 
 /** Scan [lwm, len) at `blockNumber` (latest when omitted). */
 async function scanFromLwm(c: Client, blockNumber?: bigint): Promise<{ id: bigint; e: QueueEntry }[]> {
   const len = await readQueueLength(c, blockNumber);
-  let start = await readLwm();
+  const mark = await readLwm();
+  // Use the mark only at a block at or after the finalized block it came from.
+  const usable = mark.block !== null && blockNumber !== undefined && blockNumber >= mark.block;
+  let start = usable ? mark.index : 0n;
   if (start > len) start = 0n; // a corrupt mark falls back to a full scan
   const ids = range(start, len);
   const entries = await readEntries(c, ids, blockNumber);
@@ -493,7 +506,7 @@ export async function zircuitPendingRequests(chain: string, walletAddress: strin
 /**
  * Pending requests (from the chain) plus processed/canceled history (ids from KV,
  * status from the chain). Ids at or past the queue end are stale hints and are
- * skipped. THROWS on RPC or KV failure.
+ * skipped. THROWS on RPC failure; a KV failure only drops the history part.
  */
 export async function zircuitWithdrawalRequests(chain: string, walletAddress: string): Promise<YieldWithdrawalRequest[]> {
   if (!zircuitConfiguredChains().includes(chain)) return [];
@@ -501,7 +514,14 @@ export async function zircuitWithdrawalRequests(chain: string, walletAddress: st
   const pending = await zircuitPendingRequests(chain, walletAddress);
   const seen = new Set(pending.map((r) => r.requestId));
   const len = await zircuitQueueLength(chain);
-  const hinted = ((await kv.smembers(requestsKey(walletAddress))) ?? [])
+  // History ids are hints only; a KV failure must not hide the on-chain pending rows.
+  let hints: string[] = [];
+  try {
+    hints = (await kv.smembers(requestsKey(walletAddress))) ?? [];
+  } catch {
+    hints = [];
+  }
+  const hinted = hints
     .map((x) => BigInt(x))
     .filter((id) => id < len && !seen.has(id.toString()));
   const entries = await readEntries(c, hinted);

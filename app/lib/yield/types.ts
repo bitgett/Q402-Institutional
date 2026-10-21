@@ -30,6 +30,8 @@ export interface YieldMarket {
   marketAddress: string;
   /** Live supply APY as a fraction (0.021 = 2.1%). */
   supplyApy: number;
+  /** true when the APY couldn't be read this time: supplyApy is then 0 and means "unknown". */
+  apyUnavailable?: boolean;
   /** Optional human label (Aave market name / Morpho vault+curator). */
   label?: string;
   /**
@@ -60,6 +62,8 @@ export interface YieldPosition {
   /** balance − principal when principal is known, else null. */
   accrued: string | null;
   supplyApy: number;
+  /** Same meaning as YieldMarket.apyUnavailable. */
+  apyUnavailable?: boolean;
   /** Same meaning as YieldMarket.withdrawal; absent = instant. */
   withdrawal?: { mode: "instant" | "queued"; windowDays?: [number, number] };
 }

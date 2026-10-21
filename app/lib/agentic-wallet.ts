@@ -761,6 +761,9 @@ async function deleteDerivedWalletKv(owner: string, id: string): Promise<void> {
     `aw:yield:settled:${id}:`,
     `aw:yield:idem:${id}:`,
     `aw:wc-lock:${id}:`,
+    // Zircuit per-request bookkeeping (principal removed at filing, claim key).
+    `aw:yield:zircuit:reqprincipal:${id.toLowerCase()}:`,
+    `aw:yield:zircuit:reqclaim:${id.toLowerCase()}:`,
   ]) {
     let cursor: string | number = 0;
     let scanIters = 0;

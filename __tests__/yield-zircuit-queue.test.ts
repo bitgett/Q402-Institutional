@@ -30,6 +30,10 @@ const chain = vi.hoisted(() => ({
   failIds: new Set<bigint>(),
   multicallIds: [] as bigint[][],
   pricePpm: 1_050_000n, // 1 share = 1.05 USDC
+  /** Block the (load-balanced) RPC reports as latest. */
+  head: 1000n,
+  /** Historical (past-block) share-price reads fail, as for the trailing APY. */
+  failHistorical: false,
   /** previewRedeem price; null = same as convertToAssets. */
   previewPpm: null as bigint | null,
 }));
@@ -65,7 +69,7 @@ vi.mock("viem", async (importOriginal) => {
   const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
   const queueAt = (b?: bigint) => (b === 900n && chain.finalizedQueue ? chain.finalizedQueue : chain.queue);
   const fake = {
-    getBlockNumber: async () => 1000n,
+    getBlockNumber: async () => chain.head,
     getBlock: async ({ blockTag }: { blockTag: string }) => {
       if (blockTag === "finalized" && chain.failFinalized) throw new Error("finalized unavailable");
       return { number: blockTag === "finalized" ? 900n : 1000n };
@@ -75,7 +79,10 @@ vi.mock("viem", async (importOriginal) => {
         const book = address.toLowerCase() === USDC ? chain.usdc : chain.shares;
         return book.get(String(args[0]).toLowerCase()) ?? 0n;
       }
-      if (functionName === "convertToAssets") return ((args[0] as bigint) * chain.pricePpm) / 1_000_000n;
+      if (functionName === "convertToAssets") {
+        if (chain.failHistorical && blockNumber !== undefined && blockNumber < chain.head) throw new Error("historical read failed");
+        return ((args[0] as bigint) * chain.pricePpm) / 1_000_000n;
+      }
       if (functionName === "previewRedeem") return ((args[0] as bigint) * (chain.previewPpm ?? chain.pricePpm)) / 1_000_000n;
       if (functionName === "getWithdrawalQueueLength") return BigInt(queueAt(blockNumber).length);
       throw new Error(`unexpected read ${functionName}`);
@@ -103,6 +110,7 @@ import {
   zircuitTotalPositionValueStrict,
   recordZircuitRequest,
   zircuitAdapter,
+  __resetZircuitApyCache,
 } from "@/app/lib/yield/zircuit";
 
 const W = "0x1111111111111111111111111111111111111111";
@@ -160,7 +168,7 @@ describe("scan low-water mark", () => {
   it("advances to the first pending entry and skips finished ones next time", async () => {
     chain.queue = [entry(OTHER, 1n, "processed"), entry(OTHER, 1n, "canceled"), entry(W, 2_000_000n), entry(OTHER, 1n, "processed")];
     await zircuitPendingRequests("base", W);
-    expect(store.map.get(LWM_KEY)).toBe("2");
+    expect(store.map.get(LWM_KEY)).toEqual({ i: "2", b: "900" });
     chain.multicallIds = [];
     await zircuitPendingRequests("base", W);
     expect(chain.multicallIds.flat()).toEqual([2n, 3n]);
@@ -172,14 +180,14 @@ describe("scan low-water mark", () => {
     chain.queue = [entry(OTHER, 1n, "processed"), entry(W, 2_000_000n, "processed"), entry(OTHER, 1n, "canceled"), entry(W, 3_000_000n)];
     chain.finalizedQueue = [entry(OTHER, 1n, "processed"), entry(W, 2_000_000n), entry(OTHER, 1n, "canceled")];
     await zircuitPendingRequests("base", W);
-    expect(store.map.get(LWM_KEY)).toBe("1");
+    expect(store.map.get(LWM_KEY)).toEqual({ i: "1", b: "900" });
   });
 
   it("never advances past the finalized queue length (newer entries are not final)", async () => {
     chain.queue = [entry(OTHER, 1n, "processed"), entry(OTHER, 1n, "processed"), entry(OTHER, 1n, "processed"), entry(W, 1n, "processed")];
     chain.finalizedQueue = [entry(OTHER, 1n, "processed"), entry(OTHER, 1n, "processed")];
     await zircuitPendingRequests("base", W);
-    expect(store.map.get(LWM_KEY)).toBe("2");
+    expect(store.map.get(LWM_KEY)).toEqual({ i: "2", b: "900" });
   });
 
   it("a failing finalized read leaves the mark alone and still returns the scan", async () => {
@@ -189,9 +197,31 @@ describe("scan low-water mark", () => {
     expect(store.map.has(LWM_KEY)).toBe(false);
   });
 
+  it("a scan pinned below the mark's finalized block ignores the mark (lagging RPC node)", async () => {
+    // Mark says "0..1 finished by finalized block 900". A node lagging at 850 still
+    // has entry 1 pending there; skipping it would hide exposure from the GC.
+    store.map.set(LWM_KEY, { i: "2", b: "900" });
+    chain.queue = [entry(OTHER, 1n, "processed"), entry(W, 2_000_000n), entry(OTHER, 1n)];
+    chain.head = 850n;
+    chain.multicallIds = [];
+    try {
+      const rows = await zircuitPendingRequests("base", W);
+      expect(rows.map((r) => r.requestId)).toEqual(["1"]);
+      expect(chain.multicallIds.flat()[0]).toBe(0n); // scanned from 0, not from the mark
+    } finally {
+      chain.head = 1000n;
+    }
+  });
+
+  it("a legacy (pre-block) mark is ignored and the scan starts at 0", async () => {
+    store.map.set(LWM_KEY, "2");
+    chain.queue = [entry(W, 2_000_000n), entry(OTHER, 1n, "processed")];
+    expect((await zircuitPendingRequests("base", W)).map((r) => r.requestId)).toEqual(["0"]);
+  });
+
   it("a mark past the queue end (corrupt) falls back to a full scan", async () => {
     chain.queue = [entry(W, 2_000_000n)];
-    store.map.set(LWM_KEY, "999");
+    store.map.set(LWM_KEY, { i: "999", b: "900" });
     const rows = await zircuitPendingRequests("base", W);
     expect(rows.map((r) => r.requestId)).toEqual(["0"]);
   });
@@ -211,12 +241,12 @@ describe("no silent gaps", () => {
     await expect(zircuitExposureStrict("base", W)).rejects.toThrow();
   });
 
-  it("history read throws on a KV failure (the pending part alone stays available)", async () => {
+  it("a KV failure drops only the history hints; on-chain pending rows stay", async () => {
     chain.queue = [entry(W, 2_000_000n)];
     await recordZircuitRequest(W, 0);
     store.fail = true;
-    await expect(zircuitWithdrawalRequests("base", W)).rejects.toThrow("KV down");
-    expect((await zircuitPendingRequests("base", W)).length).toBe(1);
+    const rows = await zircuitWithdrawalRequests("base", W);
+    expect(rows.map((r) => [r.requestId, r.status])).toEqual([["0", "pending"]]);
   });
 });
 
@@ -280,5 +310,27 @@ describe("dust", () => {
     expect(p.protocol).toBe("zircuit");
     expect(p.balance).toBe("105");
     expect(p.withdrawal).toEqual({ mode: "queued", windowDays: [1, 14] });
+  });
+});
+
+describe("APY", () => {
+  it("an unreadable trailing APY is flagged apyUnavailable, not shown as a real 0%", async () => {
+    process.env.ZIRCUIT_YIELD_ENABLED = "true";
+    process.env.YIELD_IMPL_BASE_ZIRCUIT = "0x2222222222222222222222222222222222222222";
+    __resetZircuitApyCache();
+    chain.failHistorical = true;
+    try {
+      const [m] = await zircuitAdapter.listMarkets("base");
+      expect(m.apyUnavailable).toBe(true);
+      expect(m.supplyApy).toBe(0);
+      chain.failHistorical = false; // the failure was not cached
+      const [m2] = await zircuitAdapter.listMarkets("base");
+      expect(m2.apyUnavailable).toBeUndefined();
+    } finally {
+      chain.failHistorical = false;
+      delete process.env.ZIRCUIT_YIELD_ENABLED;
+      delete process.env.YIELD_IMPL_BASE_ZIRCUIT;
+      __resetZircuitApyCache();
+    }
   });
 });

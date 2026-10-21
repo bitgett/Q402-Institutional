@@ -46,7 +46,7 @@ const inWindow = (t: RelayedTx, sinceMs: number) => {
 // not vendor spend, and must never be summed into a USD total (a 10,000 Q stake
 // is not "$10,000 spent", and a yield_withdraw is money coming back in).
 const USD_STABLES = new Set(["USDC", "USDT", "USDG", "PYUSD", "DAI", "USDE", "RLUSD", "FDUSD", "USDB", "GUSD", "TUSD"]);
-const NON_SPEND_SOURCES = new Set(["stake", "unstake", "yield_deposit", "yield_withdraw"]);
+const NON_SPEND_SOURCES = new Set(["stake", "unstake", "yield_deposit", "yield_withdraw", "yield_withdraw_request", "yield_withdraw_cancel"]);
 const isUsdSpend = (t: RelayedTx) =>
   USD_STABLES.has((t.tokenSymbol ?? "").toUpperCase()) && !NON_SPEND_SOURCES.has(t.source ?? "");
 // Sandbox / test rows are mock (never on-chain) and must not pollute real spend totals (mirrors db.ts billing skip).

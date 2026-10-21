@@ -444,7 +444,7 @@ export default function DocsPage() {
               </div>
               <p className="text-sm leading-relaxed" style={{ color: MUT }}>
                 From an MCP client:{" "}
-                {["q402_yield_reserves","q402_yield_positions","q402_yield_deposit","q402_yield_withdraw"].map((t, i, a) => (
+                {["q402_yield_reserves","q402_yield_positions","q402_yield_deposit","q402_yield_withdraw","q402_yield_cancel"].map((t, i, a) => (
                   <span key={t}><code className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ background: SURF, border: `1px solid ${LINE}`, color: INK }}>{t}</code>{i < a.length - 1 ? ", " : "."}</span>
                 ))}
               </p>
@@ -836,7 +836,8 @@ Q402_MULTICHAIN_API_KEY=q402_live_...`}</pre>
                         { name: "q402_yield_reserves",      auth: "none",        purpose: "List Q402 Yield lending markets + live supply APY across curated lending vaults on BNB and Base." },
                         { name: "q402_yield_positions",     auth: "api key",     purpose: "The Agent Wallet's current Q402 Yield positions — value + live supply APY. Read-only." },
                         { name: "q402_yield_deposit",       auth: "live mode",   purpose: "Supply the Agent Wallet's stablecoins into a curated lending vault (BNB USDC/USDT, Base USDC). Mode C, PAID feature — Trial cannot deposit. Confirm-gated + sandbox by default." },
-                        { name: "q402_yield_withdraw",      auth: "live mode",   purpose: "Withdraw supplied stablecoin out of a lending vault (amount=\"max\" = the max currently redeemable, which vault caps or queues can leave below the full position). Always allowed, even after a plan downgrade." },
+                        { name: "q402_yield_withdraw",      auth: "live mode",   purpose: "Withdraw supplied stablecoin out of a lending vault (amount=\"max\" = the max currently redeemable, which vault caps or queues can leave below the full position). Always allowed, even after a plan downgrade. A Zircuit withdraw files a queued request." },
+                        { name: "q402_yield_cancel",        auth: "live mode",   purpose: "Cancel a pending Zircuit withdraw request on Base; the queued shares return to the position. Always allowed." },
                         { name: "q402_stake",               auth: "live mode",   purpose: "Gasless Q (QuackAI) staking on BNB Chain. Lock tiers 0-3 (30d/10%, 60d/15%, 120d/32%, 180d/40% APR). amount \"max\" supported. Confirm-gated + sandbox by default." },
                         { name: "q402_unstake",             auth: "live mode",   purpose: "Gasless unstake of matured Q on BNB by record index (ith), or all matured (per-record exit, not a withdraw)." },
                         { name: "q402_stake_positions",     auth: "live mode",   purpose: "Read-only: the Agent Wallet's Q stakes (indices, maturity, exitable) + liquid Q balance." },

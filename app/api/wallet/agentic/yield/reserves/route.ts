@@ -65,7 +65,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   // would stay missing for the whole TTL. APY is display-only; deposits read live
   // on-chain, so 60s staleness is harmless. The list is identical for every user,
   // so a shared cache is safe.
-  if (unavailableChains.length === 0) {
+  // An unknown APY (apyUnavailable) is not cached either, so a recovered read shows promptly.
+  if (unavailableChains.length === 0 && !markets.some((m) => m.apyUnavailable)) {
     res.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   }
   return res;
