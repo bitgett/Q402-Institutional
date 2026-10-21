@@ -52,8 +52,9 @@ describe("clear-delegation impl recogniser — codehash, not NAME()", () => {
     // the same address has distinct bytecode across chains, so address-dedupe
     // would under-collect. Robinhood's codehash added 2026-07-02; the two
     // slippage-bound ERC-4626 yield impls (BNB Lista + BASE Morpho) added
-    // 2026-07-10; Base payment impl refresh (ERC-1271) added 2026-09-03.
-    expect(Q402_IMPL_CODEHASHES.size).toBe(28);
+    // 2026-07-10; Base payment impl refresh (ERC-1271) added 2026-09-03; the
+    // Base Zircuit yield impl (0x3B54Ca96) added 2026-10-21.
+    expect(Q402_IMPL_CODEHASHES.size).toBe(29);
     for (const h of Q402_IMPL_CODEHASHES) expect(h).toMatch(/^0x[0-9a-f]{64}$/);
   });
 

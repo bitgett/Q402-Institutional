@@ -19,6 +19,9 @@
  *   node scripts/deploy-yield-impl.mjs --chain base-zircuit --compile-only
  *   DEPLOYER_PRIVATE_KEY=0x<key> node scripts/deploy-yield-impl.mjs --chain base-zircuit
  *
+ *   # re-run only the post-deploy proofs on an existing address (no key, read-only):
+ *   node scripts/deploy-yield-impl.mjs --chain base-zircuit --verify 0x<address>
+ *
  * After a green run: set YIELD_IMPL_BASE=<address> in the Vercel env. Until then
  * the deposit/withdraw routes fail closed (503 yield_not_enabled). Then re-run
  * `vitest run yield-base-vault-drift` and do a small smoke deposit + withdraw.
@@ -94,8 +97,13 @@ YIELD_IMPL["base-zircuit"] = {
 const argv = process.argv;
 const chain = (() => { const i = argv.indexOf("--chain"); return i >= 0 ? argv[i + 1] : null; })();
 const compileOnly = argv.includes("--compile-only");
+const verifyAddress = (() => { const i = argv.indexOf("--verify"); return i >= 0 ? argv[i + 1] : null; })();
+if (verifyAddress !== null && !/^0x[0-9a-fA-F]{40}$/.test(verifyAddress)) {
+  console.error("--verify needs the deployed address (0x + 40 hex).");
+  process.exit(2);
+}
 if (!chain || !YIELD_IMPL[chain]) {
-  console.error(`Usage: [DEPLOYER_PRIVATE_KEY=0x...] node scripts/deploy-yield-impl.mjs --chain <${Object.keys(YIELD_IMPL).join("|")}> [--compile-only]`);
+  console.error(`Usage: [DEPLOYER_PRIVATE_KEY=0x...] node scripts/deploy-yield-impl.mjs --chain <${Object.keys(YIELD_IMPL).join("|")}> [--compile-only | --verify 0x<address>]`);
   process.exit(2);
 }
 const cfg = YIELD_IMPL[chain];
@@ -167,38 +175,58 @@ if (compileOnly) {
   process.exit(0);
 }
 
-// ── Deploy (key required) ──────────────────────────────────────────────────
-const pk = process.env.DEPLOYER_PRIVATE_KEY;
-if (!pk || !/^0x[0-9a-fA-F]{64}$/.test(pk)) {
-  console.error("Set DEPLOYER_PRIVATE_KEY=0x<64-hex> in your environment (it is never logged). Or pass --compile-only to just verify the build.");
-  process.exit(2);
-}
+// ── Deploy (key required), or --verify an existing address (no key) ────────
 const rpc = process.env[`${rpcChain.toUpperCase()}_RPC_URL`] || RPCS[rpcChain];
 const provider = new ethers.JsonRpcProvider(rpc);
-const wallet = new ethers.Wallet(pk, provider);
 const chainId = Number((await provider.getNetwork()).chainId);
-console.error(`Deploying ${cfg.name} to ${chain} (chainId ${chainId}, NAME="${cfg.domainName}") from ${wallet.address} …`);
-const factory = new ethers.ContractFactory(abi, bytecode, wallet);
+let address;
+let deployer = null;
+if (verifyAddress) {
+  address = ethers.getAddress(verifyAddress);
+  console.error(`Verifying ${cfg.name} at ${address} on ${chain} (chainId ${chainId}) …`);
+} else {
+  const pk = process.env.DEPLOYER_PRIVATE_KEY;
+  if (!pk || !/^0x[0-9a-fA-F]{64}$/.test(pk)) {
+    console.error("Set DEPLOYER_PRIVATE_KEY=0x<64-hex> in your environment (it is never logged). Or pass --compile-only to just verify the build.");
+    process.exit(2);
+  }
+  const wallet = new ethers.Wallet(pk, provider);
+  deployer = wallet.address;
+  console.error(`Deploying ${cfg.name} to ${chain} (chainId ${chainId}, NAME="${cfg.domainName}") from ${wallet.address} …`);
+  const factory = new ethers.ContractFactory(abi, bytecode, wallet);
 
-// Gas preflight: confirm the deployer can cover the deploy before broadcasting.
-const deployTx = await factory.getDeployTransaction();
-const [estGas, feeData, balance] = await Promise.all([
-  provider.estimateGas({ from: wallet.address, data: deployTx.data }),
-  provider.getFeeData(),
-  provider.getBalance(wallet.address),
-]);
-const gasPrice = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
-const estCost = (estGas * gasPrice * 12n) / 10n; // +20% headroom
-console.error(`Preflight: estGas=${estGas} gasPrice=${ethers.formatUnits(gasPrice, "gwei")}gwei estCost~${ethers.formatEther(estCost)} balance=${ethers.formatEther(balance)}`);
-if (balance < estCost) {
-  console.error(`\n! insufficient balance on ${chain}: need ~${ethers.formatEther(estCost)} ETH, have ${ethers.formatEther(balance)}. Fund ${wallet.address} and re-run.`);
-  process.exit(1);
+  // Gas preflight: confirm the deployer can cover the deploy before broadcasting.
+  const deployTx = await factory.getDeployTransaction();
+  const [estGas, feeData, balance] = await Promise.all([
+    provider.estimateGas({ from: wallet.address, data: deployTx.data }),
+    provider.getFeeData(),
+    provider.getBalance(wallet.address),
+  ]);
+  const gasPrice = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
+  const estCost = (estGas * gasPrice * 12n) / 10n; // +20% headroom
+  console.error(`Preflight: estGas=${estGas} gasPrice=${ethers.formatUnits(gasPrice, "gwei")}gwei estCost~${ethers.formatEther(estCost)} balance=${ethers.formatEther(balance)}`);
+  if (balance < estCost) {
+    console.error(`\n! insufficient balance on ${chain}: need ~${ethers.formatEther(estCost)} ETH, have ${ethers.formatEther(balance)}. Fund ${wallet.address} and re-run.`);
+    process.exit(1);
+  }
+
+  const contract = await factory.deploy();
+  await contract.waitForDeployment();
+  address = await contract.getAddress();
+  console.error(`Deployed at ${address}`);
 }
 
-const contract = await factory.deploy();
-await contract.waitForDeployment();
-const address = await contract.getAddress();
-console.error(`Deployed at ${address}`);
+// A load-balanced public RPC can answer from a node that hasn't seen the deploy
+// block yet (empty code, so every probe reads "0x"): wait until the code is visible.
+for (let i = 0; ; i++) {
+  const code = await provider.getCode(address);
+  if (code && code !== "0x") break;
+  if (i >= 30) {
+    console.error(`! no code at ${address} after 60s on ${rpc.replace(/\/\/([^/]+).*/, "//$1")}. Re-run with --verify ${address} later.`);
+    process.exit(1);
+  }
+  await new Promise((r) => setTimeout(r, 2000));
+}
 
 // ── Post-deploy proofs ──────────────────────────────────────────────────────
 // 1) owner-binding: transferWithAuthorization from a non-owner must revert OwnerMismatch.
@@ -267,7 +295,7 @@ if (cfg.zircuit) {
 }
 
 console.log(JSON.stringify({
-  chain, chainId, address, deployer: wallet.address,
+  chain, chainId, address, deployer,
   onchainName, onchainVersion, nameOk, versionOk,
   ownerGuardConfirmed: ownerGuardOk, allowlistOk, allowlistDetail,
 }, null, 2));

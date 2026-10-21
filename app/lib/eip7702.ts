@@ -188,6 +188,7 @@ export const Q402_IMPL_CODEHASHES: ReadonlySet<string> = new Set<string>([
   "0xe3da86a52b6392389839b36683a62a805fcc106f45365a907f4e15c2bbb5b6c8", // base Morpho yield v3 slippage (0x101b8D79), verified 2026-07-10
   "0xec96433924eff1de183f8671bb663ebe9d5e817cca3d0de8a41238de12046f61", // bnb Lista yield v4 slippage-measured (0x8cE48260), verified 2026-07-10
   "0x4385bad7312ce5dfa7ff38e099d5bc0b4d3aeaaa7036ce0ad33de423438e9dc3", // base Morpho yield v4 slippage-measured (0x85C68EbB), verified 2026-07-10
+  "0x3c32b2a69465013e2f29466f14e0cf0fcbf4bc4290522abb95940989c60abebc", // base Zircuit yield (0x3B54Ca96, YIELD_IMPL_BASE_ZIRCUIT), = the simulated build, 3 RPCs agree 2026-10-21
 ]);
 
 /**
