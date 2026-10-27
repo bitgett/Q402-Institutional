@@ -120,7 +120,7 @@ const VENUE_META: Record<string, { label: string; logo: string }> = {
   aave: { label: "Aave V3", logo: "/aave.svg" },
   morpho: { label: "Morpho", logo: "/logos/morpho.png" },
   lista: { label: "Lista", logo: "/lista.svg" },
-  zircuit: { label: "Zircuit", logo: "" }, // no logo asset yet: label only
+  zircuit: { label: "Zircuit", logo: "/logos/zircuit.svg" },
 };
 function venueMeta(p?: string): { label: string; logo: string | null } {
   if (p && VENUE_META[p]) return VENUE_META[p];

@@ -584,7 +584,8 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
                         <TokenIcon src="/aave.svg" size={15} />
                         <TokenIcon src="/lista.svg" size={15} />
                         <TokenIcon src="/logos/morpho.png" size={15} />
-                        Aave, Lista, Morpho{demoMode ? ` · best ${DEMO.yieldApy} APY` : ""}
+                        <TokenIcon src="/logos/zircuit.svg" size={15} />
+                        Aave, Lista, Morpho, Zircuit{demoMode ? ` · best ${DEMO.yieldApy} APY` : ""}
                       </span>
                     }
                   />

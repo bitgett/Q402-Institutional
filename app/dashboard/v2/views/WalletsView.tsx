@@ -1697,7 +1697,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                             <div style={{ minWidth: 0 }}>
                               Q402 Yield
                               <div style={{ ...styles.sub, display: "inline-flex", alignItems: "center", gap: 5 }}>
-                                <TokenIcon src="/aave.svg" size={13} /> <TokenIcon src="/lista.svg" size={13} /> <TokenIcon src="/logos/morpho.png" size={13} /> Aave, Lista, Morpho · paid plans
+                                <TokenIcon src="/aave.svg" size={13} /> <TokenIcon src="/lista.svg" size={13} /> <TokenIcon src="/logos/morpho.png" size={13} /> <TokenIcon src="/logos/zircuit.svg" size={13} /> Aave, Lista, Morpho, Zircuit · paid plans
                               </div>
                             </div>
                           </div>
