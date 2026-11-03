@@ -115,7 +115,7 @@ const CAPS = [
   },
 ];
 
-// Section 04 — Tools  (5+3+2+1+7+4+3+4+1+3+6+4 = total)
+// Section 04 — Tools  (5+3+2+1+7+5+3+3+4+1+3+6+4 = total)
 const TOOL_GROUPS = [
   { label: "Setup & read",     count: 5,  tools: ["q402_doctor", "q402_quote", "q402_balance", "q402_agentic_info", "q402_wallet_status"] },
   { label: "Memory",           count: 3,  tools: ["q402_memory_summary", "q402_vendor_history", "q402_agent_spend_report"] },
@@ -123,6 +123,7 @@ const TOOL_GROUPS = [
   { label: "Receipts",         count: 1,  tools: ["q402_receipt"] },
   { label: "Recurring",        count: 7,  tools: ["q402_recurring_list", "q402_recurring_create", "q402_recurring_fires", "q402_recurring_pause", "q402_recurring_resume", "q402_recurring_skip_next", "q402_recurring_cancel"] },
   { label: "Yield",            count: 5,  tools: ["q402_yield_reserves", "q402_yield_positions", "q402_yield_deposit", "q402_yield_withdraw", "q402_yield_cancel"] },
+  { label: "Token launches",   count: 3,  tools: ["q402_token_launch", "q402_token_quote", "q402_token_trade"] },
   { label: "Staking",          count: 3,  tools: ["q402_stake", "q402_unstake", "q402_stake_positions"] },
   { label: "Bridge",           count: 4,  tools: ["q402_bridge_quote", "q402_bridge_send", "q402_bridge_history", "q402_bridge_gas_tank"] },
   { label: "Delegation",       count: 1,  tools: ["q402_clear_delegation"] },

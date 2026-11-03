@@ -12,7 +12,7 @@
  * yellow swipe accent) so the two product pages read as one family. But the composition is its
  * own: this is the hands-on page, so it leads with an interactive multi-client
  * install (Claude, Codex, Cursor, Cline, Copilot, Hermes), a wallet-mode
- * picker, a live q402_quote ranking, and the 48-tool
+ * picker, a live q402_quote ranking, and the 51-tool
  * surface. No marketing-landing motifs (corner glows, gradient sheen titles).
  */
 
@@ -96,7 +96,7 @@ const MODES: { tag: string; title: string; desc: React.ReactNode; env: string[];
   },
 ];
 
-// ── the 48-tool surface (grouped, with auth + one-line note) ────────────────
+// ── the 51-tool surface (grouped, with auth + one-line note) ────────────────
 const TOOL_GROUPS: { label: string; tools: { name: string; auth: string; note: string }[] }[] = [
   {
     label: "Setup and read",
@@ -149,6 +149,14 @@ const TOOL_GROUPS: { label: string; tools: { name: string; auth: string; note: s
       { name: "q402_yield_deposit", auth: "live mode", note: "Supply stablecoins into a curated lending vault (BNB USDC/USDT, Base USDC). Mode C. Sandbox by default." },
       { name: "q402_yield_withdraw", auth: "live mode", note: "Withdraw from a lending vault on BNB or Base (\"max\" = full). Sandbox by default." },
       { name: "q402_yield_cancel", auth: "live mode", note: "Cancel a pending Zircuit withdraw request on Base. Sandbox by default." },
+    ],
+  },
+  {
+    label: "Token launches (GIWA testnet)",
+    tools: [
+      { name: "q402_token_launch", auth: "giwa key", note: "Launch a token on GIWA Sepolia through the Ammora SDK, with an optional first buy. Sandbox by default." },
+      { name: "q402_token_quote", auth: "no auth", note: "Buy or sell quote on the token's curve + graduation progress. Read-only." },
+      { name: "q402_token_trade", auth: "giwa key", note: "Buy or sell on the curve; the previewed minimum output is enforced. Sandbox by default." },
     ],
   },
   {

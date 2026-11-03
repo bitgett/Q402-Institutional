@@ -93,8 +93,8 @@ RLUSD is Ethereum-only (issuer constraint, 18 decimals). Robinhood Chain is USDG
 
 ## MCP tools
 
-**48 tools across nine capabilities** (Payments & wallet, Treasury memory, Recurring,
-Bridge, Yield, Staking, Payment requests, Escrow, Triggers). Read-only by default; live
+**51 tools across ten capabilities** (Payments & wallet, Treasury memory, Recurring,
+Bridge, Yield, Token launches, Staking, Payment requests, Escrow, Triggers). Read-only by default; live
 mode needs a live API key, a signing path, and an explicit in-chat confirmation. The nine
 fund-moving tools use two-phase consent: the first call returns a `needs_confirmation`
 preview plus a `consentToken`, and only a re-call with that token executes.

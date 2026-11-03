@@ -36,7 +36,7 @@ const JSON_CONSENT = /^\s*consentToken:\s*\{/m;
 describe.skipIf(!available)("MCP two-phase consent Zod<->JSON schema parity", () => {
   const twoPhase = toolFiles.filter((f) => ZOD_CONSENT.test(readLF(resolve(TOOLS_DIR, f))));
 
-  it("finds the thirteen consent tools (eleven fund-moving plus clear-delegation and yield-cancel)", () => {
+  it("finds the fifteen consent tools (eleven fund-moving plus clear-delegation, yield-cancel and the two GIWA token tools)", () => {
     // Eleven FUND-MOVING tools use two-phase consent - pay, batch_pay,
     // bridge_send (CCIP), oft_send (LayerZero OFT), request_pay, yield_deposit,
     // yield_withdraw, stake + unstake (both live in stake.ts),
@@ -47,6 +47,9 @@ describe.skipIf(!available)("MCP two-phase consent Zod<->JSON schema parity", ()
     // belongs to the two-phase SET without changing the fund-moving count.
     // yield_cancel (Zircuit) pays nothing out but changes the on-chain position (the
     // queued shares return), so it takes the same consent, also outside that count.
+    // token_launch / token_trade (Ammora on GIWA Sepolia) sign real testnet
+    // transactions with a local key, so they take the same consent; testnet only,
+    // so they stay outside the fund-moving count too.
     expect([...twoPhase].sort()).toEqual(
       [
         "batch-pay.ts",
@@ -57,6 +60,8 @@ describe.skipIf(!available)("MCP two-phase consent Zod<->JSON schema parity", ()
         "pay.ts",
         "request-pay.ts",
         "stake.ts",
+        "token-launch.ts",
+        "token-trade.ts",
         "travel-book-hotel.ts",
         "x402-fetch.ts",
         "yield-cancel.ts",

@@ -103,10 +103,10 @@ const STEPS: ReadonlyArray<{ n: string; title: string; label: string; code: stri
 ];
 
 /**
- * Canonical @quackai/q402-mcp tool surface - 49 tools, source of truth is
+ * Canonical @quackai/q402-mcp tool surface - 52 tools, source of truth is
  * mcp-server/src/index.ts (ListTools order). One-line purposes condensed from
  * each tool's own `description` + app/docs/page.tsx. Grouped so the grid reads
- * as Core → Memory → Recurring → Bridge (CCIP + LayerZero) → Yield → Staking →
+ * as Core → Memory → Recurring → Bridge (CCIP + LayerZero) → Yield → Token launches → Staking →
  * Requests → Escrow → Triggers.
  */
 const MCP_TOOLS: ReadonlyArray<{ group: string; name: string; purpose: string }> = [
@@ -146,6 +146,10 @@ const MCP_TOOLS: ReadonlyArray<{ group: string; name: string; purpose: string }>
   { group: "Yield", name: "q402_yield_deposit", purpose: "Supply stablecoins into a curated lending vault to earn APY. Moves funds, needs confirm." },
   { group: "Yield", name: "q402_yield_withdraw", purpose: `Withdraw stablecoin from a lending vault (amount "max" = full). Moves funds, needs confirm.` },
   { group: "Yield", name: "q402_yield_cancel", purpose: `Cancel a pending Zircuit withdraw request on Base. Needs confirm.` },
+  // Token launches (Ammora, GIWA Sepolia testnet)
+  { group: "Token launches", name: "q402_token_launch", purpose: "Launch a token on GIWA Sepolia (testnet) through the Ammora SDK, with an optional first buy. Needs confirm." },
+  { group: "Token launches", name: "q402_token_quote", purpose: "Buy or sell quote on an Ammora-launched token's curve + graduation progress. Read-only." },
+  { group: "Token launches", name: "q402_token_trade", purpose: "Buy or sell on the curve; the previewed minimum output is enforced on-chain. Needs confirm." },
   // Staking (Q / QuackAI on BNB)
   { group: "Staking", name: "q402_stake", purpose: `Gasless Q (QuackAI) staking on BNB. Lock tiers 0-3 (30d/10%, 60d/15%, 120d/32%, 180d/40% APR). amount "max" stakes the whole Q balance. Moves funds, needs confirm.` },
   { group: "Staking", name: "q402_unstake", purpose: "Gasless unstake of matured Q on BNB. Per-record: exit one stake by index (ith) or all matured. Moves funds, needs confirm." },
@@ -499,7 +503,7 @@ const SECTIONS = [
   { id: "credentials", label: "Credentials", hint: "API keys · scopes" },
   { id: "integration", label: "Integration guide", hint: "SDK in 4 steps" },
   { id: "mcp", label: "MCP setup", hint: "Claude · Cursor · Cline" },
-  { id: "tools", label: "MCP tool reference", hint: "49 tools" },
+  { id: "tools", label: "MCP tool reference", hint: "52 tools" },
   { id: "webhook", label: "Webhook", hint: "Signed settlement POSTs" },
   { id: "playground", label: "API playground", hint: "Simulate a quote" },
   { id: "docs", label: "Documentation", hint: "Full reference" },
@@ -1926,12 +1930,12 @@ function IntegrationGuide() {
   );
 }
 
-// ── MCP tool reference grid (49 tools) ───────────────────────────────────────
+// ── MCP tool reference grid (52 tools) ───────────────────────────────────────
 // The full @quackai/q402-mcp tool surface with one-line purposes + npm/GitHub
 // source links. Grouped Core → Recurring → Bridge → Yield → Staking → Requests → Escrow.
 function McpToolGrid() {
   const groups = useMemo(() => {
-    const order = ["Core", "Memory", "Recurring", "Bridge", "Yield", "Staking", "Requests", "Escrow", "Triggers"] as const;
+    const order = ["Core", "Memory", "Recurring", "Bridge", "Yield", "Token launches", "Staking", "Requests", "Escrow", "Triggers"] as const;
     return order.map((g) => ({
       group: g,
       tools: MCP_TOOLS.filter((t) => t.group === g),
@@ -2355,7 +2359,7 @@ export function DeveloperView({ ownerAddress, signMessage, scope, custodial }: D
             <McpSetupCard sandboxKey={mcpSandboxKey} demo={demoMode && !custodialActive} />
           </div>
 
-          {/* ── MCP tool reference grid (49 tools) ──────────────────── */}
+          {/* ── MCP tool reference grid (52 tools) ──────────────────── */}
           <div ref={refs.tools} style={section(3)}>
             <McpToolGrid />
           </div>
