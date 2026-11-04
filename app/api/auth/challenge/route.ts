@@ -5,11 +5,13 @@ import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 /**
  * GET /api/auth/challenge?address=0x...
  *
- * Issues a one-time challenge for high-risk operations (key rotation, payment activation).
+ * Issues a one-time challenge for high-risk operations (payment / trial
+ * activation, wallet and email linking). The response carries the exact
+ * EIP-4361 `message` to sign; clients sign it as-is.
  * Unlike the session nonce, challenges are:
  *  - Single-use: consumed and deleted on first successful verification
  *  - Short-lived: 5-minute TTL
- *  - Signed with a different action-specific prefix ("Q402 Institutional\nAuthorize sensitive action ...")
+ *  - Signed with a different statement than the session sign-in
  *
  * Rate-limited to 10 req / 60 s per IP.
  */
@@ -25,8 +27,11 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const { challenge, ttlSec } = await createFreshChallenge(address.toLowerCase());
-    return NextResponse.json({ challenge, expiresIn: ttlSec });
+    const { challenge, ttlSec, message, expirationTime } = await createFreshChallenge(address.toLowerCase());
+    return NextResponse.json(
+      { challenge, expiresIn: ttlSec, expirationTime, message },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch {
     return NextResponse.json(
       { error: "Auth service temporarily unavailable" },

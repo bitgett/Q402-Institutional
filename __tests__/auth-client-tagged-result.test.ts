@@ -59,13 +59,28 @@ function makeProvider() {
 // We use a dynamic import so the module sees the stubbed globals.
 // The module is re-evaluated per test suite via vi.resetModules().
 
+// What /api/auth/nonce returns: the nonce plus the exact EIP-4361 text to sign.
+const siweText = (n: string) =>
+  `q402.quackai.ai wants you to sign in with your Ethereum account:
+0xFC77ff29178B7286a8bA703D7a70895CA74fF466
+
+Sign in to Q402.
+
+URI: https://q402.quackai.ai
+Version: 1
+Chain ID: 56
+Nonce: ${n}
+Issued At: 2026-11-05T00:00:00.000Z
+Expiration Time: 2026-11-05T01:00:00.000Z`;
+const issued = (n: string) => ({ nonce: n, expiresIn: 3600, message: siweText(n) });
+
 describe("getAuthCreds — failure reasons", () => {
   it("returns no_provider when getActiveProvider() returns null", async () => {
     // window.ethereum is not set → getActiveProvider() returns null
     // fetchNonce must succeed so we reach the provider check
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ nonce: "abc123" }),
+      json: async () => issued("abc123"),
     });
 
     const { getAuthCreds } = await import("@/app/lib/auth-client");
@@ -83,7 +98,7 @@ describe("getAuthCreds — failure reasons", () => {
 
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ nonce: "abc123" }),
+      json: async () => issued("abc123"),
     });
 
     const { getAuthCreds } = await import("@/app/lib/auth-client");
@@ -124,7 +139,7 @@ describe("getAuthCreds — failure reasons", () => {
 
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ nonce: "freshNonce" }),
+      json: async () => issued("freshNonce"),
     });
 
     const { getAuthCreds } = await import("@/app/lib/auth-client");
@@ -133,6 +148,20 @@ describe("getAuthCreds — failure reasons", () => {
     const result = await getAuthCreds("0xabc", signMessage);
 
     expect(result).toEqual({ ok: true, nonce: "freshNonce", signature: "0xsig" });
+    // The wallet is asked to sign the server's EIP-4361 text verbatim.
+    expect(signMessage).toHaveBeenCalledWith(siweText("freshNonce"));
+  });
+
+  it("refuses a server message that does not carry the issued nonce", async () => {
+    vi.stubGlobal("window", { ethereum: makeProvider() });
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ nonce: "n9", expiresIn: 3600, message: siweText("other") }),
+    });
+    const { getAuthCreds } = await import("@/app/lib/auth-client");
+    const signMessage = vi.fn().mockResolvedValue("0xsig");
+    expect(await getAuthCreds("0xabc", signMessage)).toEqual({ ok: false, reason: "nonce_fetch_failed" });
+    expect(signMessage).not.toHaveBeenCalled();
   });
 
   it("no_provider is distinct from user_rejected: signMessage is not called for no_provider", async () => {
@@ -140,7 +169,7 @@ describe("getAuthCreds — failure reasons", () => {
     // "unlock your wallet" instead of "go sign" for no_provider.
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ nonce: "n1" }),
+      json: async () => issued("n1"),
     });
     // window.ethereum = undefined → no provider
 
@@ -161,8 +190,8 @@ describe("clearAuthCache — auto-retry on next getAuthCreds call", () => {
 
     // First successful auth
     global.fetch = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ nonce: "nonce1" }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ nonce: "nonce2" }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => issued("nonce1") })
+      .mockResolvedValueOnce({ ok: true, json: async () => issued("nonce2") });
 
     const { getAuthCreds, clearAuthCache } = await import("@/app/lib/auth-client");
     const signMessage = vi.fn()

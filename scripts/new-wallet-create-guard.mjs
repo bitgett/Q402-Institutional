@@ -153,7 +153,12 @@ await page.route('**/api/auth/nonce**', (route) => {
   route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ nonce: 'e2e_test_nonce_local_42' }),
+    // getAuthCreds signs the server's `message` and checks it carries the nonce.
+    body: JSON.stringify({
+      nonce: 'e2e_test_nonce_local_42',
+      expiresIn: 3600,
+      message: 'localhost wants you to sign in with your Ethereum account:\n(e2e)\n\nNonce: e2e_test_nonce_local_42\nIssued At: 2026-01-01T00:00:00.000Z',
+    }),
   });
 });
 

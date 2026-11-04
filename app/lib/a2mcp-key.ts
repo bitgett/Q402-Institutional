@@ -45,9 +45,9 @@ export async function refreshRelayKeyIfNeeded(baseUrl: string): Promise<{ refres
   const addr = wallet.address.toLowerCase();
   const chRes = await fetch(`${baseUrl}/api/auth/challenge?address=${addr}`);
   const ch = await chRes.json().catch(() => null);
-  if (!ch?.challenge) return { refreshed: false, reason: "challenge failed" };
-  const msg = `Q402 Institutional\nAuthorize sensitive action (key rotation / payment activation).\n\nAddress: ${addr}\nChallenge: ${ch.challenge}`;
-  const signature = await wallet.signMessage(msg);
+  if (!ch?.challenge || typeof ch.message !== "string") return { refreshed: false, reason: "challenge failed" };
+  // Sign the server-built EIP-4361 text verbatim (the server rebuilds it from KV).
+  const signature = await wallet.signMessage(ch.message);
   const actRes = await fetch(`${baseUrl}/api/trial/activate`, {
     method: "POST",
     headers: { "content-type": "application/json" },

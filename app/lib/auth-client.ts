@@ -9,7 +9,11 @@
  *
  * FRESH CHALLENGE (high-risk — getFreshChallenge):
  *   One-time challenge, 5-min TTL, consumed after first use.
- *   Always prompts the wallet.  Used for: key rotation, payment activation.
+ *   Always prompts the wallet.  Used for: payment / trial activation,
+ *   wallet and email linking.
+ *
+ * Both sign the EIP-4361 (Sign-In with Ethereum) text the server returns, never
+ * a locally built string, so the wallet can check the domain against the page.
  *
  * Usage:
  *   import { getAuthCreds, clearAuthCache, getFreshChallenge } from "@/app/lib/auth-client";
@@ -21,15 +25,20 @@ import { getActiveProvider } from "./wallet";
 
 // Must stay in sync with auth.ts on the server
 const CACHE_TTL_MS = 55 * 60 * 1000; // 55 minutes (server TTL: 1h)
+// Stop reusing a signature this long before the server-side nonce expires.
+const EXPIRY_MARGIN_MS = 2 * 60 * 1000;
 
 interface AuthCache {
   nonce:     string;
   signature: string;
   cachedAt:  number; // Date.now() ms
+  expiresAt?: number; // Date.now() ms after which the server nonce is gone
 }
 
+// v2 = SIWE (EIP-4361) sign-in. Signatures cached under the old key were made
+// over the pre-SIWE text and are rejected by the server, so they're ignored.
 function cacheKey(addr: string) {
-  return `q402_auth_${addr.toLowerCase()}`;
+  return `q402_auth_v2_${addr.toLowerCase()}`;
 }
 
 function loadCache(addr: string): AuthCache | null {
@@ -37,7 +46,8 @@ function loadCache(addr: string): AuthCache | null {
     const raw = sessionStorage.getItem(cacheKey(addr));
     if (!raw) return null;
     const c: AuthCache = JSON.parse(raw);
-    if (Date.now() - c.cachedAt > CACHE_TTL_MS) {
+    const now = Date.now();
+    if (now - c.cachedAt > CACHE_TTL_MS || (c.expiresAt !== undefined && now > c.expiresAt)) {
       sessionStorage.removeItem(cacheKey(addr));
       return null;
     }
@@ -47,35 +57,42 @@ function loadCache(addr: string): AuthCache | null {
   }
 }
 
-function saveCache(addr: string, nonce: string, signature: string) {
+function saveCache(addr: string, nonce: string, signature: string, expiresAt?: number) {
   try {
-    const payload: AuthCache = { nonce, signature, cachedAt: Date.now() };
+    const payload: AuthCache = { nonce, signature, cachedAt: Date.now(), expiresAt };
     sessionStorage.setItem(cacheKey(addr), JSON.stringify(payload));
   } catch { /* storage full or unavailable — non-fatal */ }
 }
 
 /**
  * Clear cached credentials for `addr`.
- * Also removes the old `q402_sig_*` format written by previous versions.
+ * Also removes the formats written by previous versions.
  */
 export function clearAuthCache(addr: string) {
   try {
     sessionStorage.removeItem(cacheKey(addr));
-    // Purge legacy format from prior versions
+    // Purge legacy formats from prior versions
+    sessionStorage.removeItem(`q402_auth_${addr.toLowerCase()}`);
     sessionStorage.removeItem(`q402_sig_${addr.toLowerCase()}`);
   } catch { /* ignore */ }
 }
 
 /**
- * Fetch a fresh nonce from the server for `addr`.
- * Returns null if the request fails (e.g. KV unavailable).
+ * Fetch the session nonce and the exact sign-in message for `addr`.
+ * Returns null if the request fails (e.g. KV unavailable) or the server
+ * response is not a well-formed sign-in message for this nonce.
  */
-export async function fetchNonce(addr: string): Promise<string | null> {
+export async function fetchNonce(
+  addr: string,
+): Promise<{ nonce: string; message: string; expiresAt: number } | null> {
   try {
-    const resp = await fetch(`/api/auth/nonce?address=${encodeURIComponent(addr)}`);
+    const resp = await fetch(`/api/auth/nonce?address=${encodeURIComponent(addr)}`, { cache: "no-store" });
     if (!resp.ok) return null;
     const json = await resp.json();
-    return typeof json.nonce === "string" ? json.nonce : null;
+    if (typeof json.nonce !== "string" || typeof json.message !== "string") return null;
+    if (!json.message.includes(`\nNonce: ${json.nonce}\n`)) return null;
+    const ttlMs = typeof json.expiresIn === "number" ? json.expiresIn * 1000 : CACHE_TTL_MS;
+    return { nonce: json.nonce, message: json.message, expiresAt: Date.now() + ttlMs - EXPIRY_MARGIN_MS };
   } catch {
     return null;
   }
@@ -128,17 +145,18 @@ export async function getAuthCreds(
   if (pending) return pending; // a sign is already in flight for this addr
 
   const task = (async (): Promise<AuthCredsResult> => {
-    const nonce = await fetchNonce(addr);
-    if (!nonce) return { ok: false, reason: "nonce_fetch_failed" };
+    const issued = await fetchNonce(addr);
+    if (!issued) return { ok: false, reason: "nonce_fetch_failed" };
     // Probe the active wallet provider before prompting the user to sign.
     // A null provider means no wallet extension is present or unlocked,
     // which is distinct from the user actively rejecting the sign request.
     if (!getActiveProvider()) return { ok: false, reason: "no_provider" };
-    const msg = `Q402 Institutional\nSign in to prove wallet ownership.\n\nAddress: ${addr.toLowerCase()}\nNonce: ${nonce}`;
-    const signature = await signMessage(msg);
+    // Sign the server's EIP-4361 text verbatim; the server rebuilds the same
+    // bytes from KV, and the wallet checks its domain against this page.
+    const signature = await signMessage(issued.message);
     if (!signature) return { ok: false, reason: "user_rejected" };
-    saveCache(addr, nonce, signature);
-    return { ok: true, nonce, signature };
+    saveCache(addr, issued.nonce, signature, issued.expiresAt);
+    return { ok: true, nonce: issued.nonce, signature };
   })();
   inFlightAuth.set(key, task);
   try {
@@ -247,13 +265,15 @@ export async function getFreshChallenge(
   signMessage: (msg: string) => Promise<string | null>,
 ): Promise<{ challenge: string; signature: string } | null> {
   try {
-    const resp = await fetch(`/api/auth/challenge?address=${encodeURIComponent(addr)}`);
+    const resp = await fetch(`/api/auth/challenge?address=${encodeURIComponent(addr)}`, { cache: "no-store" });
     if (!resp.ok) return null;
     const json = await resp.json();
     const challenge: string = json.challenge;
-    if (typeof challenge !== "string") return null;
+    const msg: string = json.message;
+    if (typeof challenge !== "string" || typeof msg !== "string") return null;
+    if (!msg.includes(`\nNonce: ${challenge}\n`)) return null;
 
-    const msg = `Q402 Institutional\nAuthorize sensitive action (key rotation / payment activation).\n\nAddress: ${addr.toLowerCase()}\nChallenge: ${challenge}`;
+    // Server-built EIP-4361 text, signed verbatim (see getAuthCreds).
     const signature = await signMessage(msg);
     if (!signature) return null;
 

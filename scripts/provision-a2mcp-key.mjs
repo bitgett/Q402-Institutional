@@ -11,10 +11,10 @@ const addr = wallet.address.toLowerCase();
 
 const chRes = await fetch(`${BASE}/api/auth/challenge?address=${addr}`);
 const chJson = await chRes.json();
-if (!chJson.challenge) { console.error("challenge failed:", chJson); process.exit(1); }
+if (!chJson.challenge || typeof chJson.message !== "string") { console.error("challenge failed:", chJson); process.exit(1); }
 
-const msg = `Q402 Institutional\nAuthorize sensitive action (key rotation / payment activation).\n\nAddress: ${addr}\nChallenge: ${chJson.challenge}`;
-const signature = await wallet.signMessage(msg);
+// Sign the server-built EIP-4361 text verbatim (the server rebuilds it from KV).
+const signature = await wallet.signMessage(chJson.message);
 
 const actRes = await fetch(`${BASE}/api/trial/activate`, {
   method: "POST",
