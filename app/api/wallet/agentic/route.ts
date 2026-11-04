@@ -22,6 +22,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth, requireIntentAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { hasActiveEscrowFundedBy } from "@/app/lib/escrow";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getSubscription, hasMultichainScope } from "@/app/lib/db";
@@ -118,10 +119,11 @@ async function authFromQuery(req: NextRequest): Promise<string | NextResponse> {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
+  const proof = readAuthProof(req);
   const result = await requireAuth(
     req.nextUrl.searchParams.get("address"),
-    req.nextUrl.searchParams.get("nonce"),
-    req.nextUrl.searchParams.get("sig"),
+    proof.nonce,
+    proof.signature,
   );
   if (typeof result !== "string") {
     return NextResponse.json(

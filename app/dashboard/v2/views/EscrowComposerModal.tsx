@@ -21,6 +21,7 @@ import { createPortal } from "react-dom";
 import { v2, fs } from "../theme";
 import { displayFont } from "../primitives";
 import { getAuthCreds } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { getEscrowChains, type ChainMeta } from "@/app/lib/escrow-chains-client";
 import { validateSellerVsBuyer, validateArbiterVsBuyer } from "@/app/lib/escrow-validation";
 
@@ -94,7 +95,7 @@ export function EscrowComposerModal({ ownerAddress, signMessage, onClose, onCrea
       const auth = await getAuthCreds(ownerAddress, signMessage);
       if (!auth.ok || cancelled) return;
       try {
-        const res = await fetch(`/api/wallet/agentic?address=${ownerAddress}&nonce=${encodeURIComponent(auth.nonce)}&sig=${encodeURIComponent(auth.signature)}`);
+        const res = await fetch(`/api/wallet/agentic?address=${ownerAddress}`, { headers: authHeaders(auth) });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as { wallets?: { address: string; walletId?: string; label?: string | null }[] };
         const ws = (data.wallets ?? []).map((w) => ({ address: w.address, walletId: w.walletId ?? w.address.toLowerCase(), label: w.label }));

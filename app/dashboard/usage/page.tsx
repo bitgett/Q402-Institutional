@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { ConsoleSidebar } from "../ConsoleSidebar";
 
 interface DailyUsage { date: string; count: number; totalUsdc: number; }
@@ -43,7 +44,8 @@ export default function UsagePage() {
     if (!creds.ok) { setLoading(false); return; }
     try {
       const resp = await fetch(
-        `/api/watchlist/usage?address=${encodeURIComponent(address)}&nonce=${encodeURIComponent(creds.nonce)}&signature=${encodeURIComponent(creds.signature)}`,
+        `/api/watchlist/usage?address=${encodeURIComponent(address)}`,
+        { headers: authHeaders(creds) },
       );
       if (resp.ok) {
         const data = await resp.json();

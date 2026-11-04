@@ -54,6 +54,7 @@ import { v2, glass, subCard, fs, type Scope } from "../theme";
 import { CheckIcon, XIcon, SparkIcon, TimerIcon } from "../logos";
 import { useDashboardIdentity, type DashboardCustodial } from "../identity-context";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { MCP_VERSION as MCP_PKG_VERSION } from "@/app/lib/version";
 import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
@@ -284,10 +285,8 @@ function useDeveloperData(
       try {
         const qs = new URLSearchParams({
           address: addr,
-          nonce,
-          sig: signature,
         }).toString();
-        const res = await fetch(`/api/webhook?${qs}`);
+        const res = await fetch(`/api/webhook?${qs}`, { headers: authHeaders({ nonce, signature }) });
         const data = await res.json();
         if (!cancelled && data.configured && data.url) {
           setWebhookUrl(data.url as string);

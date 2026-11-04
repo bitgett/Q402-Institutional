@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { getActionAuth } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { TimerIcon } from "../v2/logos";
 import { AgenticWalletRecurringModal } from "./AgenticWalletRecurringModal";
 
@@ -202,9 +203,7 @@ export function AgenticWalletRecurringSection({
         window.location.origin,
       );
       url.searchParams.set("address", ownerAddress);
-      url.searchParams.set("nonce", creds.nonce);
-      url.searchParams.set("sig", creds.signature);
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: authHeaders(creds) });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         setError(data?.error ?? `Failed to load schedules (${res.status}).`);
@@ -440,9 +439,7 @@ function RuleRow({
         window.location.origin,
       );
       url.searchParams.set("address", ownerAddress);
-      url.searchParams.set("nonce", creds.nonce);
-      url.searchParams.set("sig", creds.signature);
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: authHeaders(creds) });
       const data = (await res.json().catch(() => null)) as { fires?: RuleFire[]; error?: string } | null;
       if (!res.ok) {
         setFiresError(data?.error ?? `Failed to load fire history (${res.status}).`);

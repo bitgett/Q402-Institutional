@@ -5,6 +5,7 @@ import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { ConsoleSidebar } from "../../ConsoleSidebar";
 
 interface CheckResult {
@@ -49,7 +50,8 @@ export default function AddressHistoryPage() {
       if (!creds.ok) { setStatus("empty"); return; }
       try {
         const resp = await fetch(
-          `/api/watchlist/history/${encodeURIComponent(targetAddress)}?address=${encodeURIComponent(walletAddress)}&nonce=${encodeURIComponent(creds.nonce)}&signature=${encodeURIComponent(creds.signature)}`,
+          `/api/watchlist/history/${encodeURIComponent(targetAddress)}?address=${encodeURIComponent(walletAddress)}`,
+          { headers: authHeaders(creds) },
         );
         if (!active) return;
         if (resp.ok) {

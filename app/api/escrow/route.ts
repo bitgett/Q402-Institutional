@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { getApiKeyRecord } from "@/app/lib/db";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { ESCROW_ENABLED, getEscrowChain, isEscrowChainAvailable } from "@/app/lib/escrow-contracts";
@@ -13,7 +14,8 @@ import { getActiveAgenticWallet } from "@/app/lib/agentic-wallet";
  *         OR session-sig (dashboard owner). Creating the record MOVES NO FUNDS —
  *         the buyer funds it later by signing an EscrowLock that the relayer
  *         broadcasts into Q402EscrowVault — so the low-friction auth path is fine.
- *   GET   list the authed owner's escrows (session-sig via query params).
+ *   GET   list the authed owner's escrows (session-sig via x-q402-nonce /
+ *         x-q402-signature headers; see app/lib/auth-proof.ts).
  *
  * The buyer (who locks + releases) defaults to the creator's own owner address.
  * The fund-moving actions (lock / release / refund / dispute) live under
@@ -165,10 +167,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
+  const proof = readAuthProof(req);
   const authed = await requireAuth(
     req.nextUrl.searchParams.get("address"),
-    req.nextUrl.searchParams.get("nonce"),
-    req.nextUrl.searchParams.get("sig"),
+    proof.nonce,
+    proof.signature,
   );
   if (typeof authed !== "string") {
     return NextResponse.json({ error: authed.error, code: authed.code }, { status: authed.status });

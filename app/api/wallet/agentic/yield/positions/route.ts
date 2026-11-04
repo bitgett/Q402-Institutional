@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getApiKeyRecord } from "@/app/lib/db";
 import { resolveWallet } from "@/app/lib/agentic-wallet";
@@ -52,10 +53,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (typeof fromKey === "string") {
     owner = fromKey;
   } else {
+    const proof = readAuthProof(req);
     const auth = await requireAuth(
       url.searchParams.get("address"),
-      url.searchParams.get("nonce"),
-      url.searchParams.get("signature"),
+      proof.nonce,
+      proof.signature,
     );
     if (typeof auth !== "string") {
       return NextResponse.json({ error: auth.error, code: auth.code }, { status: auth.status });

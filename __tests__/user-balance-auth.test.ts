@@ -21,9 +21,11 @@ describe("Q402-SEC-003 — user-balance requires wallet auth", () => {
     expect(routeSource).toMatch(/import\s*\{\s*requireAuth\s*\}\s*from\s*"@\/app\/lib\/auth"/);
   });
 
-  it("reads nonce and signature from the query string", () => {
-    expect(routeSource).toMatch(/searchParams\.get\("nonce"\)/);
-    expect(routeSource).toMatch(/searchParams\.get\("sig"\)/);
+  it("reads nonce and signature via readAuthProof (headers first, query fallback)", () => {
+    expect(routeSource).toMatch(/import\s*\{\s*readAuthProof\s*\}\s*from\s*"@\/app\/lib\/auth-proof"/);
+    expect(routeSource).toMatch(/const\s*\{\s*nonce,\s*signature:\s*sig\s*\}\s*=\s*readAuthProof\(req\)/);
+    // The secret must no longer be read straight off the query string.
+    expect(routeSource).not.toMatch(/searchParams\.get\("(nonce|sig|signature)"\)/);
   });
 
   it("calls requireAuth(address, nonce, sig) before touching balance state", () => {

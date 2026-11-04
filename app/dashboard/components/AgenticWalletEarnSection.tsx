@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getAuthCreds, getActionAuth, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { v2 } from "@/app/dashboard/v2/theme";
 
 /** Absent = instant. "queued" (Zircuit): a withdraw files a request that pays out later. */
@@ -169,13 +170,11 @@ export function AgenticWalletEarnSection({ ownerAddress, walletId, signMessage, 
       const qs = new URLSearchParams({
         walletId,
         address: ownerAddress,
-        nonce: creds.nonce,
-        signature: creds.signature,
       });
 
       // Run both reads in parallel: positions (authed) + public markets.
       const [posRes, mktRes] = await Promise.all([
-        fetch(`/api/wallet/agentic/yield/positions?${qs.toString()}`),
+        fetch(`/api/wallet/agentic/yield/positions?${qs.toString()}`, { headers: authHeaders(creds) }),
         fetch(`/api/wallet/agentic/yield/reserves`),
       ]);
 

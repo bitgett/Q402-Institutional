@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { kv } from "@vercel/kv";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { oftBridgeHistKey } from "@/app/lib/oft-bridge-runner";
 
 export const runtime = "nodejs";
@@ -21,8 +22,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 
   const address = req.nextUrl.searchParams.get("address");
-  const nonce = req.nextUrl.searchParams.get("nonce");
-  const signature = req.nextUrl.searchParams.get("signature");
+  const { nonce, signature } = readAuthProof(req);
 
   const authResult = await requireAuth(address, nonce, signature);
   if (typeof authResult !== "string") {

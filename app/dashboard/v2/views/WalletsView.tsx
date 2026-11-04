@@ -49,6 +49,7 @@ import { ChainIcon, TokenIcon, StablePair, Q402Mark, SparkIcon, AgentBadgeIcon, 
 import { useDashboardIdentity, type DashboardCustodial } from "../identity-context";
 import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
 import { getTrialChainLabel, getTrialChainSentence, getTrialChainKeys } from "@/app/lib/trial-chain-label";
@@ -546,9 +547,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       setWallets([]);
       return;
     }
-    const qs = new URLSearchParams({ address: addr, nonce: auth.nonce, sig: auth.signature }).toString();
+    const qs = new URLSearchParams({ address: addr }).toString();
     try {
-      const res = await fetch(`/api/wallet/agentic?${qs}`);
+      const res = await fetch(`/api/wallet/agentic?${qs}`, { headers: authHeaders(auth) });
       const data = await res.json();
       if (res.status === 401 && data.code === "NONCE_EXPIRED") {
         clearAuthCache(addr);
@@ -679,12 +680,10 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
         if (!auth.ok) return;
         const qs = new URLSearchParams({
           address: addr,
-          nonce: auth.nonce,
-          sig: auth.signature,
           walletId: wallet.walletId,
           ...(opts?.force ? { force: "1" } : {}),
         }).toString();
-        const res = await fetch(`/api/wallet/agentic/balance?${qs}`);
+        const res = await fetch(`/api/wallet/agentic/balance?${qs}`, { headers: authHeaders(auth) });
         if (res.status === 401) {
           clearAuthCache(addr);
           return;
@@ -731,7 +730,8 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       const auth = await getAuthCreds(addr, signMessage);
       if (!auth.ok) return;
       const res = await fetch(
-        `/api/transactions?address=${addr}&nonce=${encodeURIComponent(auth.nonce)}&sig=${encodeURIComponent(auth.signature)}`,
+        `/api/transactions?address=${addr}`,
+        { headers: authHeaders(auth) },
       );
       if (res.status === 401) {
         const d = await res.json().catch(() => ({}));
@@ -758,11 +758,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
     const qs = new URLSearchParams({
       walletId: activeWallet.walletId,
       address: addr,
-      nonce: auth.nonce,
-      signature: auth.signature,
     }).toString();
     try {
-      const res = await fetch(`/api/wallet/agentic/hooks?${qs}`);
+      const res = await fetch(`/api/wallet/agentic/hooks?${qs}`, { headers: authHeaders(auth) });
       if (res.status === 401) {
         clearAuthCache(addr);
         return;
@@ -828,9 +826,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       try {
         const auth = await getAuthCreds(addr, signMessage);
         if (!auth.ok || cancelled) return;
-        const qs = new URLSearchParams({ address: addr, nonce: auth.nonce, sig: auth.signature }).toString();
+        const qs = new URLSearchParams({ address: addr }).toString();
         const [balRes, priceRes] = await Promise.all([
-          fetch(`/api/gas-tank/user-balance?${qs}`),
+          fetch(`/api/gas-tank/user-balance?${qs}`, { headers: authHeaders(auth) }),
           fetch(`/api/gas-tank`),
         ]);
         const balData = (await balRes.json().catch(() => ({}))) as { balances?: Record<string, number> };

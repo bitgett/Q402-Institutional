@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { ConsoleSidebar } from "../ConsoleSidebar";
 
 interface CheckResult {
@@ -57,7 +58,8 @@ export default function ResultsPage() {
       if (!creds.ok) { setStatus("error"); return; }
       try {
         const resp = await fetch(
-          `/api/watchlist/results?address=${encodeURIComponent(address)}&nonce=${encodeURIComponent(creds.nonce)}&signature=${encodeURIComponent(creds.signature)}`,
+          `/api/watchlist/results?address=${encodeURIComponent(address)}`,
+          { headers: authHeaders(creds) },
         );
         if (!active) return;
         if (!resp.ok) { setStatus("error"); return; }

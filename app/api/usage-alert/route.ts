@@ -5,6 +5,7 @@ import {
   clearUsageAlert,
 } from "@/app/lib/db";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 
 /**
@@ -34,8 +35,7 @@ export async function GET(req: NextRequest) {
   }
 
   const address = req.nextUrl.searchParams.get("address");
-  const nonce   = req.nextUrl.searchParams.get("nonce");
-  const sig     = req.nextUrl.searchParams.get("sig");
+  const { nonce, signature: sig } = readAuthProof(req);
 
   const authResult = await requireAuth(address, nonce, sig);
   if (typeof authResult !== "string") {

@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getActiveAgenticWallet } from "@/app/lib/agentic-wallet";
 import {
@@ -42,10 +43,11 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<NextResponse
     return NextResponse.json({ error: "INVALID_PARAMS" }, { status: 400 });
   }
 
+  const proof = readAuthProof(req);
   const authResult = await requireAuth(
     req.nextUrl.searchParams.get("address"),
-    req.nextUrl.searchParams.get("nonce"),
-    req.nextUrl.searchParams.get("sig"),
+    proof.nonce,
+    proof.signature,
   );
   if (typeof authResult !== "string") {
     return NextResponse.json(
