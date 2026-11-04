@@ -51,7 +51,7 @@ import { useWallet } from "@/app/context/WalletContext";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
 import { authHeaders } from "@/app/lib/auth-headers";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
-import { TRIAL_CREDITS } from "@/app/lib/feature-flags";
+import { TRIAL_CREDITS, QUACK_NEW_STAKING_OPEN } from "@/app/lib/feature-flags";
 import { getTrialChainLabel, getTrialChainSentence, getTrialChainKeys } from "@/app/lib/trial-chain-label";
 import { explorerTxUrl, explorerLabel, CHAIN_KEYS } from "@/app/lib/eip7702";
 import type { ChainKey } from "@/app/lib/relayer";
@@ -1554,7 +1554,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                           ? "Connect your wallet"
                           : custodialActive
                             ? "Staking is available on the Multichain plan"
-                            : "Lock Q into Quack AI staking on BNB, gasless"
+                            : QUACK_NEW_STAKING_OPEN
+                              ? "Lock Q into Quack AI staking on BNB, gasless"
+                              : "New staking has ended. View or unstake existing Q positions"
                       }
                       style={{ ...styles.actionTile, ...(demoMode || archived || custodialActive ? styles.tileDisabled : null) }}
                     >
@@ -1562,8 +1564,8 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src="/logos/quack.svg" alt="" width={26} height={26} style={{ flexShrink: 0, display: "block" }} />
                       </span>
-                      <span style={{ ...styles.tileLabel, position: "relative", zIndex: 1 }}>Stake</span>
-                      <span style={{ ...styles.tileSub, position: "relative", zIndex: 1 }}>Earn Q</span>
+                      <span style={{ ...styles.tileLabel, position: "relative", zIndex: 1 }}>{QUACK_NEW_STAKING_OPEN ? "Stake" : "Staked Q"}</span>
+                      <span style={{ ...styles.tileSub, position: "relative", zIndex: 1 }}>{QUACK_NEW_STAKING_OPEN ? "Earn Q" : "Unstake"}</span>
                     </button>
                   </div>
                 </div>

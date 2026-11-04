@@ -96,3 +96,30 @@ describe("domain + promo hygiene", () => {
     expect(existsSync(resolve(ROOT, "public", "wallet-mock.html"))).toBe(false);
   });
 });
+
+describe("design-preview pages never echo URL text", () => {
+  it("/payment shows fixed example values and no Verified mark", () => {
+    const src = read("app/payment/page.tsx");
+    for (const k of ["recipient", "addr", "amount", "chain", "txid", "receiptId"]) {
+      expect(src).not.toContain(`params.get("${k}")`);
+    }
+    expect(src).not.toMatch(/>\s*Verified\s*</);
+    expect(src).toContain("This is not a payment request");
+  });
+
+  it("/onboarding does not put URL params in the key box or error text", () => {
+    const src = read("app/onboarding/page.tsx");
+    expect(src).not.toContain(`params.get("sandboxKey")`);
+    expect(src).not.toContain(`params.get("ref")`);
+  });
+
+  it("/payment and /onboarding are noindex", () => {
+    for (const p of ["app/payment/layout.tsx", "app/onboarding/layout.tsx"]) {
+      expect(read(p)).toMatch(/robots:\s*\{\s*index:\s*false/);
+    }
+  });
+
+  it("every page sends a frame-ancestors 'none' CSP", () => {
+    expect(read("next.config.mjs")).toMatch(/Content-Security-Policy[\s\S]*frame-ancestors 'none'/);
+  });
+});

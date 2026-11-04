@@ -82,14 +82,22 @@ const LockIcon = () => (
   </svg>
 );
 
-const VerifiedBadge = () => (
-  <span className="pmt-vbadge">
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M20 6 9 17l-5-5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-    Verified
-  </span>
+// This page is a design preview of the payment states. It never shows a
+// "Verified" mark, and it never renders names, addresses or amounts taken from
+// the URL: a link like ?recipient=Binance&addr=0xATTACKER would otherwise put
+// a fake verified payee on q402.quackai.ai.
+const PreviewBadge = () => (
+  <span className="pmt-vbadge">Preview</span>
 );
+
+const PREVIEW_VALUES = {
+  recipient: "Example merchant",
+  addr: "0x0000…0000",
+  amount: "10.00",
+  chain: "BNB Chain",
+  txid: "0x0000…0000",
+  receiptId: "example",
+} as const;
 
 const ArrowIcon = () => <span aria-hidden="true">&rarr;</span>;
 
@@ -154,7 +162,7 @@ function PaymentSummary({ recipient, addr, amount, chain }: PmtBindings) {
         <div className="pmt-who">
           <span className="pmt-who-n">
             {recipient}
-            <VerifiedBadge />
+            <PreviewBadge />
           </span>
           <span className="pmt-who-s" style={{ fontFamily: "var(--q-font-mono)" }}>{addr}</span>
         </div>
@@ -608,13 +616,8 @@ function PaymentContent() {
 
   const state: PmtState = VALID_PMT_STATES.has(rawState) ? (rawState as PmtState) : "locked";
 
-  // Payment binding values from URL params; "—" when absent (honest empty)
-  const recipient = params.get("recipient") ?? "—";
-  const addr      = params.get("addr")      ?? "—";
-  const amount    = params.get("amount")    ?? "—";
-  const chain     = params.get("chain")     ?? "—";
-  const txid      = params.get("txid")      ?? "—";
-  const receiptId = params.get("receiptId") ?? "—";
+  // Fixed example values only; never echo URL params (see PreviewBadge).
+  const { recipient, addr, amount, chain, txid, receiptId } = PREVIEW_VALUES;
 
   return (
     <main className="q-wrap pmt-shell">
@@ -630,6 +633,7 @@ function PaymentContent() {
             {state === "retry"      && <RetryPanel amount={amount} />}
           </div>
         </section>
+        <p className="pmt-footer-line">Design preview with example values. This is not a payment request.</p>
         <p className="pmt-footer-line">Powered by Q402 &middot; gasless stablecoin settlement</p>
       </div>
     </main>

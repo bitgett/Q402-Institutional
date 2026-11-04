@@ -559,9 +559,10 @@ function OnboardingContent() {
   const raw = params.get("state");
   const state: OnbState = VALID_STATES.has(raw ?? "") ? (raw as OnbState) : "locked";
 
-  // Binding values from URL params; honest defaults when absent
-  const sandboxKey = params.get("sandboxKey") ?? "sk_sandbox_•••••••••••••••";
-  const errorRef   = params.get("ref")        ?? "N/A";
+  // Design preview: never echo URL params into the key box or error text,
+  // or a link could show "your key" / instructions of someone's choosing.
+  const sandboxKey = "q402_test_•••••••••••••••";
+  const errorRef   = "N/A";
 
   return (
     <main className="q-wrap onb-shell">

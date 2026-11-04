@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getActionAuth, clearAuthCache, getAuthCreds } from "@/app/lib/auth-client";
 import { authHeaders } from "@/app/lib/auth-headers";
 import { ModalShell, Field, Segmented, PrimaryCTA, AlertBox, inputStyle } from "./modal-kit";
+import { QUACK_NEW_STAKING_OPEN } from "@/app/lib/feature-flags";
 
 const TIERS = [
   { stakeType: 0, lockDays: 30, aprPct: 10 },
@@ -60,7 +61,7 @@ export function AgenticWalletStakeModal({
   /** Wallet's available Q balance (token units) — powers the stake Max button. */
   quackBalance?: number;
 }) {
-  const [mode, setMode] = useState<"stake" | "unstake">("stake");
+  const [mode, setMode] = useState<"stake" | "unstake">(QUACK_NEW_STAKING_OPEN ? "stake" : "unstake");
   const [stakeType, setStakeType] = useState(0);
   const [amount, setAmount] = useState("");
   const [useMax, setUseMax] = useState(false);
@@ -203,7 +204,7 @@ export function AgenticWalletStakeModal({
     <ModalShell
       icon={quackIcon}
       iconBare
-      title="Stake Q"
+      title={QUACK_NEW_STAKING_OPEN ? "Stake Q" : "Staked Q"}
       subtitle="Quack AI · BNB Chain · gasless"
       size="sm"
       onClose={onClose}
@@ -222,6 +223,13 @@ export function AgenticWalletStakeModal({
         )
       }
     >
+      {!QUACK_NEW_STAKING_OPEN && (
+        <AlertBox variant="info">
+          New staking has ended. Positions you already have keep earning and can be unstaked once they unlock.
+        </AlertBox>
+      )}
+
+      {QUACK_NEW_STAKING_OPEN && (
       <Field label="Action">
         <Segmented
           cols={2}
@@ -233,8 +241,9 @@ export function AgenticWalletStakeModal({
           ]}
         />
       </Field>
+      )}
 
-      {mode === "stake" && (
+      {QUACK_NEW_STAKING_OPEN && mode === "stake" && (
         <>
           <Field label="Lock tier">
             <Segmented

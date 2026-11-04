@@ -45,6 +45,7 @@ import {
   refundStakeOpBudget,
 } from "@/app/lib/staking/relay";
 import type { Address, Hex } from "viem";
+import { QUACK_NEW_STAKING_OPEN } from "@/app/lib/feature-flags";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -98,6 +99,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "INVALID_ACTION", message: 'action must be "stake" or "unstake".' }, { status: 400 });
   }
   const isStake = action === "stake";
+  if (isStake && !QUACK_NEW_STAKING_OPEN) {
+    return NextResponse.json(
+      {
+        error: "STAKING_CLOSED",
+        message: "Quack AI no longer accepts new Q stakes. Existing positions can still be unstaked once they unlock.",
+      },
+      { status: 410 },
+    );
+  }
 
   // STAKE: amount is a positive decimal OR the sentinel "max" (resolves to the
   // wallet's Q balance, capped by the signed cap). UNSTAKE: a record index `ith`

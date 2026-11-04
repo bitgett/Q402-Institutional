@@ -120,14 +120,16 @@ describe("AC4-9 — prefers-reduced-motion on spinner animations", () => {
 
 // ── AC4-10: No fabricated values ─────────────────────────────────────────────
 
-describe("AC4-10 — API keys and addresses use dynamic binding (not hardcoded)", () => {
-  it("reads sandboxKey from URL params for the success panel (dynamic binding)", () => {
-    expect(src).toMatch(/params\.get\(["']sandboxKey["']\)/);
+// 2026-11-05: the preview no longer echoes ?sandboxKey= / ?ref= into the page
+// (a link could otherwise show "your key" or instructions of anyone's choosing).
+describe("AC4-10 — preview never echoes keys or reference codes from the URL", () => {
+  it("shows a masked example key, not ?sandboxKey=", () => {
+    expect(src).not.toMatch(/params\.get\(["']sandboxKey["']\)/);
     expect(src).toMatch(/sandboxKey/);
   });
 
-  it("reads ref from URL params for error/timeout reference codes (dynamic binding)", () => {
-    expect(src).toMatch(/params\.get\(["']ref["']\)/);
+  it("does not read ?ref= for error/timeout reference codes", () => {
+    expect(src).not.toMatch(/params\.get\(["']ref["']\)/);
     expect(src).toMatch(/errorRef/);
   });
 

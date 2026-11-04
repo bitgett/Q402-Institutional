@@ -37,6 +37,14 @@
 export const EVENT_MODE = false;
 
 /**
+ * New Q staking through the Agent Wallet. Quack AI closed new staking at the
+ * contract level (team topic 2026-11-04): existing positions keep earning and
+ * can still be unstaked, but a new stake would revert and burn relayer gas.
+ * Off = the dashboard shows only Unstake and the API refuses action "stake".
+ */
+export const QUACK_NEW_STAKING_OPEN = false;
+
+/**
  * Optional BNB-only narrowing of the relay/SDK/MCP chain matrix. When
  * true, every non-BNB chain's supportedTokens collapses to [] and the
  * matching server-side guards reject non-BNB calls. Currently disabled;

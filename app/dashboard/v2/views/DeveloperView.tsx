@@ -152,7 +152,7 @@ const MCP_TOOLS: ReadonlyArray<{ group: string; name: string; purpose: string }>
   { group: "Token launches", name: "q402_token_quote", purpose: "Buy or sell quote on an Ammora-launched token's curve + graduation progress. Read-only." },
   { group: "Token launches", name: "q402_token_trade", purpose: "Buy or sell on the curve; the previewed minimum output is enforced on-chain. Needs confirm." },
   // Staking (Q / QuackAI on BNB)
-  { group: "Staking", name: "q402_stake", purpose: `Gasless Q (QuackAI) staking on BNB. Lock tiers 0-3 (30d/10%, 60d/15%, 120d/32%, 180d/40% APR). amount "max" stakes the whole Q balance. Moves funds, needs confirm.` },
+  { group: "Staking", name: "q402_stake", purpose: "Closed: Quack AI no longer accepts new Q stakes, so the server refuses this call. Existing positions: use q402_unstake." },
   { group: "Staking", name: "q402_unstake", purpose: "Gasless unstake of matured Q on BNB. Per-record: exit one stake by index (ith) or all matured. Moves funds, needs confirm." },
   { group: "Staking", name: "q402_stake_positions", purpose: "The Agent Wallet's Q stakes (indices, maturity, exitable) + liquid Q balance. Read-only." },
   // Requests

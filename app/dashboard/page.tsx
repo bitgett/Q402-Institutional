@@ -1062,8 +1062,13 @@ export default function DashboardPage() {
     const { nonce, signature } = auth;
     setAlertDeleting(true);
     try {
-      const qs = new URLSearchParams({ address }).toString();
-      const res = await fetch(`/api/usage-alert?${qs}`, { method: "DELETE", headers: authHeaders({ nonce, signature }) });
+      // DELETE /api/usage-alert reads { address, nonce, signature } from the
+      // JSON body (it never read the query, so this button used to 400).
+      const res = await fetch("/api/usage-alert", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address, nonce, signature }),
+      });
       const data = await res.json();
       if (res.status === 401 && data.code === "NONCE_EXPIRED") { clearAuthCache(address); return; }
       if (!res.ok) return;

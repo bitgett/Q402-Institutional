@@ -140,19 +140,20 @@ describe("AC4-9 — prefers-reduced-motion on payment spinner", () => {
 
 // ── AC4-10: No fabricated amounts or addresses ───────────────────────────────
 
-describe("AC4-10 — amounts, addresses and hashes use dynamic binding (not hardcoded)", () => {
-  it("reads amount from URL params (dynamic binding, not hardcoded)", () => {
-    expect(src).toMatch(/params\.get\(["']amount["']\)/);
+// 2026-11-05: the preview used to echo ?recipient=&addr=&amount= next to a
+// "Verified" badge, which let anyone build a fake verified payment page on
+// q402.quackai.ai. It now shows fixed, obviously-example values only.
+describe("AC4-10 — preview never echoes payee, amount or hashes from the URL", () => {
+  it("does not read amount, recipient, addr, chain, txid or receiptId from URL params", () => {
+    for (const k of ["amount", "recipient", "addr", "chain", "txid", "receiptId"]) {
+      expect(src).not.toContain(`params.get("${k}")`);
+      expect(src).not.toContain(`params.get('${k}')`);
+    }
   });
 
-  it("reads recipient and addr from URL params (dynamic binding)", () => {
-    expect(src).toMatch(/params\.get\(["']recipient["']\)/);
-    expect(src).toMatch(/params\.get\(["']addr["']\)/);
-  });
-
-  it("reads txid and receiptId from URL params (dynamic binding)", () => {
-    expect(src).toMatch(/params\.get\(["']txid["']\)/);
-    expect(src).toMatch(/params\.get\(["']receiptId["']\)/);
+  it("labels itself as a preview, not a payment", () => {
+    expect(src).toMatch(/PREVIEW_VALUES/);
+    expect(src).toContain("This is not a payment request");
   });
 
   it("does not embed hardcoded Ethereum addresses (0x + 40 hex chars)", () => {
