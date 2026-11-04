@@ -73,22 +73,35 @@ export default function EventPage() {
               className="text-sm mb-6"
               style={{ color: "var(--q-ink-62)", lineHeight: "1.6" }}
             >
-              The Free Trial event has wrapped. The full Q402 product is on the
-              main landing — BNB Chain, Base, and more — USDC / USDT, gasless.
+              The KBW 2026 event has wrapped. Q402 is still open: sign in to get
+              your API keys and send gasless USDC / USDT on BNB Chain, Base, and more.
             </p>
-            <Link
-              href="/"
-              className="inline-block font-bold text-sm px-6 py-3 rounded-full transition-colors"
-              style={{
-                background: "var(--q-navy)",
-                color: "var(--q-on-navy)",
-              }}
-            >
-              Back to Q402 →
-            </Link>
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              {isSignedIn ? (
+                <Link
+                  href="/dashboard"
+                  className="inline-block font-bold text-sm px-6 py-3 rounded-full transition-colors"
+                  style={{ background: "var(--q-navy)", color: "var(--q-on-navy)" }}
+                >
+                  Go to dashboard →
+                </Link>
+              ) : (
+                <button
+                  onClick={() => setShowConnect(true)}
+                  className="inline-block font-bold text-sm px-6 py-3 rounded-full transition-colors"
+                  style={{ background: "var(--q-navy)", color: "var(--q-on-navy)" }}
+                >
+                  Sign in to get started →
+                </button>
+              )}
+              <Link href="/" className="text-sm underline underline-offset-2" style={{ color: "var(--q-ink-62)" }}>
+                Back to Q402
+              </Link>
+            </div>
           </div>
         </main>
         <Footer />
+        {showConnect && <ConnectModal onClose={() => setShowConnect(false)} />}
       </>
     );
   }
@@ -156,11 +169,11 @@ export default function EventPage() {
 
               <div className="ev-kbw-card">
                 <div className="ev-kbw-badge">Task 2</div>
-                <p className="ev-kbw-card-en">Sign up with Google on this page and claim your Agent Wallet</p>
+                <p className="ev-kbw-card-en">Sign up with Google on this page and create your Agent Wallet</p>
                 <p className="ev-kbw-card-kr">이 페이지에서 Google로 가입하고 Agent Wallet을 받으세요.</p>
                 <div className="ev-kbw-btns">
-                  <a href="#claim" className="ev-kbw-btn">
-                    Claim Agent Wallet ↓
+                  <a href="#create" className="ev-kbw-btn">
+                    Create Agent Wallet ↓
                   </a>
                 </div>
               </div>
@@ -235,7 +248,7 @@ export default function EventPage() {
                   Sign up with Google, email, or wallet and get your API keys in 30 seconds.
                 </p>
 
-                <div className="ev-cta-row" id="claim">
+                <div className="ev-cta-row" id="create">
                   {!isSignedIn ? (
                     <button
                       onClick={() => setShowConnect(true)}

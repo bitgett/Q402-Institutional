@@ -33,7 +33,8 @@
  * handful of test files that still import it, but new code should
  * prefer `EVENT_MODE`.
  */
-export const EVENT_MODE = true;
+// The KBW 2026 event ended 2026-09-29; /event now renders the "Event ended" page.
+export const EVENT_MODE = false;
 
 /**
  * Optional BNB-only narrowing of the relay/SDK/MCP chain matrix. When

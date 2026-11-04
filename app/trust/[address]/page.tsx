@@ -48,6 +48,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `Trust Report: ${displayAddr} | Q402`,
     description: `ERC-8004 agent identity and on-chain trust signals for ${address}.`,
+    // Any address renders a page, so these must never be indexed.
+    robots: { index: false, follow: false },
     openGraph: {
       title: `Trust Report: ${displayAddr} | Q402`,
       description: `ERC-8004 identity and on-chain trust signals for ${address}.`,
@@ -368,28 +370,21 @@ export default async function TrustReportPage({ params }: Props) {
 
         <main className="trust-outer">
           <div className="q-wrap">
-            {/* ID Head */}
+            {/* ID Head: address only. Q402 does not attach names or
+                "verified" marks to addresses. */}
             <div className="id-head">
-              <div className="id-avatar">N</div>
+              <div className="id-avatar" style={{ fontSize: 18, fontFamily: "var(--q-font-mono)" }}>0x</div>
               <div className="id-info">
-                <h1 className="id-name">
-                  Northwind Studio
-                  <span className="q-vbadge">
-                    <svg viewBox="0 0 12 12" fill="none">
-                      <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
-                    Verified recipient
-                  </span>
+                <h1 className="id-name" style={{ fontFamily: "var(--q-font-mono)" }}>
+                  {`${checksummedAddress.slice(0, 6)}…${checksummedAddress.slice(-4)}`}
                 </h1>
                 <div className="id-addr">
                   <span style={{ wordBreak: "break-all", minWidth: 0 }}>{checksummedAddress}</span>
                 </div>
                 <div className="id-meta">
-                  <span className="q-spill ok">
-                    <span className="q-spill-d" />
-                    Good standing
+                  <span className="q-spill">
+                    {data?.erc8004.isRegistered ? "ERC-8004 registered" : "Not registered on ERC-8004"}
                   </span>
-                  <span className="id-standing">First seen Mar 2024</span>
                 </div>
               </div>
             </div>
@@ -490,40 +485,8 @@ export default async function TrustReportPage({ params }: Props) {
                 </div>
               </div>
 
-              {/* Right: chain dist + info */}
+              {/* Right: info */}
               <div>
-                <div className="chain-dist">
-                  <div className="chain-dist-title">Chain distribution</div>
-                  <div className="chain-bar-row">
-                    <span style={{ minWidth: 70 }}>Base</span>
-                    <div className="chain-bar-track">
-                      <div className="chain-bar-fill" style={{ width: "52%" }} />
-                    </div>
-                    <span className="chain-bar-pct">52%</span>
-                  </div>
-                  <div className="chain-bar-row">
-                    <span style={{ minWidth: 70 }}>Ethereum</span>
-                    <div className="chain-bar-track">
-                      <div className="chain-bar-fill" style={{ width: "28%" }} />
-                    </div>
-                    <span className="chain-bar-pct">28%</span>
-                  </div>
-                  <div className="chain-bar-row">
-                    <span style={{ minWidth: 70 }}>BNB Chain</span>
-                    <div className="chain-bar-track">
-                      <div className="chain-bar-fill" style={{ width: "13%" }} />
-                    </div>
-                    <span className="chain-bar-pct">13%</span>
-                  </div>
-                  <div className="chain-bar-row" style={{ marginBottom: 0 }}>
-                    <span style={{ minWidth: 70 }}>Arbitrum</span>
-                    <div className="chain-bar-track">
-                      <div className="chain-bar-fill" style={{ width: "7%" }} />
-                    </div>
-                    <span className="chain-bar-pct">7%</span>
-                  </div>
-                </div>
-
                 <div className="trust-info-card">
                   <div className="trust-info-title">What this report shows</div>
                   <p className="trust-info-p">

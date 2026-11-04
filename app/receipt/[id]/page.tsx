@@ -17,8 +17,10 @@ export async function generateMetadata({
   if (!receipt) return { title: "Receipt not found · Q402" };
 
   const view = publicView(receipt);
-  const title = `${view.tokenAmount} ${view.token} · Q402 Receipt`;
-  const desc  = `Verified Q402 settlement on ${chainLabel(view.chain)}. Tx ${view.txHash.slice(0, 10)}…`;
+  const title = `${view.tokenAmount} ${view.token} · Q402 ${view.sandbox ? "Sandbox Receipt" : "Receipt"}`;
+  const desc  = view.sandbox
+    ? `Simulated Q402 receipt, not a real payment. ${chainLabel(view.chain)}.`
+    : `Q402 settlement receipt on ${chainLabel(view.chain)}. Tx ${view.txHash.slice(0, 10)}…`;
 
   return {
     title,

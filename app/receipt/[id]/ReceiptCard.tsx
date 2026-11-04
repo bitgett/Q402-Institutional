@@ -449,17 +449,9 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
               </div>
               <div className="flow-arrow">→</div>
               <div className="flow-party">
-                <div className="flow-avatar" style={{ background: "var(--q-navy)", color: "var(--q-white)" }}>N</div>
+                <div className="flow-avatar">R</div>
                 <span className="flow-label">To</span>
-                <div style={{ display: "flex", alignItems: "center", gap: 5, flexDirection: "column" }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--q-ink)" }}>Northwind Studio</span>
-                  <span className="q-vbadge">
-                    <svg viewBox="0 0 12 12" fill="none">
-                      <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
-                    Verified
-                  </span>
-                </div>
+                <span className="flow-addr">{shortAddr(receipt.recipient)}</span>
               </div>
             </div>
           </div>

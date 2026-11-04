@@ -125,7 +125,7 @@ export default function ClaimWalletPrompt({
         <div className="rounded-2xl border border-yellow/30 p-8"
              style={{ background: "linear-gradient(135deg, rgba(255,218,0,0.07) 0%, rgba(255,255,255,0.02) 100%)" }}>
           <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-yellow font-bold mb-3">
-            <SparkIcon size={13} /> One step left — claim this account
+            <SparkIcon size={13} /> One step left: bind this wallet
           </div>
           <h1 className="text-2xl font-bold mb-3">Bind this wallet permanently?</h1>
           <p className="text-white/55 text-sm mb-6 leading-relaxed">

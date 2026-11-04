@@ -228,6 +228,15 @@ export default function PayRequestPage({ params }: { params: Promise<{ requestId
         .pmeta-val { font-size: 13px; color: var(--q-ink-80); font-weight: 500; }
         .pmeta-val.mono { font-family: var(--q-font-mono); }
 
+        .sandbox-banner {
+          padding: 10px 26px;
+          background: var(--q-warn-bg);
+          color: var(--q-warn);
+          font-size: 13px;
+          font-weight: 700;
+          border-bottom: 1px solid var(--q-line-soft);
+        }
+
         .expire-banner {
           margin: 0 26px 0;
           padding: 10px 14px;
@@ -373,17 +382,14 @@ export default function PayRequestPage({ params }: { params: Promise<{ requestId
                 <div className="paycard">
                   {/* Head */}
                   <div className="paycard-head">
-                    <div className="paycard-avatar">N</div>
+                    <div className="paycard-avatar" style={{ fontSize: 16, fontFamily: "var(--q-font-mono)" }}>0x</div>
                     <div className="paycard-head-info">
                       <div className="paycard-name">
-                        Northwind Studio
-                        {/* Verified badge */}
-                        <span className="q-vbadge">
-                          <svg viewBox="0 0 12 12" fill="none">
-                            <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                          </svg>
-                          Verified
-                        </span>
+                        {/* Payee identity: the raw recipient address only.
+                            Q402 does not verify who created a request, so no
+                            name or "verified" mark is shown here. */}
+                        <span style={{ fontFamily: "var(--q-font-mono)" }}>{short(req.recipient)}</span>
+                        <span className="q-spill">Unverified payee</span>
                         {/* Status spill */}
                         <span className={`q-spill${req.status === "paid" ? " ok" : req.status === "expired" ? " warn" : req.status === "cancelled" ? " err" : ""}`}>
                           <span className="q-spill-d" />
@@ -393,14 +399,21 @@ export default function PayRequestPage({ params }: { params: Promise<{ requestId
                       <div className="paycard-addr">
                         <button
                           onClick={() => copy("recipient", req.recipient)}
-                          style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontFamily: "inherit", fontSize: "inherit", padding: 0 }}
+                          style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontFamily: "inherit", fontSize: "inherit", padding: 0, textAlign: "left", wordBreak: "break-all" }}
                         >
-                          {short(req.recipient)}{" "}
+                          {req.recipient}{" "}
                           <span style={{ color: "var(--q-ink-40)", fontSize: 11 }}>{copied === "recipient" ? "copied" : "copy"}</span>
                         </button>
                       </div>
                     </div>
                   </div>
+
+                  {/* Sandbox requests are created with a test key and never move funds */}
+                  {req.sandbox && (
+                    <div className="sandbox-banner" role="note">
+                      Sandbox / test request, not a real payment
+                    </div>
+                  )}
 
                   {/* Amount */}
                   {(req.status === "open" || req.status === "paid") && (
@@ -434,7 +447,7 @@ export default function PayRequestPage({ params }: { params: Promise<{ requestId
                       </div>
                       <div className="brow">
                         <span>Network fee</span>
-                        <span className="brow-ok">$0.00 — covered by Q402</span>
+                        <span className="brow-ok">$0.00, covered by Q402</span>
                       </div>
                       <div className="brow strong">
                         <span>You pay</span>
@@ -539,48 +552,50 @@ export default function PayRequestPage({ params }: { params: Promise<{ requestId
 
                 {/* Aside */}
                 <div className="pay-aside">
-                  {/* Trust mini card */}
+                  {/* Recipient card: only fields from the request record itself */}
                   <div className="trust-mini">
                     <div className="trust-mini-label">Recipient</div>
                     <div className="trust-row">
-                      <span>Settlements</span>
-                      <span className="trust-val">1,204</span>
+                      <span>Address</span>
+                      <span className="trust-val" style={{ fontFamily: "var(--q-font-mono)" }}>{short(req.recipient)}</span>
                     </div>
                     <div className="trust-row">
-                      <span>Success rate</span>
-                      <span className="trust-val" style={{ color: "var(--q-ok)" }}>100%</span>
+                      <span>Identity</span>
+                      <span className="trust-val">Not verified</span>
                     </div>
                     <div className="trust-row">
-                      <span>First seen</span>
-                      <span className="trust-val">Mar 2024</span>
+                      <span>Network</span>
+                      <span className="trust-val">{chain?.name ?? req.chain}</span>
                     </div>
                     <div className="trust-row">
-                      <span>Chains</span>
-                      <span className="trust-val">4</span>
+                      <span>Mode</span>
+                      <span className="trust-val" style={req.sandbox ? { color: "var(--q-warn)" } : undefined}>
+                        {req.sandbox ? "Sandbox (test)" : "Live"}
+                      </span>
                     </div>
                     <Link href={`/trust/${req.recipient}`} className="trust-link">
-                      View full trust report →
+                      View address report →
                     </Link>
                   </div>
 
-                  {/* Assurance card */}
+                  {/* Payer caution card */}
                   <div className="assurance-card">
-                    <div className="assurance-title">How this stays safe</div>
+                    <div className="assurance-title">Before you pay</div>
                     <div className="assurance-row">
-                      <span className="assurance-icon">✓</span>
-                      <span>Non-custodial: funds go directly to the recipient — Q402 never holds them</span>
+                      <span className="assurance-icon" style={{ color: "var(--q-ink-55)" }}>•</span>
+                      <span>Q402 does not verify who created this request. Confirm the recipient address with the sender through a channel you already trust.</span>
                     </div>
                     <div className="assurance-row">
-                      <span className="assurance-icon">✓</span>
-                      <span>EIP-712 structured signing — you review what you&apos;re approving before it settles</span>
+                      <span className="assurance-icon" style={{ color: "var(--q-ink-55)" }}>•</span>
+                      <span>Payments go straight to the address above. Q402 never holds funds, and an on-chain payment cannot be reversed.</span>
                     </div>
                     <div className="assurance-row">
-                      <span className="assurance-icon">✓</span>
-                      <span>Gasless: network fees are covered by Q402 on your behalf, at no cost to you</span>
+                      <span className="assurance-icon" style={{ color: "var(--q-ink-55)" }}>•</span>
+                      <span>Check the amount and recipient in your wallet before you sign. If anything differs, do not sign.</span>
                     </div>
                     <div className="assurance-row">
-                      <span className="assurance-icon">✓</span>
-                      <span>Trust Receipt issued on-chain — independently verifiable proof of settlement</span>
+                      <span className="assurance-icon" style={{ color: "var(--q-ink-55)" }}>•</span>
+                      <span>Q402 will never ask for your seed phrase or private key.</span>
                     </div>
                   </div>
                 </div>

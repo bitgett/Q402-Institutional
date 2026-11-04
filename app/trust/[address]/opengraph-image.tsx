@@ -150,7 +150,7 @@ export default async function Image({
             All data sourced from public blockchains — no synthetic scores
           </span>
           <span style={{ color: "rgba(255,255,255,0.40)", fontSize: "18px", fontWeight: 500 }}>
-            q402.quack.ai
+            q402.quackai.ai
           </span>
         </div>
       </div>

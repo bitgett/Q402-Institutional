@@ -1,16 +1,52 @@
 import { ImageResponse } from "next/og";
+import { getPaymentRequest } from "@/app/lib/payment-request";
 
 export const runtime = "nodejs";
 export const alt = "Q402 Payment Request";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
+const CHAIN_LABELS: Record<string, string> = {
+  bnb:       "BNB Chain",
+  eth:       "Ethereum",
+  avax:      "Avalanche",
+  xlayer:    "X Layer",
+  stable:    "Stable",
+  mantle:    "Mantle",
+  injective: "Injective",
+  monad:     "Monad",
+  scroll:    "Scroll",
+  arbitrum:  "Arbitrum",
+  base:      "Base",
+  robinhood: "Robinhood Chain",
+};
+
+// The share card stays generic on purpose: it shows only what the request
+// record itself says (amount, token, chain, sandbox flag). It never shows a
+// payee name or a "verified" mark, because Q402 does not verify who created
+// a payment request.
 export default async function Image({
   params,
 }: {
   params: Promise<{ requestId: string }>;
 }) {
-  void params;
+  const { requestId } = await params;
+
+  let amount: string | null = null;
+  let token: string | null = null;
+  let chainLabel: string | null = null;
+  let sandbox = false;
+  try {
+    const req = await getPaymentRequest(requestId);
+    if (req) {
+      amount = req.amount;
+      token = req.token;
+      chainLabel = CHAIN_LABELS[req.chain] ?? req.chain;
+      sandbox = req.sandbox;
+    }
+  } catch {
+    // KV unavailable: fall back to the generic card below.
+  }
 
   return new ImageResponse(
     (
@@ -67,72 +103,74 @@ export default async function Image({
           </span>
         </div>
 
-        {/* Middle: amount with yellow swipe (SINGLE focal), recipient, chain */}
+        {/* Middle: amount (if known), chain, sandbox label */}
         <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-          {/* Amount — yellow swipe = SINGLE yellow focal */}
-          <div style={{ display: "flex", alignItems: "baseline", gap: "16px" }}>
-            <span style={{ position: "relative", display: "flex", alignItems: "baseline" }}>
-              <span style={{
-                position: "absolute",
-                left: 0, right: 0, bottom: "0.05em",
-                height: "0.17em", background: "#FFDA00",
-                zIndex: 0, borderRadius: "2px",
-              }} />
-              <span style={{
-                position: "relative", zIndex: 1,
-                fontSize: "96px", fontWeight: 800,
-                letterSpacing: "-4px", color: "#FFFFFF", lineHeight: 1,
-              }}>
-                $49.00
+          {amount && token ? (
+            <div style={{ display: "flex", alignItems: "baseline", gap: "16px" }}>
+              <span style={{ position: "relative", display: "flex", alignItems: "baseline" }}>
+                <span style={{
+                  position: "absolute",
+                  left: 0, right: 0, bottom: "0.05em",
+                  height: "0.17em", background: "#FFDA00",
+                  zIndex: 0, borderRadius: "2px",
+                }} />
+                <span style={{
+                  position: "relative", zIndex: 1,
+                  fontSize: "96px", fontWeight: 800,
+                  letterSpacing: "-4px", color: "#FFFFFF", lineHeight: 1,
+                }}>
+                  {amount}
+                </span>
               </span>
-            </span>
-            <span style={{ fontSize: "36px", fontWeight: 600, color: "rgba(255,255,255,0.55)", letterSpacing: "-1px" }}>
-              USDC
-            </span>
-          </div>
-
-          {/* Recipient + verified badge (white, NOT yellow) */}
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <span style={{ fontSize: "26px", fontWeight: 700, color: "rgba(255,255,255,0.85)" }}>
-              Pay Northwind Studio
-            </span>
-            <div style={{
-              display: "flex", alignItems: "center", gap: "5px",
-              background: "rgba(255,255,255,0.12)",
-              border: "1px solid rgba(255,255,255,0.20)",
-              borderRadius: "999px",
-              padding: "4px 12px",
-              fontSize: "13px",
-              fontWeight: 700,
-              color: "rgba(255,255,255,0.85)",
-            }}>
-              <span>✓</span>
-              <span>Verified</span>
+              <span style={{ fontSize: "36px", fontWeight: 600, color: "rgba(255,255,255,0.55)", letterSpacing: "-1px" }}>
+                {token}
+              </span>
             </div>
-          </div>
+          ) : (
+            <span style={{ fontSize: "64px", fontWeight: 800, letterSpacing: "-2px", color: "#FFFFFF", lineHeight: 1 }}>
+              Payment request
+            </span>
+          )}
 
-          {/* Chain pill */}
-          <div style={{
-            display: "flex", alignItems: "center", gap: "8px",
-            background: "rgba(255,255,255,0.08)",
-            border: "1px solid rgba(255,255,255,0.14)",
-            borderRadius: "999px",
-            padding: "6px 14px",
-            fontSize: "14px",
-            fontWeight: 600,
-            color: "rgba(255,255,255,0.70)",
-          }}>
-            Base
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            {chainLabel && (
+              <div style={{
+                display: "flex", alignItems: "center", gap: "8px",
+                background: "rgba(255,255,255,0.08)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                borderRadius: "999px",
+                padding: "6px 14px",
+                fontSize: "14px",
+                fontWeight: 600,
+                color: "rgba(255,255,255,0.70)",
+              }}>
+                {chainLabel}
+              </div>
+            )}
+            {sandbox && (
+              <div style={{
+                display: "flex", alignItems: "center",
+                background: "rgba(255,170,0,0.16)",
+                border: "1px solid rgba(255,170,0,0.45)",
+                borderRadius: "999px",
+                padding: "6px 14px",
+                fontSize: "14px",
+                fontWeight: 700,
+                color: "#FFC24D",
+              }}>
+                Sandbox test request, not a real payment
+              </div>
+            )}
           </div>
         </div>
 
         {/* Bottom: assurance text + URL */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span style={{ fontSize: "15px", color: "rgba(255,255,255,0.40)", letterSpacing: "-0.2px" }}>
-            Non-custodial · settles directly to the recipient
+            Payee identity is not verified by Q402
           </span>
           <span style={{ color: "rgba(255,255,255,0.40)", fontSize: "18px", fontWeight: 500 }}>
-            q402.quack.ai
+            q402.quackai.ai
           </span>
         </div>
       </div>

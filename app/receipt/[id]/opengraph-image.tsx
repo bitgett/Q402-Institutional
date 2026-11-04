@@ -5,7 +5,7 @@ import { getReceipt, publicView } from "@/app/lib/receipt";
 // the KV import. Also avoids the 1MB Edge bundle limit.
 export const runtime = "nodejs";
 
-export const alt          = "Q402 Trust Receipt — verified settlement";
+export const alt          = "Q402 Trust Receipt";
 export const size         = { width: 1200, height: 630 };
 export const contentType  = "image/png";
 
@@ -163,7 +163,7 @@ export default async function OgImage({
             Cryptographically signed · independently verifiable
           </span>
           <span style={{ color: "rgba(255,255,255,0.40)", fontSize: "18px", fontWeight: 500 }}>
-            q402.quack.ai
+            q402.quackai.ai
           </span>
         </div>
       </div>

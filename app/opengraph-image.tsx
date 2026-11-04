@@ -152,7 +152,7 @@ export default async function Image() {
             ))}
           </div>
           <span style={{ color: "rgba(255,255,255,0.40)", fontSize: "18px", fontWeight: 500 }}>
-            q402.quack.ai
+            q402.quackai.ai
           </span>
         </div>
       </div>
