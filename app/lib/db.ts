@@ -661,6 +661,12 @@ async function emitGasDriftAlert(
     const dedupKey = `gas_drift_alert:${address}:${drifting.map(d => d.chain).sort().join(",")}`;
     const fresh = await kv.set(dedupKey, "1", { nx: true, ex: 3600 });
     if (!fresh) return;
+    // Only re-alert when the deficit actually moves. An unchanged deficit
+    // (the chain's relays are blocked once it clamps to 0) used to re-page
+    // every hour forever on any read of the account's balance. 30d TTL.
+    const deficitKey = `${dedupKey}:${drifting.map(d => `${d.chain}=${d.balance.toFixed(8)}`).sort().join(",")}`;
+    const newDeficit = await kv.set(deficitKey, "1", { nx: true, ex: 30 * 24 * 3600 });
+    if (!newDeficit) return;
     await sendOpsAlert(lines, "warn");
   } catch {
     /* never throw out of a balance read */

@@ -81,6 +81,22 @@ describe("getGasBalance — negative drift alert", () => {
     expect(dbSrc).toMatch(/nx:\s*true/);
   });
 
+  it("does not re-alert an unchanged deficit (keyed on the per-chain balance, 30d TTL)", () => {
+    const helperFn = dbSrc.match(/async function emitGasDriftAlert[\s\S]+?^\}/m);
+    expect(helperFn).toBeTruthy();
+    const body = helperFn![0];
+    expect(body).toMatch(/deficitKey\s*=\s*`\$\{dedupKey\}:\$\{drifting\.map\([\s\S]*?d\.balance\.toFixed\(8\)/);
+    expect(body).toMatch(/ex:\s*30\s*\*\s*24\s*\*\s*3600/);
+    // The hourly throttle is checked first, so a new deficit held back by
+    // it is not marked as seen and still alerts once the hour is up.
+    const throttleIdx = body.indexOf("ex: 3600");
+    const deficitIdx  = body.indexOf("const newDeficit");
+    const sendIdx     = body.indexOf("sendOpsAlert(");
+    expect(throttleIdx).toBeGreaterThan(0);
+    expect(throttleIdx).toBeLessThan(deficitIdx);
+    expect(deficitIdx).toBeLessThan(sendIdx);
+  });
+
   it("alert path never throws out of getGasBalance (the read must not fail)", () => {
     // emitGasDriftAlert wraps everything in try/catch. getGasBalance only
     // void-fires it.
