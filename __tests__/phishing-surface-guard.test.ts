@@ -5,7 +5,7 @@
  * could read as phishing:
  *   - shareable pay / trust / receipt pages must not show a hardcoded
  *     payee name, a "Verified" mark, or invented trust stats
- *   - those pages must be noindex and disallowed in robots
+ *   - those pages must be noindex and stay crawlable (so Google sees the tag)
  *   - OG cards must print the real domain (q402.quackai.ai)
  *   - the ended event promo stays off and the wallet mock is not served
  */
@@ -67,13 +67,13 @@ describe("noindex + robots", () => {
     expect(read("app/receipt/[id]/page.tsx")).toMatch(/robots:\s*\{\s*index:\s*false,\s*follow:\s*false/);
   });
 
-  it("robots.txt disallows the per-user and API surfaces and has no sitemap", () => {
+  it("robots.txt skips API surfaces but keeps noindex pages crawlable, no sitemap", () => {
     const r = robots();
     const rules = Array.isArray(r.rules) ? r.rules[0] : r.rules;
     expect(rules.allow).toBe("/");
-    expect(rules.disallow).toEqual(
-      expect.arrayContaining(["/pay/", "/trust/", "/receipt/", "/api/", "/x402/", "/dashboard"]),
-    );
+    expect(rules.disallow).toEqual(expect.arrayContaining(["/api/", "/x402/", "/dashboard"]));
+    // Blocking these would hide their noindex tag from Google
+    for (const p of ["/pay/", "/trust/", "/receipt/"]) expect(rules.disallow).not.toContain(p);
     expect(r.sitemap).toBeUndefined();
   });
 });
