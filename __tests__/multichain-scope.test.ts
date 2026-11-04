@@ -115,8 +115,8 @@ beforeEach(() => {
 // vary the one or two fields under inspection without re-typing the rest.
 function makeSub(overrides: Partial<Subscription> = {}): Subscription {
   return {
-    apiKey: "q402_live_abcdef000000000000000000000000000000000000000000",
-    sandboxApiKey: "q402_test_abcdef000000000000000000000000000000000000000000",
+    apiKey: "q402_live_fixture10000000000000000000000000000000000000000",
+    sandboxApiKey: "q402_test_fixture30000000000000000000000000000000000000000",
     plan: "starter",
     paidAt: "2026-05-19T17:12:12.000Z",
     amountUSD: 29,
@@ -193,8 +193,8 @@ describe("hasMultichainScope — access axis predicate", () => {
       paidAt: "2026-05-19T17:14:23.134Z",
       amountUSD: 0,
       txHash: "trial",
-      trialApiKey: "q402_live_71f63415d826239c69902a6441bcb99a1ebea6df2d126413",
-      trialSandboxApiKey: "q402_test_535468012b77ed22346876778450ad211df5183b72af2a1e",
+      trialApiKey: "q402_live_fixture00000000000000000000000000000000000000000",
+      trialSandboxApiKey: "q402_test_fixture20000000000000000000000000000000000000000",
       trialQuotaBonus: 2000,
       paidQuotaBonus: undefined,
       quotaBonus: 2000,
