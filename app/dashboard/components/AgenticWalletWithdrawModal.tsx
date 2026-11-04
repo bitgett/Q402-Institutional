@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ethers } from "ethers";
 import { getAuthCreds } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import type { ChainKey } from "@/app/lib/relayer";
 import { ModalShell, AlertBox, MonoAddr, GOLD } from "./modal-kit";
 import { WithdrawGlyph } from "./action-icons";
@@ -137,12 +138,10 @@ export function AgenticWalletWithdrawModal({
       }
       const qs = new URLSearchParams({
         address: ownerAddress,
-        nonce: auth.nonce,
-        sig: auth.signature,
         walletId,
         force: "1",
       }).toString();
-      const res = await fetch(`/api/wallet/agentic/balance?${qs}`);
+      const res = await fetch(`/api/wallet/agentic/balance?${qs}`, { headers: authHeaders(auth) });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         setError(data.error ?? `Balance fetch failed (HTTP ${res.status}).`);

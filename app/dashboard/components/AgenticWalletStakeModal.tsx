@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getActionAuth, clearAuthCache, getAuthCreds } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { ModalShell, Field, Segmented, PrimaryCTA, AlertBox, inputStyle } from "./modal-kit";
 
 const TIERS = [
@@ -85,8 +86,8 @@ export function AgenticWalletStakeModal({
     try {
       const auth = await getAuthCreds(ownerAddress, signMessage);
       if (!auth.ok) return;
-      const qs = new URLSearchParams({ address: ownerAddress, nonce: auth.nonce, sig: auth.signature, walletId }).toString();
-      const res = await fetch(`/api/wallet/agentic/stake/positions?${qs}`);
+      const qs = new URLSearchParams({ address: ownerAddress, walletId }).toString();
+      const res = await fetch(`/api/wallet/agentic/stake/positions?${qs}`, { headers: authHeaders(auth) });
       if (res.ok) setPos((await res.json()) as PositionsResp);
     } catch {
       /* positions are best-effort; the form still works without them */

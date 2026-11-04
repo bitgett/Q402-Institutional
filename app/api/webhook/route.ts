@@ -6,11 +6,13 @@ import {
   getWebhookDeliveries,
 } from "@/app/lib/db";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { validateWebhookUrl } from "@/app/lib/webhook-validator";
 
 /**
- * GET /api/webhook?address=0x...&nonce=xxx&sig=0x...
+ * GET /api/webhook?address=0x...
+ *     headers: x-q402-nonce, x-q402-signature (see app/lib/auth-proof.ts)
  * Returns current webhook config (URL only, not secret).
  * nonce obtained from GET /api/auth/nonce?address={addr}
  */
@@ -21,8 +23,7 @@ export async function GET(req: NextRequest) {
   }
 
   const address = req.nextUrl.searchParams.get("address");
-  const nonce   = req.nextUrl.searchParams.get("nonce");
-  const sig     = req.nextUrl.searchParams.get("sig");
+  const { nonce, signature: sig } = readAuthProof(req);
 
   const authResult = await requireAuth(address, nonce, sig);
   if (typeof authResult !== "string") {

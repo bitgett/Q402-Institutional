@@ -43,6 +43,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { explorerTxUrl, explorerLabel } from "@/app/lib/eip7702";
 import type { ChainKey } from "@/app/lib/relayer";
 import { V2AccentScope, displayFont, shortAddr } from "../primitives";
@@ -544,7 +545,8 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
     const auth = await getAuthCreds(ownerAddress, signMessage);
     if (!auth.ok) return;
     const res = await fetch(
-      `/api/transactions?address=${ownerAddress}&nonce=${encodeURIComponent(auth.nonce)}&sig=${encodeURIComponent(auth.signature)}`,
+      `/api/transactions?address=${ownerAddress}`,
+      { headers: authHeaders(auth) },
     );
     if (res.status === 401) {
       const d = await res.json();
@@ -573,9 +575,7 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
     async function fetchRecords(path: string): Promise<unknown[]> {
       const url = new URL(path, window.location.origin);
       url.searchParams.set("address", owner);
-      url.searchParams.set("nonce", creds.nonce);
-      url.searchParams.set("signature", creds.signature);
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: authHeaders(creds) });
       if (res.status === 401) {
         const d = await res.json().catch(() => null);
         if (d?.code === "NONCE_EXPIRED") clearAuthCache(owner);
@@ -621,10 +621,8 @@ function ActivityViewInner({ ownerAddress, signMessage, scope, custodial }: Acti
     if (!auth.ok) return;
     const qs = new URLSearchParams({
       address: ownerAddress,
-      nonce: auth.nonce,
-      sig: auth.signature,
     }).toString();
-    const res = await fetch(`/api/wallet/agentic?${qs}`);
+    const res = await fetch(`/api/wallet/agentic?${qs}`, { headers: authHeaders(auth) });
     if (res.status === 401) {
       const d = await res.json().catch(() => null);
       if (d?.code === "NONCE_EXPIRED") clearAuthCache(ownerAddress);

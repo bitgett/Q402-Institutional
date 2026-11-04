@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ethers } from "ethers";
 import { getAuthCreds, getActionAuth } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { canonicalHookConfig } from "@/app/lib/hooks/canonical";
 import type { WalletHookConfig } from "@/app/lib/hooks/types";
 import { useModalEscape } from "./useModalEscape";
@@ -81,8 +82,8 @@ export function AgenticWalletHooksModal({ ownerAddress, walletId, signMessage, o
       try {
         const creds = await getAuthCreds(ownerAddress, signMessage);
         if (!creds.ok) { if (!cancelled) { setError("Sign in to load hook config."); setLoading(false); } return; }
-        const qs = new URLSearchParams({ walletId, address: ownerAddress, nonce: creds.nonce, signature: creds.signature });
-        const res = await fetch(`/api/wallet/agentic/hooks?${qs.toString()}`);
+        const qs = new URLSearchParams({ walletId, address: ownerAddress });
+        const res = await fetch(`/api/wallet/agentic/hooks?${qs.toString()}`, { headers: authHeaders(creds) });
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (res.ok) {

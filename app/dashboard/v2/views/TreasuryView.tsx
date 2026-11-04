@@ -62,6 +62,7 @@ import { v2, glass, subCard, fs } from "../theme";
 import type { Scope } from "../theme";
 import { ChainIcon, TokenIcon, Q402Mark, GasTankIcon, CheckIcon } from "../logos";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { GASTANK_ADDRESS } from "@/app/lib/wallets";
 import { useIsMobile } from "@/app/lib/use-is-mobile";
 import {
@@ -215,9 +216,9 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
     async (addr: string) => {
       const auth = await getAuthCreds(addr, signMessage);
       if (!auth.ok) return;
-      const qs = new URLSearchParams({ address: addr, nonce: auth.nonce, sig: auth.signature }).toString();
+      const qs = new URLSearchParams({ address: addr }).toString();
       try {
-        const res = await fetch(`/api/gas-tank/user-balance?${qs}`);
+        const res = await fetch(`/api/gas-tank/user-balance?${qs}`, { headers: authHeaders(auth) });
         const data = await res.json();
         if (res.status === 401 && data.code === "NONCE_EXPIRED") {
           clearAuthCache(addr);
@@ -279,9 +280,9 @@ export function TreasuryView({ ownerAddress, signMessage, scope }: TreasuryViewP
     void (async () => {
       const auth = await getAuthCreds(addr, signMessage);
       if (!auth.ok) return;
-      const qs = new URLSearchParams({ address: addr, nonce: auth.nonce, sig: auth.signature }).toString();
+      const qs = new URLSearchParams({ address: addr }).toString();
       try {
-        const res = await fetch(`/api/wallet/agentic?${qs}`);
+        const res = await fetch(`/api/wallet/agentic?${qs}`, { headers: authHeaders(auth) });
         const data = await res.json();
         if (res.status === 401 && data.code === "NONCE_EXPIRED") {
           clearAuthCache(addr);

@@ -23,6 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { AgenticWalletSendModal } from "./AgenticWalletSendModal";
 import { AgenticWalletBatchModal } from "./AgenticWalletBatchModal";
 import { AgenticWalletLimitsModal } from "./AgenticWalletLimitsModal";
@@ -183,12 +184,10 @@ export function AgenticWalletCard({
       if (!auth.ok) return;
       const qs = new URLSearchParams({
         address,
-        nonce: auth.nonce,
-        sig: auth.signature,
         walletId: wallet.walletId,
         ...(force ? { force: "1" } : {}),
       }).toString();
-      const res = await fetch(`/api/wallet/agentic/balance?${qs}`);
+      const res = await fetch(`/api/wallet/agentic/balance?${qs}`, { headers: authHeaders(auth) });
       if (res.status === 401) {
         // Session sig expired — wipe the cached nonce so the next call
         // mints a fresh one instead of silently re-using the stale

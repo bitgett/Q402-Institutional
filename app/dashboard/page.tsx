@@ -39,6 +39,7 @@ import {
   type DashboardIdentityValue,
 } from "./v2/identity-context";
 import { getAuthCreds, clearAuthCache, getActionAuth } from "../lib/auth-client";
+import { authHeaders } from "../lib/auth-headers";
 import { TRIAL_CREDITS } from "../lib/feature-flags";
 import { getTrialChainLabel, getTrialChainSentence } from "../lib/trial-chain-label";
 import { custodialOnboardingEnabled } from "../lib/custodial-flags";
@@ -371,8 +372,8 @@ export default function DashboardPage() {
       if (!auth.ok || cancelled) return;
       const { nonce, signature } = auth;
       try {
-        const qs  = new URLSearchParams({ address: addr, nonce, sig: signature }).toString();
-        const res = await fetch(`/api/usage-alert?${qs}`);
+        const qs  = new URLSearchParams({ address: addr }).toString();
+        const res = await fetch(`/api/usage-alert?${qs}`, { headers: authHeaders({ nonce, signature }) });
         const d   = await res.json();
         if (cancelled) return;
         if (res.status === 401 && d.code === "NONCE_EXPIRED") { clearAuthCache(addr); return; }
@@ -1061,8 +1062,8 @@ export default function DashboardPage() {
     const { nonce, signature } = auth;
     setAlertDeleting(true);
     try {
-      const qs = new URLSearchParams({ address, nonce, sig: signature }).toString();
-      const res = await fetch(`/api/usage-alert?${qs}`, { method: "DELETE" });
+      const qs = new URLSearchParams({ address }).toString();
+      const res = await fetch(`/api/usage-alert?${qs}`, { method: "DELETE", headers: authHeaders({ nonce, signature }) });
       const data = await res.json();
       if (res.status === 401 && data.code === "NONCE_EXPIRED") { clearAuthCache(address); return; }
       if (!res.ok) return;

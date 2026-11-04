@@ -24,6 +24,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireAuth, requireIntentAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getActiveAgenticWallet } from "@/app/lib/agentic-wallet";
 import { getSubscription, hasMultichainScope } from "@/app/lib/db";
@@ -96,10 +97,11 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<NextResponse
   // Session sig auth (matches the rest of the agentic GETs). The owner
   // address derived from the signature must match the wallet's owner;
   // we look up the wallet record and compare.
+  const proof = readAuthProof(req);
   const authResult = await requireAuth(
     req.nextUrl.searchParams.get("address"),
-    req.nextUrl.searchParams.get("nonce"),
-    req.nextUrl.searchParams.get("sig"),
+    proof.nonce,
+    proof.signature,
   );
   if (typeof authResult !== "string") {
     return NextResponse.json(

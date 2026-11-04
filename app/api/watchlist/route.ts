@@ -12,6 +12,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { listWatchlist, addToWatchlist } from "@/app/lib/watchlist-db";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +20,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const rawAddress = url.searchParams.get("address");
-  const rawNonce   = url.searchParams.get("nonce");
-  const rawSig     = url.searchParams.get("signature");
+  const { nonce: rawNonce, signature: rawSig } = readAuthProof(req);
 
   const auth = await requireAuth(rawAddress, rawNonce, rawSig);
   if (typeof auth !== "string") {

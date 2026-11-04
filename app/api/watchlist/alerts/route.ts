@@ -5,21 +5,23 @@
  * v1 supports email and webhook channels only (AC-A6).
  * Auth: nonce-based wallet signature.
  *
- * GET  query: ?address=&nonce=&signature=
+ * GET  query: ?address=  (nonce/signature in x-q402-nonce / x-q402-signature headers)
  * POST body:  { owner, nonce, signature, email, webhookUrl, enabled }
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { getAlertConfig, saveAlertConfig } from "@/app/lib/watchlist-db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
+  const proof = readAuthProof(req);
   const auth = await requireAuth(
     url.searchParams.get("address"),
-    url.searchParams.get("nonce"),
-    url.searchParams.get("signature"),
+    proof.nonce,
+    proof.signature,
   );
   if (typeof auth !== "string") {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

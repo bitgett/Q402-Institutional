@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGasBalance, getGasDeposits, getLinkBalance, getLinkDeposits } from "@/app/lib/db";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 
 /**
- * GET /api/gas-tank/user-balance?address=0x...&nonce=xxx&sig=0x...
+ * GET /api/gas-tank/user-balance?address=0x...
+ *     headers: x-q402-nonce, x-q402-signature (see app/lib/auth-proof.ts)
  *
  * Returns the caller's gas-tank balances and deposit history.
  *
@@ -23,8 +25,7 @@ export async function GET(req: NextRequest) {
   }
 
   const address = req.nextUrl.searchParams.get("address");
-  const nonce   = req.nextUrl.searchParams.get("nonce");
-  const sig     = req.nextUrl.searchParams.get("sig");
+  const { nonce, signature: sig } = readAuthProof(req);
 
   const authResult = await requireAuth(address, nonce, sig);
   if (typeof authResult !== "string") {

@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { AgenticWalletCard } from "./AgenticWalletCard";
 import { AgenticWalletPreview } from "./AgenticWalletPreview";
 import { AgenticWalletFooter } from "./AgenticWalletFooter";
@@ -115,9 +116,9 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
       setWallets([]);
       return null;
     }
-    const qs = new URLSearchParams({ address, nonce: auth.nonce, sig: auth.signature }).toString();
+    const qs = new URLSearchParams({ address }).toString();
     try {
-      const res = await fetch(`/api/wallet/agentic?${qs}`);
+      const res = await fetch(`/api/wallet/agentic?${qs}`, { headers: authHeaders(auth) });
       const data = await res.json();
       if (res.status === 401 && data.code === "NONCE_EXPIRED") {
         clearAuthCache(address);

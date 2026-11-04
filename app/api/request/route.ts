@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { getApiKeyRecord } from "@/app/lib/db";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { AGENTIC_CHAINS, type AgenticChainKey } from "@/app/lib/agentic-wallet-sign";
@@ -16,8 +17,8 @@ import {
  *         (dashboard owner). Publishing an intent moves no funds, so the
  *         low-friction apiKey path is allowed. A sandbox key (`q402_test_`)
  *         marks the request `sandbox:true` so it settles in mock mode.
- *   GET   list the authed owner's requests. Session-sig via query params
- *         (?address=&nonce=&sig=), mirroring /api/transactions.
+ *   GET   list the authed owner's requests. ?address= in the URL, session-sig
+ *         in x-q402-nonce / x-q402-signature headers, mirroring /api/transactions.
  */
 
 export const runtime = "nodejs";
@@ -153,8 +154,7 @@ export async function GET(req: NextRequest) {
   }
 
   const address = req.nextUrl.searchParams.get("address");
-  const nonce = req.nextUrl.searchParams.get("nonce");
-  const signature = req.nextUrl.searchParams.get("sig");
+  const { nonce, signature } = readAuthProof(req);
 
   const authed = await requireAuth(address, nonce, signature);
   if (typeof authed !== "string") {

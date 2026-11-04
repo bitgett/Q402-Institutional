@@ -20,6 +20,7 @@ import { displayFont, shortAddr } from "../primitives";
 import { explorerTxUrl, explorerLabel } from "@/app/lib/eip7702";
 import type { ChainKey } from "@/app/lib/relayer";
 import { getAuthCreds, clearAuthCache } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 
 interface PublicRequest {
   id: string;
@@ -110,9 +111,8 @@ export function RequestsList({ ownerAddress, signMessage }: RequestsListProps) {
           setLoading(false);
           return;
         }
-        const url = (a: { nonce: string; signature: string }) =>
-          `/api/request?address=${ownerAddress}&nonce=${encodeURIComponent(a.nonce)}&sig=${encodeURIComponent(a.signature)}&limit=${PAGE_SIZE}&offset=${pageOffset}`;
-        let res = await fetch(url(auth));
+        const url = `/api/request?address=${ownerAddress}&limit=${PAGE_SIZE}&offset=${pageOffset}`;
+        let res = await fetch(url, { headers: authHeaders(auth) });
         if (res.status === 401) {
           clearAuthCache(ownerAddress);
           auth = await getAuthCreds(ownerAddress, signMessage);
@@ -120,7 +120,7 @@ export function RequestsList({ ownerAddress, signMessage }: RequestsListProps) {
             setLoading(false);
             return;
           }
-          res = await fetch(url(auth));
+          res = await fetch(url, { headers: authHeaders(auth) });
         }
         if (!res.ok) {
           setLoadError("Could not load requests.");

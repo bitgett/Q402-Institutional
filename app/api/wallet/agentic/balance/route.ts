@@ -16,6 +16,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { kv } from "@vercel/kv";
 
 import { requireAuth } from "@/app/lib/auth";
+import { readAuthProof } from "@/app/lib/auth-proof";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getActiveAgenticWallet, resolveWallet } from "@/app/lib/agentic-wallet";
 import {
@@ -38,8 +39,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   const url = new URL(req.url);
   const address = url.searchParams.get("address");
-  const nonce = url.searchParams.get("nonce");
-  const sig = url.searchParams.get("sig");
+  const { nonce, signature: sig } = readAuthProof(req);
   const walletIdParam = url.searchParams.get("walletId");
   const force = url.searchParams.get("force") === "1";
 

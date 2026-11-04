@@ -20,6 +20,7 @@ import { useWallet } from "@/app/context/WalletContext";
 import { v2, fs } from "../theme";
 import { displayFont, shortAddr } from "../primitives";
 import { getAuthCreds, clearAuthCache, getActionAuth } from "@/app/lib/auth-client";
+import { authHeaders } from "@/app/lib/auth-headers";
 import { getEscrowInfo, buildEscrowActionTypedData, randomEscrowNonce } from "@/app/lib/escrow-sign";
 import { getEscrowChains, type ChainMeta } from "@/app/lib/escrow-chains-client";
 
@@ -145,14 +146,13 @@ export function EscrowList({ ownerAddress, signMessage, refreshKey, onCreate, fi
       try {
         let auth = await getAuthCreds(ownerAddress, signMessage);
         if (!auth.ok) { setLoading(false); return; }
-        const url = (a: { nonce: string; signature: string }) =>
-          `/api/escrow?address=${ownerAddress}&nonce=${encodeURIComponent(a.nonce)}&sig=${encodeURIComponent(a.signature)}&limit=${PAGE_SIZE}&offset=${pageOffset}`;
-        let res = await fetch(url(auth));
+        const url = `/api/escrow?address=${ownerAddress}&limit=${PAGE_SIZE}&offset=${pageOffset}`;
+        let res = await fetch(url, { headers: authHeaders(auth) });
         if (res.status === 401) {
           clearAuthCache(ownerAddress);
           auth = await getAuthCreds(ownerAddress, signMessage);
           if (!auth.ok) { setLoading(false); return; }
-          res = await fetch(url(auth));
+          res = await fetch(url, { headers: authHeaders(auth) });
         }
         if (!res.ok) { setLoadError("Could not load escrows."); setLoading(false); return; }
         const data = (await res.json()) as { escrows: PublicEscrow[]; hasMore?: boolean };
