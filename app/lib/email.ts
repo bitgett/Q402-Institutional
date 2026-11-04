@@ -16,6 +16,12 @@
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
+/** Escape text for the HTML part of an email (the plain-text part stays raw). */
+function esc(s: unknown): string {
+  return String(s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c] as string);
+}
+
 export async function sendEmail(opts: {
   to:      string;
   subject: string;
@@ -95,17 +101,17 @@ export function renderUsageAlertHtml(opts: {
     Your TX credit balance has dropped below ${opts.threshold}%.
   </p>
   <table style="border-collapse:collapse;font-size:13px;color:#333;margin-bottom:20px;">
-    <tr><td style="padding:4px 12px 4px 0;color:#888;">Wallet</td><td style="font-family:monospace;">${opts.address}</td></tr>
+    <tr><td style="padding:4px 12px 4px 0;color:#888;">Wallet</td><td style="font-family:monospace;">${esc(opts.address)}</td></tr>
     <tr><td style="padding:4px 12px 4px 0;color:#888;">Remaining</td><td><strong>${opts.remainingTxs.toLocaleString()}</strong> of ${opts.totalTxs.toLocaleString()} (${pct}%)</td></tr>
   </table>
   <p style="font-size:14px;margin:0 0 20px;">
     Relay calls will be suspended once your credits reach zero. Top up to keep traffic flowing:
   </p>
   <p>
-    <a href="${opts.paymentUrl}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Top up credits →</a>
+    <a href="${esc(opts.paymentUrl)}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Top up credits →</a>
   </p>
   <p style="font-size:12px;color:#888;margin-top:24px;">
-    Dashboard: <a href="${opts.dashboardUrl}" style="color:#888;">${opts.dashboardUrl}</a><br/>
+    Dashboard: <a href="${esc(opts.dashboardUrl)}" style="color:#888;">${esc(opts.dashboardUrl)}</a><br/>
     To stop receiving these emails, remove your alert email in the dashboard.
   </p>
 </div>
@@ -157,13 +163,13 @@ export function renderTrialExpiryHtml(opts: {
     ${urgent ? "Your trial ends tomorrow" : `${opts.daysLeft} days left on your free trial`}
   </h2>
   <p style="font-size:14px;color:#555;margin:0 0 16px;">
-    Your Q402 free trial expires on <strong>${expiryLine}</strong>. Upgrade to a paid plan to keep your live API key + gasless transactions running without interruption.
+    Your Q402 free trial expires on <strong>${esc(expiryLine)}</strong>. Upgrade to a paid plan to keep your live API key + gasless transactions running without interruption.
   </p>
   <p>
-    <a href="${opts.paymentUrl}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Upgrade now →</a>
+    <a href="${esc(opts.paymentUrl)}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Upgrade now →</a>
   </p>
   <p style="font-size:12px;color:#888;margin-top:24px;">
-    Dashboard: <a href="${opts.dashboardUrl}" style="color:#888;">${opts.dashboardUrl}</a><br/>
+    Dashboard: <a href="${esc(opts.dashboardUrl)}" style="color:#888;">${esc(opts.dashboardUrl)}</a><br/>
     If you don't upgrade, your trial API key will simply stop signing on the expiry date — no charges, no surprises.
   </p>
 </div>
@@ -203,15 +209,15 @@ export function renderMagicLinkHtml(opts: {
 <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1a1a1a;max-width:560px;margin:0 auto;padding:24px;">
   <h2 style="font-size:18px;margin:0 0 8px;">Confirm your email</h2>
   <p style="font-size:14px;color:#555;margin:0 0 16px;">
-    Click the button below to confirm <strong>${opts.email}</strong> as your Q402 contact address.
+    Click the button below to confirm <strong>${esc(opts.email)}</strong> as your Q402 contact address.
     The link expires in ${opts.ttlMinutes} minutes and can only be used once.
   </p>
   <p>
-    <a href="${opts.magicLinkUrl}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Confirm email →</a>
+    <a href="${esc(opts.magicLinkUrl)}" style="background:#FFDA00;color:#0d1422;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Confirm email →</a>
   </p>
   <p style="font-size:12px;color:#888;margin-top:24px;">
     If the button doesn't work, copy this URL into your browser:<br/>
-    <span style="font-family:monospace;font-size:11px;word-break:break-all;">${opts.magicLinkUrl}</span>
+    <span style="font-family:monospace;font-size:11px;word-break:break-all;">${esc(opts.magicLinkUrl)}</span>
   </p>
   <p style="font-size:12px;color:#888;margin-top:16px;">
     If you didn't request this email, you can safely ignore it — no account was created and no further messages will be sent to this address.

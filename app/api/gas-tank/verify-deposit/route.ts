@@ -42,6 +42,14 @@ async function verifyByTxHash(
   }
   if (tx.value === 0n) return { ok: false, reason: "Transaction has zero value" };
 
+  // A mined TX can still have reverted (e.g. if the tank address ever gets
+  // code via EIP-7702); only a successful receipt means the value moved.
+  const receipt = await Promise.race([
+    provider.getTransactionReceipt(txHash),
+    new Promise<never>((_, r) => setTimeout(() => r(new Error("timeout")), 8000)),
+  ]);
+  if (!receipt || receipt.status !== 1) return { ok: false, reason: "Transaction did not succeed on-chain" };
+
   return { ok: true, amount: parseFloat(ethers.formatEther(tx.value)) };
 }
 

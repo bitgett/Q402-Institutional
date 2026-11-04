@@ -29,6 +29,11 @@ export default function VisualizationPage() {
         title="Q402 Settlement Activity"
         className="h-full w-full border-0"
         allow="fullscreen"
+        // Third-party host (Render): it may run scripts and open explorer links
+        // in a new tab, but it can never navigate this page, submit forms or
+        // raise dialogs on our domain.
+        sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        referrerPolicy="no-referrer"
       />
     </div>
   );

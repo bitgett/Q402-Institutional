@@ -894,7 +894,9 @@ Q402_TRIAL_API_KEY=          # Free Trial, ${getTrialChainSentence()} (from /eve
 Q402_MULTICHAIN_API_KEY=     # Paid Multichain, all 12 chains (from /payment)
 
 # ── Signing path — pick ONE of Mode A / B / C ──
-# Mode A: your MetaMask EOA's hex private key
+# Mode A: private key of a separate hot wallet you fund just for the agent.
+#   Not your main wallet. It stays in this local file; never paste a key
+#   into any website (Q402 will never ask for one).
 Q402_PRIVATE_KEY=
 # Mode B: exported Agent Wallet pk from dashboard (keeps MetaMask untouched)
 Q402_AGENTIC_PRIVATE_KEY=
