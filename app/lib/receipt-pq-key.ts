@@ -30,7 +30,8 @@ export const RECEIPT_PQ_PUBLIC_KEY: string =
  * co-signature can't be silently stripped. Empty = not enforced. Set it only
  * after production co-signing is confirmed live.
  */
-export const RECEIPT_PQ_REQUIRED_FROM: string = "";
+// Co-signing confirmed live in production with receipt rct_d73566f8ac10e654f857dd79.
+export const RECEIPT_PQ_REQUIRED_FROM: string = "2026-12-08T14:38:46.441Z";
 
 /** Short, stable id for a public key: first 8 bytes of keccak256(publicKey). */
 export function receiptPqKeyId(publicKeyHex: string): string {
