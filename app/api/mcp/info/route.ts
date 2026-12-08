@@ -57,7 +57,7 @@ export async function GET(): Promise<NextResponse> {
         { name: "q402_batch_pay", description: "Execute many payments in one relayed call." },
         { name: "q402_balance", description: "Read stablecoin holdings for the agent or user." },
         { name: "q402_quote", description: "Price a payment before signing." },
-        { name: "q402_receipt", description: "Fetch and verify a Trust Receipt." },
+        { name: "q402_receipt", description: "Fetch and verify a Trust Receipt (ECDSA plus the ML-DSA-65 co-signature)." },
         { name: "q402_agentic_info", description: "Read the connected Agent Wallet's snapshot incl. reputation." },
         { name: "q402_memory_summary", description: "Summarize agent treasury activity over a window: spend by chain/source, top vendors, scheduled payouts, requests, escrow, failures." },
         { name: "q402_vendor_history", description: "How much has been paid to a vendor (or a vendor leaderboard), with recurring cadence." },
