@@ -8,6 +8,7 @@
 
 import { keccak256, toUtf8Bytes, getBytes, verifyMessage } from "ethers";
 import type { ChainKey } from "@/app/lib/relayer";
+import { RECEIPT_PQ_CONTEXT } from "@/app/lib/receipt-pq-key";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -59,6 +60,11 @@ export interface Receipt {
   signature:        string;
   signedBy:         string;
   signedAt:         string;
+  /** Post-quantum co-signature over the same digest (ML-DSA-65, FIPS 204).
+   *  Absent on receipts minted before the feature was switched on. */
+  pqSignature?:     string;
+  pqAlg?:           "ML-DSA-65";
+  pqKeyId?:         string;
 }
 
 export type ReceiptSignedFields = Pick<Receipt,
@@ -101,6 +107,33 @@ export function verifyReceiptSignature(
     const digest    = receiptDigest(canonical);
     const recovered = verifyMessage(getBytes(digest), signature).toLowerCase();
     return recovered === expectedSigner.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Verify the ML-DSA-65 co-signature. Signs the same 32-byte digest as the
+ * ECDSA path, under the FIPS 204 context RECEIPT_PQ_CONTEXT. `publicKeyHex`
+ * must be the anchored key (RECEIPT_PQ_PUBLIC_KEY), never one read from the
+ * receipt itself. The ML-DSA library is loaded only when this runs, so pages
+ * and server modules that never verify a co-signature don't pay for it.
+ */
+export async function verifyReceiptPqSignature(
+  fields:       ReceiptSignedFields,
+  pqSignature:  string,
+  publicKeyHex: string,
+): Promise<boolean> {
+  try {
+    if (!pqSignature || !publicKeyHex) return false;
+    const digest = receiptDigest(canonicalize(fields));
+    const { ml_dsa65 } = await import("@noble/post-quantum/ml-dsa.js");
+    return ml_dsa65.verify(
+      getBytes(pqSignature),
+      getBytes(digest),
+      getBytes(publicKeyHex),
+      { context: toUtf8Bytes(RECEIPT_PQ_CONTEXT) },
+    );
   } catch {
     return false;
   }

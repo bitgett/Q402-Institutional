@@ -3,10 +3,20 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   verifyReceiptSignature,
+  verifyReceiptPqSignature,
   type Receipt,
   type ReceiptSignedFields,
 } from "@/app/lib/receipt-shared";
 import { RELAYER_ADDRESS } from "@/app/lib/wallets";
+import {
+  RECEIPT_PQ_ALG,
+  RECEIPT_PQ_PUBLIC_KEY,
+  RECEIPT_PQ_REQUIRED_FROM,
+  receiptPqKeyId,
+} from "@/app/lib/receipt-pq-key";
+
+// Shown labels come from the verifier's own constants, never from the receipt.
+const PQ_KEY_ID = RECEIPT_PQ_PUBLIC_KEY ? receiptPqKeyId(RECEIPT_PQ_PUBLIC_KEY) : "";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Constants
@@ -61,6 +71,7 @@ type VerifyState =
 export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receipt }) {
   const [receipt,     setReceipt]     = useState<Receipt>(initialReceipt);
   const [verify,      setVerify]      = useState<VerifyState>({ kind: "idle" });
+  const [pqVerify,    setPqVerify]    = useState<"idle" | "ok" | "fail">("idle");
   const [shareTip,    setShareTip]    = useState<string | null>(null);
   const [pollingNote, setPollingNote] = useState<string | null>(null);
 
@@ -116,6 +127,12 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
     sandbox:        receipt.sandbox,
   }), [receipt]);
 
+  // Receipts minted after co-signing became mandatory must carry it; a missing
+  // co-signature on those is a failure, not "older receipt".
+  const pqRequired =
+    RECEIPT_PQ_REQUIRED_FROM !== "" && receipt.createdAt >= RECEIPT_PQ_REQUIRED_FROM;
+  const showPq = Boolean(receipt.pqSignature) || pqRequired;
+
   const onVerify = () => {
     setVerify({ kind: "verifying" });
     setTimeout(() => {
@@ -126,6 +143,12 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
       setVerify(ok
         ? { kind: "ok" }
         : { kind: "fail", reason: "Signature does not recover to the Q402 relayer address." });
+      if (receipt.pqSignature) {
+        void verifyReceiptPqSignature(signedFields, receipt.pqSignature, RECEIPT_PQ_PUBLIC_KEY)
+          .then(pqOk => setPqVerify(pqOk ? "ok" : "fail"));
+      } else if (pqRequired) {
+        setPqVerify("fail");
+      }
     }, 400);
   };
 
@@ -533,6 +556,34 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
               </div>
             </div>
           </div>
+
+          {/* Post-quantum co-signature (only on receipts that carry one) */}
+          {showPq && (
+            <div className="verify-block">
+              <div className="verify-icon" style={{
+                background: pqVerify === "ok" ? "var(--q-ok-bg)"
+                          : pqVerify === "fail" ? "var(--q-err-bg)"
+                          : "var(--q-surface-alt)",
+              }}>
+                {pqVerify === "ok"   ? <span style={{ color: "var(--q-ok)", fontSize: 20 }}>✓</span>
+               : pqVerify === "fail" ? <span style={{ color: "var(--q-err)", fontSize: 20 }}>✗</span>
+               :                       <span style={{ fontSize: 18 }}>🛡</span>}
+              </div>
+              <div className="verify-text">
+                <div className="verify-title">
+                  {pqVerify === "ok"   ? "Quantum-resistant signature verified"
+                 : pqVerify === "fail" ? (receipt.pqSignature
+                                          ? "Quantum-resistant signature did not verify"
+                                          : "Quantum-resistant signature missing")
+                 :                       "Quantum-resistant signature"}
+                </div>
+                <div className="verify-sub">
+                  {`${RECEIPT_PQ_ALG} · NIST FIPS 204 · key ${PQ_KEY_ID}`}
+                  {pqVerify === "idle" ? " · click to verify" : " · checked locally"}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Delivery trace */}
           {pollingNote && <div className="polling-note">{pollingNote}</div>}

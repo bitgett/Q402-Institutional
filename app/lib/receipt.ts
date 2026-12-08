@@ -14,6 +14,7 @@ import { kv } from "@vercel/kv";
 import { Wallet, getBytes } from "ethers";
 import { randomBytes, createHash } from "node:crypto";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
+import type { ReceiptPqProof } from "@/app/lib/receipt-pq";
 import {
   canonicalize,
   receiptDigest,
@@ -28,6 +29,7 @@ export {
   canonicalize,
   receiptDigest,
   verifyReceiptSignature,
+  verifyReceiptPqSignature,
 } from "@/app/lib/receipt-shared";
 export type {
   Receipt,
@@ -76,17 +78,30 @@ export async function signReceiptFields(fields: ReceiptSignedFields): Promise<{
   signature: string;
   signedBy:  string;
   signedAt:  string;
-}> {
+} & Partial<ReceiptPqProof>> {
   const key = loadRelayerKey();
   if (!key.ok) throw new Error(`Cannot sign receipt: relayer key ${key.reason} (${key.detail})`);
   const wallet    = new Wallet(key.privateKey);
   const canonical = canonicalize(fields);
   const digest    = receiptDigest(canonical);
   const signature = await wallet.signMessage(getBytes(digest));
+
+  // Post-quantum co-signature over the same digest. Best effort: a failure
+  // here (including the PQ module failing to load) must never block a
+  // receipt, which stays valid on ECDSA alone.
+  let pq: ReceiptPqProof | null = null;
+  try {
+    const { signReceiptDigestPq } = await import("@/app/lib/receipt-pq");
+    pq = signReceiptDigestPq(digest);
+  } catch (e) {
+    console.error("[receipt] ML-DSA co-signing failed; receipt keeps ECDSA only:", e);
+  }
+
   return {
     signature,
     signedBy: wallet.address.toLowerCase(),
     signedAt: new Date().toISOString(),
+    ...(pq ?? {}),
   };
 }
 
@@ -96,6 +111,7 @@ export async function signReceiptFields(fields: ReceiptSignedFields): Promise<{
 
 export async function createReceipt(input: Omit<Receipt,
   | "receiptId" | "createdAt" | "signature" | "signedBy" | "signedAt"
+  | "pqSignature" | "pqAlg" | "pqKeyId"
 >): Promise<Receipt> {
   // Atomic idempotency on txHash — uses Redis SET NX so only one worker can
   // claim a given txHash even under highly concurrent retries (the previous
