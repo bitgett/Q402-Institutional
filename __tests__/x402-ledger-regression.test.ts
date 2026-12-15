@@ -97,9 +97,9 @@ describe("AC-1 — relay route: isBaseEIP3009 writes method:eip3009 and rail:x40
   });
 
   it("passes method into createReceipt via receiptInput (route.ts:1070)", () => {
-    // receiptInput includes `method,` so createReceipt always receives the
-    // computed method — "eip3009" for x402 settlements.
-    expect(routeSrc).toMatch(/receiptInput\s*=\s*\{[\s\S]*?\bmethod\b[\s\S]*?\}\s*as\s*const/);
+    // baseReceiptInput (const, spread into receiptInput) includes `method,` so
+    // createReceipt always receives the computed method — "eip3009" for x402 settlements.
+    expect(routeSrc).toMatch(/baseReceiptInput\s*=\s*\{[\s\S]*?\bmethod\b[\s\S]*?\}\s*as\s*const/);
   });
 
   it("calls createReceipt(receiptInput) (route.ts:1087)", () => {
@@ -154,8 +154,8 @@ describe("AC-2 — receipt method:eip3009 persists and is read back correctly", 
     // Verify the constant shape: receiptInput.method is always the computed `method`
     // variable, which equals "eip3009" when isBaseEIP3009 is true.
     expect(routeSrc).toMatch(/method[,\s]/);  // `method,` inside receiptInput object literal
-    // The full receiptInput block includes the method field verbatim.
-    const receiptInputBlock = routeSrc.match(/const receiptInput\s*=\s*\{([\s\S]*?)\}\s*as\s*const/)?.[1] ?? "";
+    // baseReceiptInput (spread into receiptInput) includes the method field verbatim.
+    const receiptInputBlock = routeSrc.match(/const baseReceiptInput\s*=\s*\{([\s\S]*?)\}\s*as\s*const/)?.[1] ?? "";
     expect(receiptInputBlock).toMatch(/\bmethod\b/);
   });
 

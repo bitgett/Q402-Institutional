@@ -224,6 +224,8 @@ async function processOneRule(
     }
   }
 
+  const hookConfig = await getWalletHookConfig(rule.walletId);
+
   // 2a. Q402 Hooks — beforeAuthorize, screened per recipient
   //     (security audit FIX 2026-06-10). Runs BEFORE the daily-cap
   //     reservation (mirrors /send + /batch ordering: beforeAuthorize
@@ -267,6 +269,7 @@ async function processOneRule(
       // Recurring rules carry no per-payment hook params surface; only
       // the wallet's STORED hook config (SpendCapPolicy allowlist/window,
       // ComplianceGate's global OFAC list) applies.
+      walletHookConfig: hookConfig,
       params: undefined,
     });
     if (auth.outcome.action === "deny" || auth.outcome.action === "require_approval") {
@@ -507,8 +510,6 @@ async function processOneRule(
     }
   }
 
-  const hookConfig = await getWalletHookConfig(rule.walletId);
-
   for (let i = 0; i < rule.recipients.length; i++) {
     const row = rule.recipients[i];
     // Whether the relay fetch for THIS row was dispatched. A throw past that
@@ -538,6 +539,7 @@ async function processOneRule(
         amountUsd: Number(row.amount),
         source: "recurring",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (
         settleHook.outcome.action === "deny" ||

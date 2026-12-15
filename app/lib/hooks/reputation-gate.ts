@@ -69,7 +69,9 @@ export const reputationGate: Hook = {
     // and can apply a CLOSED treatment for the config-read failure.
     let cfg;
     try {
-      cfg = await getWalletHookConfig(ctx.walletId);
+      cfg = ctx.walletHookConfig !== undefined
+        ? ctx.walletHookConfig
+        : await getWalletHookConfig(ctx.walletId);
     } catch {
       return true;
     }
@@ -89,7 +91,9 @@ export const reputationGate: Hook = {
     // throw would resolve to allow under failMode:"open").
     let cfg;
     try {
-      cfg = await getWalletHookConfig(ctx.walletId);
+      cfg = ctx.walletHookConfig !== undefined
+        ? ctx.walletHookConfig
+        : await getWalletHookConfig(ctx.walletId);
     } catch (e) {
       return deny("REPUTATION_CONFIG_UNAVAILABLE", {
         reason:

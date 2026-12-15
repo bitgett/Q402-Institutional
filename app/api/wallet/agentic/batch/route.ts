@@ -359,6 +359,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // denies the WHOLE batch (we don't partial-settle a batch that contains
   // a blocked address). Runs before the idempotency claim / daily charge.
   // No-op when no beforeAuthorize hooks apply.
+  const hookConfig = await getWalletHookConfig(walletId);
   for (const r of rows) {
     const auth = await runHooks("beforeAuthorize", {
       lifecycle: "beforeAuthorize",
@@ -373,6 +374,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // Batch has no per-payment hook params surface in v1; stored
       // per-wallet config (e.g. ComplianceGate's global list) applies.
       params: undefined,
+      walletHookConfig: hookConfig,
     });
     if (auth.outcome.action === "deny" || auth.outcome.action === "require_approval") {
       // A batch recipient is blocked OR needs approval — the whole batch
@@ -651,8 +653,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "auth_nonce_failed" }, { status: 502 });
   }
 
-  const hookConfig = await getWalletHookConfig(walletId);
-
   async function processRow(row: { to: string; amount: string }): Promise<BatchResultRow> {
     // Whether the relay fetch was dispatched for this row. A throw past that
     // point may have broadcast on-chain (ambiguous) — see the catch below.
@@ -684,6 +684,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         amountUsd: Number(row.amount) * usdPerToken,
         source: "batch",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (settleHook.outcome.action !== "allow") {
         // Anything other than a clean allow means this row must NOT settle as

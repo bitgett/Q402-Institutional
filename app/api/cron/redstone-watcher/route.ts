@@ -192,6 +192,7 @@ async function processOneTrigger(
   //     OFAC). On the unattended cron a deny OR require_approval terminates the
   //     trigger (no human to approve in-band) — same posture as recurring.
   //     Nothing reserved yet, so no refund needed on this path.
+  const hookConfig = await getWalletHookConfig(t.walletId);
   const auth = await runHooks("beforeAuthorize", {
     lifecycle: "beforeAuthorize",
     owner: t.ownerAddr,
@@ -203,6 +204,7 @@ async function processOneTrigger(
     amountUsd: amt,
     source: "redstone-trigger",
     params: undefined,
+    walletHookConfig: hookConfig,
   });
   if (auth.outcome.action === "deny" || auth.outcome.action === "require_approval") {
     const { code, reason } = auth.outcome;
@@ -329,7 +331,6 @@ async function processOneTrigger(
   // 3h. beforeSettle hooks (ReputationGate, ConditionalOracle) — last gate before
   //     signature + relay. A deny/require_approval here is pre-broadcast → clean
   //     transient retry (release lock + refund).
-  const hookConfig = await getWalletHookConfig(t.walletId);
   const ruleCheckedAt = new Date().toISOString();
   let broadcastAttempted = false;
   try {
@@ -344,6 +345,7 @@ async function processOneTrigger(
       amountUsd: amt,
       source: "redstone-trigger",
       params: undefined,
+      walletHookConfig: hookConfig,
     });
     if (settleHook.outcome.action === "deny" || settleHook.outcome.action === "require_approval") {
       const reason = `${settleHook.outcome.code}: ${settleHook.outcome.reason}`;

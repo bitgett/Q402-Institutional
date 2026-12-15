@@ -35,12 +35,16 @@ export const spendCapPolicy: Hook = {
   failMode: "closed",
 
   async shouldRun(ctx: HookContext): Promise<boolean> {
-    const cfg = await getWalletHookConfig(ctx.walletId);
+    const cfg = ctx.walletHookConfig !== undefined
+      ? ctx.walletHookConfig
+      : await getWalletHookConfig(ctx.walletId);
     return cfg?.spendCap?.enabled === true;
   },
 
   async run(ctx: HookContext): Promise<HookOutcome> {
-    const cfg = await getWalletHookConfig(ctx.walletId);
+    const cfg = ctx.walletHookConfig !== undefined
+      ? ctx.walletHookConfig
+      : await getWalletHookConfig(ctx.walletId);
     const sc = cfg?.spendCap;
     if (!sc || !sc.enabled) return { action: "allow" };
 

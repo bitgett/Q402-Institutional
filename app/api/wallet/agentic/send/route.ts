@@ -493,6 +493,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // ComplianceGate (OFAC screening) lives here so a sanctioned recipient
   // is rejected outright, consuming no reservation. A deny short-circuits
   // before we touch KV claims. No-op when no beforeAuthorize hooks apply.
+  const hookConfig = await getWalletHookConfig(walletId);
   const authHook = await runHooks("beforeAuthorize", {
     lifecycle: "beforeAuthorize",
     owner,
@@ -504,6 +505,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     amountUsd,
     source: "send",
     params: trustedHookParams,
+    walletHookConfig: hookConfig,
   });
   if (authHook.outcome.action === "deny") {
     const { code, reason, status, meta } = authHook.outcome;
@@ -538,6 +540,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       amountUsd,
       source: "send",
       params: trustedHookParams,
+      walletHookConfig: hookConfig,
     });
     if (settleGate.outcome.action === "deny") {
       const { code, reason, status, meta } = settleGate.outcome;
@@ -872,7 +875,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // any other gate-failure path does. The dispatcher is a no-op when no
   // hooks are enabled for this wallet (the common case), so this adds a
   // single cached KV read on the hot path.
-  const hookConfig = await getWalletHookConfig(walletId);
   const ruleCheckedAt = new Date().toISOString();
   const hookResult = await runHooks("beforeSettle", {
     lifecycle: "beforeSettle",
@@ -885,6 +887,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     amountUsd: numAmount,
     source: "send",
     params: trustedHookParams,
+    walletHookConfig: hookConfig,
   });
   if (hookResult.outcome.action === "deny") {
     await refundAndRelease();
@@ -944,6 +947,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         amountUsd: Number(leg.amount) * usdPerToken,
         source: "send",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (legAuth.outcome.action === "deny" || legAuth.outcome.action === "require_approval") {
         // A split leg is blocked OR needs approval — hold the WHOLE
@@ -985,6 +989,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         amountUsd: Number(leg.amount) * usdPerToken,
         source: "send",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (legSettle.outcome.action === "deny" || legSettle.outcome.action === "require_approval") {
         await refundAndRelease();

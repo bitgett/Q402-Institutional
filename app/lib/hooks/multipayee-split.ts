@@ -55,7 +55,9 @@ export const multiPayeeSplit: Hook = {
   failMode: "closed", // a misconfigured split must not silently single-pay
 
   async shouldRun(ctx: HookContext): Promise<boolean> {
-    const cfg = await getWalletHookConfig(ctx.walletId);
+    const cfg = ctx.walletHookConfig !== undefined
+      ? ctx.walletHookConfig
+      : await getWalletHookConfig(ctx.walletId);
     if (cfg?.multiPayeeSplit?.enabled === true) return true;
     // Also run (to REJECT) when a payment explicitly requests a split but
     // the wallet hasn't enabled Multi-Payee Split — otherwise the split is
@@ -64,7 +66,9 @@ export const multiPayeeSplit: Hook = {
   },
 
   async run(ctx: HookContext): Promise<HookOutcome> {
-    const cfg = await getWalletHookConfig(ctx.walletId);
+    const cfg = ctx.walletHookConfig !== undefined
+      ? ctx.walletHookConfig
+      : await getWalletHookConfig(ctx.walletId);
     const ms = cfg?.multiPayeeSplit;
 
     // Explicit split requested but Multi-Payee Split is OFF on this wallet:
