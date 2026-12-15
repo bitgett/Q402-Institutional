@@ -57,7 +57,8 @@ import {
   internalBaseUrl,
   isRelayConnectPhaseError,
 } from "@/app/lib/agentic-wallet-sign";
-import { runHooks } from "@/app/lib/hooks";
+import { runHooks, getWalletHookConfig, canonicalHookConfig } from "@/app/lib/hooks";
+import { keccak256, toUtf8Bytes } from "ethers";
 import { redstoneEnabled, redstonePrice } from "@/app/lib/redstone";
 import {
   pullDueTriggers,
@@ -328,6 +329,8 @@ async function processOneTrigger(
   // 3h. beforeSettle hooks (ReputationGate, ConditionalOracle) — last gate before
   //     signature + relay. A deny/require_approval here is pre-broadcast → clean
   //     transient retry (release lock + refund).
+  const hookConfig = await getWalletHookConfig(t.walletId);
+  const ruleCheckedAt = new Date().toISOString();
   let broadcastAttempted = false;
   try {
     const settleHook = await runHooks("beforeSettle", {
@@ -351,6 +354,12 @@ async function processOneTrigger(
       return { ...base, value, outcome: "skipped-hook-denied", error: reason };
     }
 
+    const ruleCheckCtx = hookConfig !== null ? {
+      ruleCheckVersion: keccak256(toUtf8Bytes(canonicalHookConfig(hookConfig))),
+      ruleCheckedAt,
+      ruleCheckResult: "allow" as const,
+    } : {};
+
     const pk = decryptPrivateKey(wallet);
     const signed = await signAgenticPayment({
       privateKey: pk as Hex,
@@ -367,6 +376,7 @@ async function processOneTrigger(
       source: "redstone-trigger",
       ruleId: t.id,
       internalTrustToken: process.env.CRON_SECRET,
+      ...ruleCheckCtx,
     });
     const body = (await resp.json().catch(() => null)) as { txHash?: string; error?: string } | null;
     if (!resp.ok || !body || typeof body.txHash !== "string") {

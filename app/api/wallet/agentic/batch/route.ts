@@ -66,7 +66,7 @@ import {
   type AgenticChainKey,
   type AgenticToken,
 } from "@/app/lib/agentic-wallet-sign";
-import { runHooks } from "@/app/lib/hooks";
+import { runHooks, getWalletHookConfig, canonicalHookConfig } from "@/app/lib/hooks";
 import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 import type { Address, Hex } from "viem";
 
@@ -651,6 +651,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "auth_nonce_failed" }, { status: 502 });
   }
 
+  const hookConfig = await getWalletHookConfig(walletId);
+
   async function processRow(row: { to: string; amount: string }): Promise<BatchResultRow> {
     // Whether the relay fetch was dispatched for this row. A throw past that
     // point may have broadcast on-chain (ambiguous) — see the catch below.
@@ -670,6 +672,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // daily-cap refund of unsettled rows, and idempotency/durable markers
       // all flow from `ok:false` rows unchanged. Batch carries no per-payment
       // hook params (params:undefined), so stored per-wallet config applies.
+      const rowCheckedAt = new Date().toISOString();
       const settleHook = await runHooks("beforeSettle", {
         lifecycle: "beforeSettle",
         owner,
@@ -698,6 +701,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             : settleHook.outcome.code;
         return { to: row.to, amount: row.amount, ok: false, error: code };
       }
+      const ruleCheckCtx = hookConfig !== null ? {
+        ruleCheckVersion: ethers.keccak256(ethers.toUtf8Bytes(canonicalHookConfig(hookConfig))),
+        ruleCheckedAt: rowCheckedAt,
+        ruleCheckResult: "allow" as const,
+      } : {};
       const signed = await signAgenticPayment({
         privateKey: pk as Hex,
         expectedOwner: walletAddress,
@@ -713,6 +721,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const resp = await submitToRelay(baseUrl, apiKey, signed, {
         source: "batch",
         internalTrustToken: process.env.CRON_SECRET,
+        ...ruleCheckCtx,
       });
       const data = await resp.json().catch(() => null);
       if (resp.ok && data && typeof data === "object" && "txHash" in data) {

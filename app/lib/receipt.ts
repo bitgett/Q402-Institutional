@@ -166,6 +166,9 @@ export async function createReceipt(input: Omit<Receipt,
     tokenAmountRaw: input.tokenAmountRaw,
     method:         input.method,
     sandbox:        input.sandbox,
+    ...(input.ruleCheckVersion ? { ruleCheckVersion: input.ruleCheckVersion } : {}),
+    ...(input.ruleCheckedAt    ? { ruleCheckedAt:    input.ruleCheckedAt    } : {}),
+    ...(input.ruleCheckResult  ? { ruleCheckResult:  input.ruleCheckResult  } : {}),
   };
 
   const proof = await signReceiptFields(signedFields);
