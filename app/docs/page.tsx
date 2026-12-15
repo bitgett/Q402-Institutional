@@ -398,7 +398,7 @@ export default function DocsPage() {
             {/* ── AGENTIC WALLET ── */}
             <Section id="agentic-wallet" title="Agentic Wallet">
               <p className="text-base leading-relaxed mb-6" style={{ color: MUT }}>
-                A dedicated signing wallet for each AI agent, with on-chain guardrails so an agent
+                A dedicated signing wallet for each AI agent. Q402 checks spend limits, approved recipients and time windows before it signs each payment, so an agent
                 can transact without holding your main keys. Each owner can provision up to 10 agent
                 wallets; every payment settles gaslessly through the same EIP-712 + EIP-7702 relay.
               </p>
