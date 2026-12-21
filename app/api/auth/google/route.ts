@@ -28,6 +28,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { REBIND_COOKIE, RETURN_COOKIE } from "@/app/lib/oauth/config";
 import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { takeProvenWallet } from "@/app/lib/oauth/rebind";
+import { endWalletSession } from "@/app/lib/oauth/wallet-session";
 import {
   getSubscription,
   setSubscription,
@@ -180,6 +181,7 @@ export async function POST(req: NextRequest) {
     isNew,
   });
   attachSessionCookie(resp, sid);
+  await endWalletSession(req, resp);
   if (req.cookies.get(RETURN_COOKIE)) resp.cookies.delete(RETURN_COOKIE);
   if (req.cookies.get(REBIND_COOKIE)) resp.cookies.delete(REBIND_COOKIE);
   return resp;

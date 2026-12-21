@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { MCP_RESOURCE, OAUTH_ISSUER, OAUTH_SCOPE } from "./config";
+import { MCP_RESOURCE, OAUTH_ISSUER, OAUTH_SCOPE, RETURN_COOKIE, RETURN_COOKIE_TTL_SEC } from "./config";
 import { escapeHtml, randomToken } from "./util";
+import { safeOAuthReturnPath } from "./validate";
 
 /**
  * CORS for the machine endpoints (metadata, register, token, revoke).
@@ -162,6 +163,19 @@ export function handBack(url: string): NextResponse {
  * focused page, then a short delay. Any focus or visibility change disarms
  * it again, so a click aimed at another window can't land on Allow.
  */
+/** Remember where to come back to after sign-in (same-site /oauth paths only). */
+export function setReturnCookie(resp: NextResponse, path: string | null): void {
+  const safe = safeOAuthReturnPath(path);
+  if (!safe) return;
+  resp.cookies.set(RETURN_COOKIE, safe, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: RETURN_COOKIE_TTL_SEC,
+  });
+}
+
 /**
  * Payment approval page: Approve turns on after a short delay, with no
  * input or focus needed, so an AI the user lets drive their browser (Claude

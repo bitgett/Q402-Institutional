@@ -42,6 +42,8 @@ export const RETURN_COOKIE = "q402_oauth_return";
 export const RETURN_COOKIE_TTL_SEC = 15 * 60;
 /** Opens the Google / email sign-in dialog. /dashboard would bounce signed-out visitors home. */
 export const SIGNIN_PATH = "/?signin=app";
+/** Wallet sign-in for the /oauth pages only (see wallet-session.ts). */
+export const WALLET_COOKIE = "q402_oauth_wallet";
 /** Carries a wallet this browser had already proven across "sign in again". */
 export const REBIND_COOKIE = "q402_oauth_rebind";
 /** Connecting an app or approving a payment needs a sign-in at most this old. */

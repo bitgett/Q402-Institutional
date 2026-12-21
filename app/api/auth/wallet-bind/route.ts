@@ -150,6 +150,9 @@ export async function POST(req: NextRequest) {
     session.address === verifiedAddr ||
     (existingEmailLc === emailLc && existingWalletLc === verifiedAddr)
   ) {
+    // A new sign-in starts without the wallet. The signature above and both
+    // indexes prove this pair, so put it on this session too.
+    if (!session.address) await pairSessionWithWallet(sid, verifiedAddr);
     return NextResponse.json({
       ok: true,
       bound: true,
