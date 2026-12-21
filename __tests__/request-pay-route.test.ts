@@ -440,3 +440,35 @@ describe("who holds a request", () => {
     expect((store.get(payreqKey(id)) as PaymentRequest).status).toBe("cancelled");
   });
 });
+
+describe("definite failures and cancelling", () => {
+  const answer = (s: number, b: unknown) => vi.fn(async () => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } }));
+  const open = (letter: string) => { const id = `req_${letter.repeat(24)}`; store.set(payreqKey(id), openRequest(id)); return id; };
+  it("a failure before anything was signed doesn't hold the request", async () => {
+    const id = open("6");
+    vi.stubGlobal("fetch", answer(500, { error: "sign_failed" }));
+    expect((await POST(payReq({ payerApiKey: "q402_live_a" }), payCtx(id))).status).toBe(500);
+    vi.stubGlobal("fetch", answer(200, { txHash: "0xbeef" }));
+    expect((await POST(payReq({ payerApiKey: "q402_live_b" }), payCtx(id))).status).toBe(200);
+  });
+  it("a replayed unknown outcome (500 with a status) keeps it held", async () => {
+    const id = open("7");
+    vi.stubGlobal("fetch", answer(500, { status: "relay_unreachable_uncertain", sendId: "x" }));
+    expect((await POST(payReq({ payerApiKey: "q402_live_a" }), payCtx(id))).status).toBe(504);
+    vi.stubGlobal("fetch", answer(200, { txHash: "0xbeef" }));
+    expect((await POST(payReq({ payerApiKey: "q402_live_b" }), payCtx(id))).status).toBe(409);
+  });
+  it("the creator can't cancel while a payment is unconfirmed, and can otherwise", async () => {
+    const { POST: cancel } = await import("@/app/api/request/[id]/cancel/route");
+    const creator = (id: string) => ({ ...(openRequest(id) as object), creatorOwner: "owner:q402_live_c" });
+    const go = (id: string) => cancel({ json: async () => ({ apiKey: "q402_live_c" }) } as never, payCtx(id));
+    const held = `req_${"8".repeat(24)}`; store.set(payreqKey(held), creator(held));
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("timed out", "TimeoutError"); }));
+    await POST(payReq({ payerApiKey: "q402_live_a" }), payCtx(held));
+    const r = await go(held);
+    expect(r.status).toBe(409);
+    expect((await r.json()).code).toBe("PAYMENT_UNCONFIRMED");
+    const free = `req_${"9".repeat(24)}`; store.set(payreqKey(free), creator(free));
+    expect((await (await go(free)).json()).request.status).toBe("cancelled");
+  });
+});

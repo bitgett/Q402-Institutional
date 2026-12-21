@@ -289,6 +289,11 @@ export async function reserveRequestPayer(id: string, payer: string, expiresAtIs
   return (await kv.get<string>(payreqPayerKey(id))) === payer ? "mine" : "other";
 }
 
+/** Someone tried to pay and the outcome isn't known yet. */
+export async function hasUnconfirmedPayer(id: string): Promise<boolean> {
+  return !!(await kv.get(payreqPayerKey(id)));
+}
+
 /** The wallet this owner's earlier, unconfirmed try used, if it still holds the request. */
 export async function heldWalletOf(id: string, owner: string): Promise<string | null> {
   const [kind, who, wallet] = String((await kv.get<string>(payreqPayerKey(id))) ?? "").split("|");

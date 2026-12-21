@@ -67,6 +67,7 @@
  *   403  Batch size exceeds scope limit
  *   429  Per-IP rate limit
  */
+import { SETTLEMENT_UNCONFIRMED } from "@/app/lib/settlement-status";
 import { NextRequest, NextResponse } from "next/server";
 import { getApiKeyRecord } from "@/app/lib/db";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
@@ -231,6 +232,8 @@ export async function POST(req: NextRequest) {
   let totalSuccess = 0;
   let totalFailed  = 0;
   let firstFailed  = false;
+  /** Rows that may have been paid: check them on-chain before signing again. */
+  let totalUnconfirmed = 0;
 
   for (let i = 0; i < recipients.length; i++) {
     const r = recipients[i];
@@ -253,7 +256,7 @@ export async function POST(req: NextRequest) {
       ...(r.eip3009Nonce ? { eip3009Nonce: r.eip3009Nonce } : {}),
     };
 
-    let result: { success: boolean; txHash?: string; blockNumber?: number; receiptId?: string; method?: string; error?: string; code?: string };
+    let result: { success: boolean; txHash?: string; blockNumber?: number; receiptId?: string; method?: string; error?: string; code?: string; pendingTxHash?: string };
     try {
       // Forward the original client IP so the inner /api/relay applies its
       // per-IP rate limit + audit logging against the real caller, not the
@@ -271,6 +274,7 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify(innerBody),
       });
       const innerJson = await innerRes.json();
+      if (innerJson.code === SETTLEMENT_UNCONFIRMED) totalUnconfirmed++;
       if (innerRes.ok && innerJson.success) {
         result = {
           success: true,
@@ -285,6 +289,7 @@ export async function POST(req: NextRequest) {
           success: false,
           error: innerJson.error ?? `HTTP ${innerRes.status}`,
           code:  innerJson.code,
+          ...(typeof innerJson.pendingTxHash === "string" ? { pendingTxHash: innerJson.pendingTxHash } : {}),
         };
         totalFailed++;
         if (i === 0) firstFailed = true;
@@ -293,7 +298,10 @@ export async function POST(req: NextRequest) {
       result = {
         success: false,
         error: e instanceof Error ? e.message : "Internal relay error",
+        // No readable answer: this transfer may have gone out.
+        code: SETTLEMENT_UNCONFIRMED,
       };
+      totalUnconfirmed++;
       totalFailed++;
       if (i === 0) firstFailed = true;
     }
@@ -335,6 +343,7 @@ export async function POST(req: NextRequest) {
       limit,
       totalSuccess,
       totalFailed,
+      ...(totalUnconfirmed ? { totalUnconfirmed } : {}),
       aborted: isAborted,
       results,
     },

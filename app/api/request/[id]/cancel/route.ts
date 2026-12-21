@@ -7,6 +7,7 @@ import {
   cancelPaymentRequest,
   acquireRequestPayLock,
   releaseRequestPayLock,
+  hasUnconfirmedPayer,
   toPublicRequest,
 } from "@/app/lib/payment-request";
 
@@ -87,6 +88,15 @@ export async function POST(
   }
   let cancelled;
   try {
+    if (await hasUnconfirmedPayer(id)) {
+      return NextResponse.json(
+        {
+          error: "A payment for this request was sent but hasn't confirmed, so it can't be cancelled yet. Check your wallet first; if it doesn't arrive, create a new request.",
+          code: "PAYMENT_UNCONFIRMED",
+        },
+        { status: 409 },
+      );
+    }
     // Re-checks status === "open" internally, so a request that settled between
     // the check above and acquiring the lock is left as-is (not force-cancelled).
     cancelled = await cancelPaymentRequest(id);

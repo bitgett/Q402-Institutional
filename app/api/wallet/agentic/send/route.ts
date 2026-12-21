@@ -1104,9 +1104,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // Durable replay guard: any time ≥1 leg confirmed on-chain (complete,
     // partial, OR uncertain-after-some-settled), persist a no-TTL marker
     // so a retry beyond the 30-min idempotency window can never re-fire
-    // the already-settled legs. All-failed / threw-on-first-leg (0
-    // settled) writes nothing — that intent is safe to retry.
-    if (settledLegs.length > 0) {
+    // the already-settled legs. The same goes for a leg that was sent but
+    // never confirmed, even the first. All-failed writes nothing — that
+    // intent is safe to retry.
+    if (settledLegs.length > 0 || uncertain) {
       const marker: SettledMarker = {
         sendId,
         status: splitStatus,

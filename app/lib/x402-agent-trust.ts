@@ -1030,7 +1030,13 @@ async function _settleViaBuiltInRelayer(
     });
 
     if (!result.success) {
-      return { ok: false, status: 502, error: `fallback relayer: ${result.error ?? "settlement failed"}` };
+      return {
+        ok: false,
+        status: 502,
+        error: result.unconfirmed
+          ? `fallback relayer: sent but not confirmed yet (tx ${result.txHash}). Check it on-chain before paying again.`
+          : `fallback relayer: ${result.error ?? "settlement failed"}`,
+      };
     }
 
     return { ok: true, txHash: result.txHash ?? "", payer: from };

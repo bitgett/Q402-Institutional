@@ -451,6 +451,7 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
     sentHash = lastTx.hash;
     // Same limit as the other rails, inside the function's own time budget.
     const receipt = await lastTx.wait(1, 45_000);
+    if (!receipt) throw new Error("no receipt yet");
     const gasUsed  = receipt?.gasUsed  ?? 0n;
     const gasPrice = receipt?.gasPrice ?? 0n;
     const gasCostNative = parseFloat(ethers.formatEther(gasUsed * gasPrice));

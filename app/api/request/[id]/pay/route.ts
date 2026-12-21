@@ -201,9 +201,11 @@ export async function POST(
     };
     // Did the answer say clearly that nothing was sent? 5xx after sending
     // starts, 202 and "sent but not confirmed" don't.
-    const refused = async (status: number, data: { code?: unknown } | null, from: "send" | "relay"): Promise<boolean> => {
+    const refused = async (status: number, data: { code?: unknown; status?: unknown } | null, from: "send" | "relay"): Promise<boolean> => {
       const no = !!data && data.code !== SETTLEMENT_UNCONFIRMED &&
-        ((status >= 400 && status < 500 && status !== 408) || status === 503 || (status === 500 && from === "relay"));
+        ((status >= 400 && status < 500 && status !== 408) || status === 503 ||
+          // /send answers 500 with a status only when replaying an unknown outcome.
+          (status === 500 && (from === "relay" || data.status === undefined)));
       if (no && heldNow) await releaseRequestPayer(id);
       return no;
     };
@@ -275,6 +277,7 @@ export async function POST(
         error?: string;
         message?: string;
         code?: string;
+        status?: string;
       } | null;
       const data = answer ?? {};
       if (!sendResp.ok || !data.txHash) {
