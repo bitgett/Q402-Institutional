@@ -33,9 +33,16 @@ export class RememberingWallet extends ethers.Wallet {
 const NOT_REACHED = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
 /** The node already has this exact transaction. */
 const HAS_IT = /already known|known transaction|already in mempool/i;
+/** JSON-RPC codes for "you may not ask that" and "too many requests". */
+const REFUSED_CODES = new Set([-32600, -32601, -32602, -32005, -32007, 429]);
+/** What nodes say when they don't take a transaction (geth, erigon, nethermind, reth). */
+const REFUSED = /insufficient|underpriced|too (low|high|large|many)|exceed|limit reached|invalid|not supported|unsupported|below|less than|higher than|overflow|oversized|replay-protected|already (been used|reserved)|OldNonce|NonceGap|FeeToo/i;
 const NO_ANSWER = /timed?[ -]?out|deadline exceeded/i;
 /** ethers after a few 429s; it reports them as its own status 599. */
 const THROTTLED = /exceeded maximum retry limit/;
+
+/** The node's own words. viem's message also holds the request, so prefer its details. */
+const reason = (e: Record<string, unknown>): string => String(e.details || e.message || "");
 
 /** True when the node said no, or was never reached: nothing went out. */
 export function nodeRefused(error: unknown): boolean {
@@ -45,8 +52,9 @@ export function nodeRefused(error: unknown): boolean {
     if (!e || typeof e !== "object") continue;
     const { code, status, statusCode, message } = e;
     if (typeof code === "string" && NOT_REACHED.has(code)) return true;
-    // A JSON-RPC error is an answer, unless it only says something broke on the way.
-    if (typeof code === "number" && code !== -1 && code !== -32603 && !NO_ANSWER.test(String(message))) return true;
+    // A gateway can pass the transaction on and still answer with an error of
+    // its own, so a JSON-RPC error only counts with a known reason.
+    if (typeof code === "number" && (REFUSED_CODES.has(code) || (REFUSED.test(reason(e)) && !NO_ANSWER.test(reason(e))))) return true;
     const http = Number(statusCode ?? status);
     if ((http >= 400 && http < 500 && http !== 408) || THROTTLED.test(String(message))) return true;
     queue.push(e.cause, e.error, e.info, e.response);

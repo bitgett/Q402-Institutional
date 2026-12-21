@@ -29,7 +29,7 @@ function renderView(v: IntentView): string {
   const rows = v.rows
     .map(
       r =>
-        `<tr><td><small>${escapeHtml(r.label)}</small></td><td style="text-align:right;overflow-wrap:anywhere">${
+        `<tr><td style="white-space:nowrap"><small>${escapeHtml(r.label)}</small></td><td style="text-align:right;overflow-wrap:anywhere">${
           r.strong ? `<b>${escapeHtml(r.value)}</b>` : escapeHtml(r.value)
         }</td></tr>`,
     )

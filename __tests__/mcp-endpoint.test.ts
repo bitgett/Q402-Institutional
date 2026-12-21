@@ -527,7 +527,7 @@ describe("payments follow the connection and name the wallet", () => {
       const r = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs })));
       const id = String(r.approvalRequired.url).split("/").pop()!;
       const page = await (await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) })).text();
-      expect(page).toContain("From Agent Wallet");
+      expect(page).toContain("From wallet");
       expect(page).toContain(AW.toLowerCase());
       expect(page).not.toContain("Your default Agent Wallet");
     } finally { spy.mockRestore(); globalThis.fetch = real; }

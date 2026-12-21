@@ -75,7 +75,7 @@ const chainName = (v: unknown): string | null => {
 const walletRow = (v: unknown): IntentRow | null => {
   if (v === undefined || v === null || v === "") return { label: "From", value: "Your default Agent Wallet" };
   const a = addr(v);
-  return a ? { label: "From Agent Wallet", value: a } : null;
+  return a ? { label: "From wallet", value: a } : null;
 };
 
 const STAKE_TIERS: Record<number, string> = { 0: "30-day lock", 1: "60-day lock", 2: "120-day lock", 3: "180-day lock" };

@@ -37,6 +37,10 @@ const kvMock = vi.hoisted(() => ({
   get: vi.fn(), set: vi.fn(), del: vi.fn(), getdel: vi.fn(), sadd: vi.fn(), srem: vi.fn(), smembers: vi.fn(), expire: vi.fn(), incr: vi.fn(),
 }));
 vi.mock("@vercel/kv", () => ({ kv: kvMock }));
+vi.mock("@/app/lib/agentic-wallet", async orig => ({
+  ...(await orig<typeof import("@/app/lib/agentic-wallet")>()),
+  getDefaultAgenticWallet: async () => ({ address: "0x" + "b2".repeat(20) }),
+}));
 vi.mock("@/app/lib/ratelimit", () => ({ rateLimit: async () => true, getClientIP: () => "203.0.113.9" }));
 const subs = new Map<string, { apiKey: string; trialApiKey?: string }>();
 const keyRecs = new Map<string, { address: string; active: boolean; plan: string; createdAt: string; isSandbox?: boolean }>();
@@ -48,6 +52,7 @@ vi.mock("@/app/lib/db", () => ({
 const ISSUER = `http://localhost:${PORT}`;
 const ALICE = "0x" + "a1".repeat(20);
 const ALICE_EMAIL = "alice@example.com";
+const ALICE_AGENT = "0x" + "b2".repeat(20);
 const ALICE_KEY = "q402_live_qa_alice_" + "x".repeat(20);
 const FRIEND = "0x" + "f".repeat(40);
 
@@ -314,6 +319,7 @@ describe.skipIf(!RUN)("QA: remote MCP end to end", () => {
       const sends = upstream.filter(u => u.path.endsWith("/wallet/agentic/send"));
       expect(sends.length).toBe(1);
       expect(sends[0]!.body).toContain(ALICE_KEY);
+      expect(sends[0]!.body).toContain(ALICE_AGENT);
       expect(JSON.stringify(r)).toContain("0x" + "ab".repeat(32));
       await c.client.callTool({ name: "q402_pay", arguments: { ...payArgs, consentToken } });
       expect(upstream.filter(u => u.path.endsWith("/wallet/agentic/send")).length).toBe(1);
@@ -328,11 +334,20 @@ describe.skipIf(!RUN)("QA: remote MCP end to end", () => {
       expect(page.html).toContain(`${ATT} receives 99 USDT`);
     });
 
-    await step("bridge preview: approval link and readable USDC amount", async () => {
+    await step("bridge without a fee limit: refused, no approval", async () => {
       const r = await c.client.callTool({ name: "q402_bridge_send", arguments: { src: "eth", dst: "avax", amount: "2500000", sandbox: false, confirm: true } });
+      expect((r as { isError?: boolean }).isError).toBe(true);
+      expect(JSON.stringify(r)).not.toContain("/oauth/approve/");
+    });
+
+    await step("bridge preview: approval link, readable amount, fee limit and paying wallet", async () => {
+      const r = await c.client.callTool({ name: "q402_bridge_send", arguments: { src: "eth", dst: "avax", amount: "2500000", sandbox: false, confirm: true, maxFeeRaw: "2000000000000000" } });
       const first = JSON.parse((r as { content: Array<{ text: string }> }).content[0]!.text);
       const page = await approvalPage(first.approvalRequired.url, sid);
       expect(page.html).toContain("Bridge 2.5 USDC from Ethereum to Avalanche");
+      expect(page.html).toContain("Fee, at most");
+      expect(page.html).toContain("0.002");
+      expect(page.html).toContain(ALICE_AGENT);
     });
 
     await step("batch preview: every recipient on the page", async () => {
@@ -426,6 +441,10 @@ describe.skipIf(!RUN)("QA: remote MCP end to end", () => {
       const split = JSON.parse(text(await c.client.callTool({ name: "q402_pay", arguments: { chain: "bnb", token: "USDT", amount: "100", to: FRIEND, confirm: true, hookParams: { splits: [{ recipient: "0x" + "e".repeat(40), bps: 9900 }, { recipient: FRIEND, bps: 100 }] } } })));
       await page.goto(split.approvalRequired.url);
       await page.screenshot({ path: path.join(shots, "qa-approve-split.png") });
+
+      const bridge = await c.client.callTool({ name: "q402_bridge_send", arguments: { src: "eth", dst: "avax", amount: "2500000", sandbox: false, confirm: true, maxFeeRaw: "2000000000000000" } });
+      await page.goto(JSON.parse((bridge as { content: Array<{ text: string }> }).content[0]!.text).approvalRequired.url);
+      await page.screenshot({ path: path.join(shots, "qa-approve-bridge.png") });
 
       await step("connecting a new app still needs real input (strict button)", async () => {
         const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");

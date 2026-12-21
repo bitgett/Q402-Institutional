@@ -7,7 +7,7 @@ import { nodeRefused, rememberSigned, sendOnce, type Signed } from "@/app/lib/se
 const err = (o: object, message = "x") => Object.assign(new Error(message), o);
 
 describe("nodeRefused", () => {
-  it.each([
+  it.each<[string, unknown, boolean]>([
     ["a JSON-RPC refusal, nested", err({ cause: err({ cause: err({ code: -32000 }, "insufficient funds") }) }), true],
     ["the ethers shape of it", err({ code: "UNKNOWN_ERROR", error: { code: -32000, message: "nonce too low" } }), true],
     ["429", err({ status: 429 }), true],
@@ -19,7 +19,15 @@ describe("nodeRefused", () => {
     ["our own timeout", err({ name: "TimeoutError" }, "The request took too long to respond"), false],
     ["a dropped connection", err({ cause: { code: "ECONNRESET" } }), false],
     ["a JSON-RPC error that is really a timeout", err({ code: -32000 }, "request timed out"), false],
-    ["an internal error on the way", err({ code: -32603 }), false],
+    ["an internal error on the way", err({ code: -32603 }, "Internal error"), false],
+    ["a gateway's own error", err({ code: -32000 }, "upstream unavailable, please retry"), false],
+    ["another one", err({ code: 19 }, "Temporary internal error. Please retry"), false],
+    ["too many requests, as JSON-RPC", err({ code: -32005 }, "slow down"), true],
+    ["viem: the reason, not the request in its message", err({ code: -32000, details: "bad gateway" }, "RPC Request failed. Request body: invalid"), false],
+    ...["nonce too low", "nonce too high", "transaction underpriced", "replacement transaction underpriced", "intrinsic gas too low", "exceeds block gas limit",
+      "insufficient funds for gas * price + value", "max fee per gas less than block base fee", "transaction type not supported", "invalid sender", "OldNonce",
+      "tx fee (2.00 ether) exceeds the configured cap (1.00 ether)", "in-flight transaction limit reached for delegated accounts", "authority already reserved"]
+      .map((m): [string, unknown, boolean] => [m, err({ cause: err({ code: -32000 }, m) }), true]),
     ["not an error at all", undefined, false],
   ])("%s", (_n, e, want) => expect(nodeRefused(e)).toBe(want));
 
