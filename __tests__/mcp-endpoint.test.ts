@@ -350,7 +350,7 @@ describe("R3 approval page (audit round 3)", () => {
       const a = await fullFlow(ALICE, "alice@example.com");
       const id = await preview(a.tokens.access_token, { chain: "bnb", token: "USDT", amount: "5", to: FRIEND, confirm: true });
       const old = sid();
-      store.set(`session:${old}`, { email: "alice@example.com", address: ALICE, createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+      store.set(`session:${old}`, { email: "alice@example.com", address: ALICE, createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
       const page = await (await view(id, old)).text();
       expect(page).toContain("Confirm it's you");
       expect(page).not.toContain('id="allow"');
@@ -460,6 +460,27 @@ describe("R4 audit round 4", () => {
       // Not treated as a Multichain key: the library's local "needs a paid key" answer.
       expect(r.configured).toBe(false);
       expect(String(r.setupHint)).toContain("require a paid Multichain API key");
+    } finally { globalThis.fetch = real; }
+  });
+});
+
+describe("12-21 David Lee: 1-hour sign-in, an AI may press Approve", () => {
+  it("a 50-minute-old sign-in can approve, and Approve doesn't need focus or input", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}", { status: 400, headers: { "content-type": "application/json" } })) as typeof fetch;
+    try {
+      const a = await fullFlow(ALICE, "alice@example.com");
+      const first = JSON.parse((await (await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: { chain: "bnb", token: "USDT", amount: "5", to: "0x" + "f".repeat(40), confirm: true } }))).json()).result.content[0].text);
+      const id = String(first.approvalRequired.url).split("/").pop()!;
+      expect(first.approvalRequired.nextStep).toContain("press Approve for them");
+      const s = sid();
+      store.set(`session:${s}`, { email: "alice@example.com", address: ALICE, createdAt: new Date(Date.now() - 50 * 60 * 1000).toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+      const page = await (await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${s}` }), { params: Promise.resolve({ id }) })).text();
+      expect(page).toContain('id="allow"');
+      expect(page).toContain("setTimeout(function(){b.disabled=false;},700)");
+      expect(page).not.toContain("hasFocus");
+      const ok = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${s}` }), { params: Promise.resolve({ id }) });
+      expect(await ok.text()).toContain("Approved");
     } finally { globalThis.fetch = real; }
   });
 });

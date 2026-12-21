@@ -4,10 +4,10 @@
  * A remote tool call that would move funds stores its exact canonical intent
  * and returns this link. Only the signed-in owner of that connection can see
  * it, and the page renders the STORED intent (every recipient, amount and
- * split), not a summary written by the AI. Approve needs a recent sign-in,
- * an intent that is intact and of a known kind, and arms only after real user
- * input on a focused page. After approval the AI's confirm call executes
- * exactly once; Reject burns the token.
+ * split), not a summary written by the AI. Approve needs a sign-in from the
+ * last hour and an intent that is intact and of a known kind. The user can
+ * press it, or an AI they let use their browser can. After approval the AI's
+ * confirm call executes exactly once; Reject burns the token.
  */
 import { NextRequest } from "next/server";
 import { getSession } from "@/app/lib/session";
@@ -19,7 +19,7 @@ import { getApproval, intentIsIntact, markApproved, markRejected } from "@/app/l
 import { intentView, type IntentView } from "@/app/lib/oauth/intent-view";
 import { ipBucket, safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { escapeHtml } from "@/app/lib/oauth/util";
-import { ARM_SCRIPT, htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
+import { APPROVE_ARM_SCRIPT, htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -116,7 +116,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 <div class="who">${escapeHtml(r.owner.label)}</div>
 <p>Check every line. This is exactly what will run:</p>
 ${renderView(r.view)}
-<p class="warn">Approve only if you asked for this yourself. Nothing moves until you approve and the app continues.</p>
+<p class="warn">Approve only if this is what you asked for. Nothing moves until it's approved and the app continues.</p>
 <form method="post" action="/oauth/approve/${escapeHtml(id)}">
 <div class="row">
 <button type="submit" name="decision" value="reject">Reject</button>
@@ -124,7 +124,7 @@ ${renderView(r.view)}
 </div>
 <noscript><p><small>Turn on JavaScript to approve.</small></p></noscript>
 </form>`,
-    { script: ARM_SCRIPT },
+    { script: APPROVE_ARM_SCRIPT },
   );
 }
 

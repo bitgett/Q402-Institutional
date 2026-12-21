@@ -40,8 +40,8 @@ export const CONSENT_TICKET_TTL_SEC = 10 * 60;
 /** Cookie that carries the consent URL across the sign-in round trip. */
 export const RETURN_COOKIE = "q402_oauth_return";
 export const RETURN_COOKIE_TTL_SEC = 15 * 60;
-/** Approving a connection needs a sign-in at most this old. */
-export const FRESH_LOGIN_SEC = 15 * 60;
+/** Connecting an app or approving a payment needs a sign-in at most this old. */
+export const FRESH_LOGIN_SEC = 60 * 60;
 /** Max live connections per account; the oldest is replaced beyond this. */
 export const MAX_GRANTS_PER_OWNER = 20;
 /** A rotated refresh token presented again within this window is treated as a retry, not theft. */

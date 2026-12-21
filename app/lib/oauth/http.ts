@@ -158,6 +158,18 @@ export function handBack(url: string): NextResponse {
  * focused page, then a short delay. Any focus or visibility change disarms
  * it again, so a click aimed at another window can't land on Allow.
  */
+/**
+ * Payment approval page: Approve turns on after a short delay, with no
+ * input or focus needed, so an AI the user lets drive their browser (Claude
+ * in Chrome, computer use) can press it too, even from a background tab.
+ * The page is only reachable by the signed-in owner with an unguessable
+ * link, and frame-ancestors 'none' still blocks framing.
+ */
+export const APPROVE_ARM_SCRIPT = `(function(){
+var b=document.getElementById('allow');if(!b)return;
+setTimeout(function(){b.disabled=false;},700);
+})();`;
+
 export const ARM_SCRIPT = `(function(){
 var b=document.getElementById('allow');if(!b)return;
 var t0=0,moved=false;
