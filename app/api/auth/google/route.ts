@@ -25,6 +25,8 @@
  * Also sets the q402_sid HttpOnly cookie via attachSessionCookie().
  */
 import { NextRequest, NextResponse } from "next/server";
+import { RETURN_COOKIE } from "@/app/lib/oauth/config";
+import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import {
   getSubscription,
   setSubscription,
@@ -158,8 +160,11 @@ export async function POST(req: NextRequest) {
   }
 
   const sid = await createSession(email);
+  // Came here from an MCP connector's consent screen → send the browser back.
+  const returnTo = safeOAuthReturnPath(req.cookies.get(RETURN_COOKIE)?.value);
   const resp = NextResponse.json({
     ok: true,
+    ...(returnTo ? { returnTo } : {}),
     email,
     name,
     picture,
@@ -173,5 +178,6 @@ export async function POST(req: NextRequest) {
     isNew,
   });
   attachSessionCookie(resp, sid);
+  if (req.cookies.get(RETURN_COOKIE)) resp.cookies.delete(RETURN_COOKIE);
   return resp;
 }

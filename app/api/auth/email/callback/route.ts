@@ -17,6 +17,8 @@
  * additional logic needed here.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { RETURN_COOKIE } from "@/app/lib/oauth/config";
+import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { kv } from "@vercel/kv";
 import {
   getSubscription,
@@ -162,7 +164,9 @@ export async function GET(req: NextRequest) {
     }
 
     const sid = await createSession(email);
-    const resp = NextResponse.redirect(`${appOrigin}/dashboard?signin=email`, 302);
+    const oauthReturn = safeOAuthReturnPath(req.cookies.get(RETURN_COOKIE)?.value);
+    const resp = NextResponse.redirect(oauthReturn ? `${appOrigin}${oauthReturn}` : `${appOrigin}/dashboard?signin=email`, 302);
+    if (req.cookies.get(RETURN_COOKIE)) resp.cookies.delete(RETURN_COOKIE);
     attachSessionCookie(resp, sid);
     return resp;
   }
@@ -184,7 +188,9 @@ export async function GET(req: NextRequest) {
   });
 
   const sid = await createSession(email, addr);
-  const resp = NextResponse.redirect(`${appOrigin}/dashboard?email=verified`, 302);
+  const oauthReturn = safeOAuthReturnPath(req.cookies.get(RETURN_COOKIE)?.value);
+    const resp = NextResponse.redirect(oauthReturn ? `${appOrigin}${oauthReturn}` : `${appOrigin}/dashboard?email=verified`, 302);
+    if (req.cookies.get(RETURN_COOKIE)) resp.cookies.delete(RETURN_COOKIE);
   attachSessionCookie(resp, sid);
   return resp;
 }
