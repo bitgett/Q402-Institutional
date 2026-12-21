@@ -159,7 +159,7 @@ describe("BUG 5 — split legs are re-screened through beforeSettle gates", () =
       /Re-screen EACH leg through the beforeSettle gates too/,
       "per-leg beforeSettle comment",
     );
-    const handlingSlice = SEND_ROUTE.slice(loopStart, loopStart + 1600);
+    const handlingSlice = SEND_ROUTE.slice(loopStart, loopStart + 1800);
     // Mirrors the per-leg beforeAuthorize handling: deny || require_approval,
     // refundAndRelease, split:true, heldRecipient.
     expect(handlingSlice).toMatch(
