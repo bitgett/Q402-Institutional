@@ -93,7 +93,7 @@ export function htmlPage(
   const script = opts.script ? `<script nonce="${nonce}">${opts.script}</script>` : "";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer">${opts.extraHead ?? ""}
+<meta name="referrer" content="same-origin">${opts.extraHead ?? ""}
 <title>${escapeHtml(title)}</title>
 <style>
 :root{color-scheme:dark}
@@ -102,7 +102,7 @@ main{width:min(480px,92vw);padding:32px;border:1px solid #232733;border-radius:1
 h1{font-size:20px;margin:0 0 16px;text-wrap:balance}
 p,li{color:#b9bfcc}
 ul{padding-left:20px}
-.who{padding:12px 14px;border-radius:10px;background:#0b0d12;border:1px solid #232733;margin:16px 0;word-break:break-all;font-variant-numeric:tabular-nums}
+.who{padding:12px 14px;border-radius:10px;background:#0b0d12;border:1px solid #232733;margin:16px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .warn{padding:12px 14px;border-radius:10px;border:1px solid #5a4a12;background:#1d190b;color:#f3e3a3}
 .row{display:flex;gap:12px;margin-top:24px}
 button,a.btn{flex:1;font:600 15px system-ui,sans-serif;padding:12px 16px;border-radius:10px;border:1px solid #2c3140;background:#1a1e28;color:#eef0f4;cursor:pointer;text-align:center;text-decoration:none}
@@ -117,7 +117,11 @@ table{width:100%;border-collapse:collapse}td{padding:8px 0;border-top:1px solid 
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       ...NO_STORE,
-      "Referrer-Policy": "no-referrer",
+      // same-origin, not no-referrer: with no-referrer browsers send
+      // "Origin: null" on form POSTs and sameOriginPostError blocks every
+      // Allow / Approve / Reject (found by browser QA 12-21). Nothing is
+      // sent to other sites either way.
+      "Referrer-Policy": "same-origin",
       "X-Frame-Options": "DENY",
       "Content-Security-Policy":
         `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; ` +

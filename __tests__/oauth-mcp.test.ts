@@ -568,3 +568,16 @@ describe("R4 audit round 4", () => {
     expect(await verifyAccessToken(r1.access_token, MCP_RESOURCE)).toBeNull();
   });
 });
+
+describe("QA 12-21: browser form posts carry an Origin", () => {
+  it("OAuth pages don't use no-referrer (it makes browsers send Origin: null, which blocks Allow/Approve)", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    const { body: c } = await registerClient();
+    const { challenge } = pkce();
+    const r = await authorizeGet(req(authorizeUrl(c.client_id, challenge), { cookie: `q402_sid=${s}` }));
+    const html = await r.text();
+    expect(r.headers.get("referrer-policy")).toBe("same-origin");
+    expect(html).toContain('<meta name="referrer" content="same-origin">');
+    expect(html).not.toContain("no-referrer");
+  });
+});
