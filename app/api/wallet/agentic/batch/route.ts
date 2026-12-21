@@ -46,6 +46,8 @@ import { isChainDisabled, CHAIN_DISABLED_MESSAGE } from "@/app/lib/chain-status"
 import { agenticBatchFingerprint } from "@/app/lib/agentic-batch-fingerprint";
 import {
   decryptPrivateKey,
+  isWalletLocked,
+  walletLocked,
   isKeystoreReady,
   chargeAgainstDailyLimit,
   refundDailySpend,
@@ -344,6 +346,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (wallet.deletedAt && Date.now() >= wallet.deletedAt) {
     return NextResponse.json({ error: "AGENTIC_WALLET_ARCHIVED" }, { status: 410 });
   }
+  if (isWalletLocked(wallet)) return NextResponse.json(walletLocked(wallet.address), { status: 409 });
   const walletId = wallet.address.toLowerCase();
 
   // Q (the owner's own token) is EXEMPT from the USD per-tx + daily caps and

@@ -532,4 +532,33 @@ describe("payments follow the connection and name the wallet", () => {
       expect(page).not.toContain("Your default Agent Wallet");
     } finally { spy.mockRestore(); globalThis.fetch = real; }
   });
+
+  it("a locked wallet is refused before any approval; reading still works", async () => {
+    const { randomBytes } = await import("node:crypto");
+    vi.stubEnv("KEY_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
+    vi.resetModules();
+    const lib = await import("@/app/lib/agentic-wallet");
+    const { encrypt } = await import("@/app/lib/keystore");
+    const old = "0x" + "c1".repeat(20), fresh = "0x" + "c2".repeat(20);
+    const record = (address: string, encryptedPK: unknown) => ({ ownerAddr: ALICE, address, encryptedPK }) as never;
+    const good = record(fresh, encrypt("0x" + "11".repeat(32)));
+    const bad = record(old, { nonce: "00".repeat(12), ciphertext: "ab".repeat(66), tag: "cd".repeat(16) });
+    expect(lib.isWalletLocked(good)).toBe(false);
+    expect(lib.isWalletLocked(bad)).toBe(true);
+    vi.unstubAllEnvs(); vi.resetModules();
+    const live = await import("@/app/lib/agentic-wallet");
+    const spies = [vi.spyOn(live, "getDefaultAgenticWallet").mockResolvedValue(bad), vi.spyOn(live, "getActiveAgenticWallet").mockResolvedValue(good), vi.spyOn(live, "isWalletLocked").mockImplementation(w => w === bad)];
+    const { POST } = await import("@/app/api/mcp/route");
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const ask = async (name: string, args: object) => (await (await POST(mcpReq(a.tokens.access_token, "tools/call", { name, arguments: args }) as never)).json()).result;
+    try {
+      const no = await ask("q402_pay", payArgs);
+      expect(no.isError).toBe(true);
+      expect(no.content[0].text).toContain("AGENT_WALLET_LOCKED");
+      expect(no.content[0].text).toContain(old);
+      expect([...store.keys()].some(k => /mcp_consent|approval:/.test(k))).toBe(false);
+      expect((await ask("q402_quote", { chain: "bnb", token: "USDT", amount: "1" })).isError).toBeFalsy();
+      expect(JSON.stringify(await ask("q402_pay", { ...payArgs, walletId: fresh }))).toContain("/oauth/approve/");
+    } finally { for (const s of spies) s.mockRestore(); }
+  });
 });
