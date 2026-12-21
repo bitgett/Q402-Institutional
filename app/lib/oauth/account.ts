@@ -43,6 +43,19 @@ export async function resolveOwner(session: SessionRecord | null): Promise<Owner
   return { owner: pseudo, label: email };
 }
 
+/**
+ * The wallet linked to this email when both directions of the 1:1 link agree,
+ * else null. For hints and re-sign-in only: it says which wallet account
+ * exists, not that this session may use it.
+ */
+export async function linkedWallet(email: string): Promise<string | null> {
+  const e = email.toLowerCase();
+  const wallet = await kv.get<string>(`email_to_wallet:${e}`);
+  if (typeof wallet !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(wallet)) return null;
+  const back = await kv.get<string>(`wallet_email_link:${wallet.toLowerCase()}`);
+  return typeof back === "string" && back.toLowerCase() === e ? wallet.toLowerCase() : null;
+}
+
 export function isOwner(r: OwnerResult): r is OwnerInfo {
   return (r as OwnerInfo).owner !== undefined;
 }

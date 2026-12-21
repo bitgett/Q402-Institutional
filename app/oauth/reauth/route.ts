@@ -5,8 +5,9 @@
  * Same-origin form POST only.
  */
 import { NextRequest } from "next/server";
-import { attachClearSessionCookie, destroySession } from "@/app/lib/session";
-import { RETURN_COOKIE, RETURN_COOKIE_TTL_SEC } from "@/app/lib/oauth/config";
+import { attachClearSessionCookie, destroySession, getSession } from "@/app/lib/session";
+import { RETURN_COOKIE, RETURN_COOKIE_TTL_SEC, SIGNIN_PATH } from "@/app/lib/oauth/config";
+import { rememberProvenWallet } from "@/app/lib/oauth/rebind";
 import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
 
@@ -18,13 +19,15 @@ export async function POST(req: NextRequest) {
   }
   const form = new URLSearchParams((await req.text()).slice(0, 4096));
   const returnPath = safeOAuthReturnPath(form.get("return"));
-  await destroySession(req);
+  const session = await getSession(req);
   const resp = htmlPage(
     200,
     "Sign in to Q402",
-    `<h1>Sign in to Q402</h1><p>Sign in again, and you'll come back to approve the app.</p>
-<div class="row"><a class="btn" href="/dashboard?oauth=signin">Sign in</a></div>`,
+    `<h1>Sign in to Q402</h1><p>Sign in again with the same Google account or email, and you'll come straight back.</p>
+<div class="row"><a class="btn" href="${SIGNIN_PATH}">Sign in</a></div>`,
   );
+  await rememberProvenWallet(session, resp);
+  await destroySession(req);
   attachClearSessionCookie(resp);
   if (returnPath) {
     resp.cookies.set(RETURN_COOKIE, returnPath, {

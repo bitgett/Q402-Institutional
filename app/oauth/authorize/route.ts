@@ -23,11 +23,12 @@ import {
   RETURN_COOKIE,
   RETURN_COOKIE_TTL_SEC,
   rl,
+  SIGNIN_PATH,
 } from "@/app/lib/oauth/config";
 import { createCode, createTicket, getClient, takeTicket } from "@/app/lib/oauth/store";
-import { isFreshLogin, isOwner, liveKeysFor, resolveOwner, type OwnerResult } from "@/app/lib/oauth/account";
+import { isFreshLogin, isOwner, linkedWallet, liveKeysFor, resolveOwner, type OwnerResult } from "@/app/lib/oauth/account";
 import { clientDisplay, ipBucket, isValidS256Challenge, redirectMatches, safeOAuthReturnPath } from "@/app/lib/oauth/validate";
-import { escapeHtml, sha256Hex } from "@/app/lib/oauth/util";
+import { escapeHtml, maskOwner, sha256Hex } from "@/app/lib/oauth/util";
 import { ARM_SCRIPT, handBack, htmlPage, sameOriginPostError, withParams } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
@@ -108,8 +109,8 @@ export async function GET(req: NextRequest) {
       200,
       "Sign in to Q402",
       `<h1>Sign in to Q402</h1>
-<p>${escapeHtml(shown.title)} wants to connect to your Q402 account. Sign in, and you'll come back here to decide.</p>
-<div class="row"><a class="btn" href="/dashboard?oauth=signin">Sign in</a></div>`,
+<p>${escapeHtml(shown.title)} wants to connect to your Q402 account. Sign in with Google or email, and you'll come back here to decide.</p>
+<div class="row"><a class="btn" href="${SIGNIN_PATH}">Sign in</a></div>`,
     );
     setReturnCookie(resp, returnPath);
     return resp;
@@ -137,6 +138,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // Signed in by email only, but this email also has a wallet account: say
+  // which one is being connected, and how to use the other.
+  const other = session.address ? null : await linkedWallet(session.email);
+
   // 6) consent screen bound to this browser session.
   const ticket = await createTicket({
     sidHash,
@@ -154,6 +159,7 @@ export async function GET(req: NextRequest) {
     `<h1>Allow ${escapeHtml(shown.title)} to use your Q402 account?</h1>
 <p><small>${escapeHtml(shown.detail)}</small></p>
 <div class="who">${escapeHtml(owner.label)}</div>
+${other ? `<p class="warn">This connects your email account. Your wallet account ${escapeHtml(maskOwner(other))} has its own plan and Agent Wallet. To use that one instead, <a href="/dashboard">connect that wallet in your dashboard</a>, then start again from the app.</p>` : ""}
 <p>If you allow it, this app can:</p>
 <ul>
 <li>See your balances, payment history, receipts and Agent Wallet details</li>

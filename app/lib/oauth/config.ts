@@ -40,6 +40,10 @@ export const CONSENT_TICKET_TTL_SEC = 10 * 60;
 /** Cookie that carries the consent URL across the sign-in round trip. */
 export const RETURN_COOKIE = "q402_oauth_return";
 export const RETURN_COOKIE_TTL_SEC = 15 * 60;
+/** Opens the Google / email sign-in dialog. /dashboard would bounce signed-out visitors home. */
+export const SIGNIN_PATH = "/?signin=app";
+/** Carries a wallet this browser had already proven across "sign in again". */
+export const REBIND_COOKIE = "q402_oauth_rebind";
 /** Connecting an app or approving a payment needs a sign-in at most this old. */
 export const FRESH_LOGIN_SEC = 60 * 60;
 /** Max live connections per account; the oldest is replaced beyond this. */
