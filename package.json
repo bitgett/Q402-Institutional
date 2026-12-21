@@ -28,7 +28,7 @@
     "@anthropic-ai/sdk": "^0.122.0",
     "@coinbase/cdp-sdk": "^1.55.0",
     "@noble/post-quantum": "0.7.1",
-    "@quackai/q402-mcp": "0.12.0",
+    "@quackai/q402-mcp": "0.12.1",
     "@redstone-finance/sdk": "^0.9.0",
     "@vercel/kv": "^3.0.0",
     "ethers": "^6.16.0",

@@ -49,7 +49,13 @@ describe("wallet_email_link write — both bind paths populate the bridge", () =
     // the helper AND await it.
     expect(bindSource).toMatch(/from\s+["']@\/app\/lib\/wallet-email-bridge["']/);
     expect(bindSource).toMatch(/await\s+writeWalletEmailBridge\(/);
-    const pairIdx = bindSource.indexOf("pairSessionWithWallet(");
+    // One earlier pairing is allowed: both indexes already hold this exact
+    // pair, so there is no bridge write to wait for (a new sign-in by an
+    // already linked account).
+    const alreadyLinked = /\(existingEmailLc === emailLc && existingWalletLc === verifiedAddr\)\s*\)\s*\{[^}]*?if \(session\.address !== verifiedAddr\) await pairSessionWithWallet\(sid, verifiedAddr\);/;
+    expect(bindSource).toMatch(alreadyLinked);
+    expect(bindSource.match(/await pairSessionWithWallet\(/g)).toHaveLength(2);
+    const pairIdx = bindSource.lastIndexOf("pairSessionWithWallet(");
     const writeIdx = bindSource.indexOf("await writeWalletEmailBridge(");
     expect(pairIdx).toBeGreaterThan(0);
     expect(writeIdx).toBeGreaterThan(0);

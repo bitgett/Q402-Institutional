@@ -2,8 +2,8 @@
 
 /**
  * Opens the sign-in dialog when an app connection (/oauth/*) sent the visitor
- * here with ?signin=app. After Google or email sign-in the server's return
- * cookie takes them back to the consent or approval page.
+ * here with ?signin=app. After Google, email or wallet sign-in the server's
+ * return cookie takes them back to the consent or approval page.
  */
 import { useEffect, useState } from "react";
 import ConnectModal from "./ConnectModal";

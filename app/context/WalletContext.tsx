@@ -94,6 +94,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const DISCONNECT_SENTINEL = "q402_wallet_explicit_disconnect";
 
   const disconnect = useCallback(() => {
+    // Also end the one-hour app sign-in this wallet may have opened, so the
+    // next person at this computer can't connect apps or approve payments.
+    fetch("/oauth/wallet", { method: "DELETE", keepalive: true }).catch(() => {});
     setAddress(null);
     localStorage.removeItem("q402_wallet");
     localStorage.removeItem("q402_wallet_type");

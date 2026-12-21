@@ -21,12 +21,13 @@
  * Navbar's backdrop-filter can't trap us as a fixed-position root.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import GoogleSigninButton from "./GoogleSigninButton";
 import WalletList from "./WalletList";
+import { useWallet } from "../context/WalletContext";
 
 // Desktop-ideal width for the Google + Email rail. The modal panel is
 // max-w-md (448px) minus p-7 (56px) → 392px inner. On narrow viewports
@@ -39,15 +40,19 @@ const GOOGLE_MIN_WIDTH = 200;  // GIS docs: minimum allowed renderButton width
 interface Props {
   onClose: () => void;
   /**
-   * Signing in to connect an app (Claude): Google / email only. Connecting a
-   * wallet doesn't sign you in, so offering it here would be a dead end.
+   * Signing in to connect an app (Claude). Connecting a wallet alone doesn't
+   * sign you in, so picking one here continues with a sign-in signature.
    */
   forApp?: boolean;
 }
 
 export default function ConnectModal({ onClose, forApp = false }: Props) {
   const router = useRouter();
-  const [view, setView] = useState<"pick" | "email-form" | "email-sent">("pick");
+  const [view, setView] = useState<"pick" | "email-form" | "email-sent" | "wallet-sign">("pick");
+  const { address: walletAddress, signMessage } = useWallet();
+  // Bumped when the dialog closes, so a wallet popup approved later does nothing.
+  const walletAttempt = useRef(0);
+  useEffect(() => () => { walletAttempt.current++; }, []);
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +103,36 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
       setError(e instanceof Error ? e.message : "Could not send sign-in link.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function signInWithWallet() {
+    if (!walletAddress || submitting) return;
+    const attempt = ++walletAttempt.current;
+    let leaving = false;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const start = await fetch(`/oauth/wallet?address=${walletAddress}`);
+      const s = await start.json();
+      if (!start.ok) throw new Error(s.error ?? "Could not start sign-in.");
+      const signature = await signMessage(s.message);
+      if (attempt !== walletAttempt.current) return;
+      if (!signature) throw new Error("The wallet didn't sign. Please try again.");
+      const done = await fetch("/oauth/wallet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nonce: s.nonce, signature }),
+      });
+      const d = await done.json();
+      if (!done.ok) throw new Error(d.error ?? "Sign-in failed.");
+      // Server-validated same-site /oauth path.
+      if (typeof d.returnTo === "string" && d.returnTo.startsWith("/oauth/")) { leaving = true; window.location.assign(d.returnTo); }
+      else onClose();
+    } catch (e) {
+      if (attempt === walletAttempt.current) setError(e instanceof Error ? e.message : "Sign-in failed.");
+    } finally {
+      if (!leaving && attempt === walletAttempt.current) setSubmitting(false);
     }
   }
 
@@ -223,7 +258,6 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                   </button>
                 </div>
 
-                {!forApp && (<>
                 {/* Divider — gradient hairline + "or connect a wallet" label. */}
                 <div className="flex items-center my-5 gap-3" aria-hidden="true">
                   <div
@@ -234,7 +268,7 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                     }}
                   />
                   <span className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-semibold">
-                    or connect a wallet
+                    {forApp ? "or sign in with a wallet" : "or connect a wallet"}
                   </span>
                   <div
                     className="flex-1 h-px"
@@ -245,12 +279,21 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                   />
                 </div>
 
+                {forApp && walletAddress && (
+                  <button
+                    onClick={() => { setError(null); setView("wallet-sign"); }}
+                    className="w-full bg-yellow text-navy font-bold text-sm py-3 rounded-full hover:bg-yellow-hover transition-colors mb-2.5"
+                  >
+                    Continue as {walletAddress.slice(0, 6)}…{walletAddress.slice(-4)}
+                  </button>
+                )}
                 <WalletList
+                  extensionOnly={forApp}
                   onConnected={() => {
-                    onClose();
+                    if (forApp) { setError(null); setView("wallet-sign"); }
+                    else onClose();
                   }}
                 />
-                </>)}
 
                 {error && (
                   <p className="text-red-400 text-xs text-center mt-3 bg-red-400/10 border border-red-400/20 rounded-lg px-3 py-2">
@@ -261,6 +304,38 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                 <p className="text-white/25 text-[11px] text-center mt-5 leading-relaxed">
                   By continuing, you agree to Q402&apos;s terms of service.
                 </p>
+              </div>
+            )}
+
+            {view === "wallet-sign" && (
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.2em] text-yellow font-bold mb-2">
+                  Wallet sign-in
+                </div>
+                <h2 className="text-2xl font-bold mb-2" style={{ color: "#fff" }}>Sign in with your wallet</h2>
+                <p className="text-white/45 text-sm mb-4">
+                  Your wallet will ask you to sign a message. It proves the account is yours and doesn&apos;t move funds.
+                </p>
+                <p className="text-white/70 text-xs font-mono mb-5 break-all bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+                  {walletAddress ?? "No wallet connected"}
+                </p>
+                {error && <p className="text-red-400 text-xs mb-4">{error}</p>}
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => { setError(null); setView("pick"); }}
+                    disabled={submitting}
+                    className="bg-white/5 text-white/55 text-sm py-3 px-5 rounded-full hover:bg-white/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Back
+                  </button>
+                  <button
+                    onClick={signInWithWallet}
+                    disabled={submitting || !walletAddress}
+                    className="flex-1 bg-yellow text-navy font-bold text-sm py-3 rounded-full hover:bg-yellow-hover transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {submitting ? "Check your wallet…" : "Sign in →"}
+                  </button>
+                </div>
               </div>
             )}
 

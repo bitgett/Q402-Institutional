@@ -133,9 +133,14 @@ interface Props {
   /** Notify the parent on a successful connect. The parent typically
    *  closes the surrounding modal (and may navigate). */
   onConnected?: (address: string) => void;
+  /**
+   * Don't hand over to a wallet app's own browser on a phone: it wouldn't
+   * have the app connection that is being signed in to.
+   */
+  extensionOnly?: boolean;
 }
 
-export default function WalletList({ onConnected }: Props) {
+export default function WalletList({ onConnected, extensionOnly = false }: Props) {
   const { connectWith } = useWallet();
   const [loading, setLoading] = useState<WalletType | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +164,10 @@ export default function WalletList({ onConnected }: Props) {
   async function handleConnect(wallet: WalletDef) {
     setError(null);
     if (!installedFlags[wallet.id]) {
+      if (extensionOnly && mobile) {
+        setError("To use a wallet here, connect the app from a computer browser with your wallet extension. On this phone, use Google or email.");
+        return;
+      }
       // Mobile + no injected provider: reopen the page inside the wallet's
       // in-app browser via its universal link, where the provider exists.
       const dl = mobile ? dappDeeplink(wallet.id) : null;
@@ -207,7 +216,7 @@ export default function WalletList({ onConnected }: Props) {
             >
               {wallet.icon}
               <div className="text-left flex-1 min-w-0">
-                <div className="font-semibold text-sm">{wallet.name}</div>
+                <div className="font-semibold text-sm text-white">{wallet.name}</div>
                 <div className="text-white/40 text-xs truncate">{wallet.desc}</div>
               </div>
               {isLoading ? (
