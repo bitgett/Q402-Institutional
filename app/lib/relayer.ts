@@ -402,13 +402,14 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
   const chainCfg = CHAIN_CONFIG[params.chainKey];
   const tokenCfg = getTokenConfig(params.chainKey, params.token);
 
+  let sentHash: string | undefined;
   try {
     const provider = new ethers.JsonRpcProvider(chainCfg.rpc);
     const relayer  = new ethers.Wallet(key.privateKey, provider);
 
     const { v, r, s } = ethers.Signature.from(params.sig);
 
-    type TxLike = { hash: string; wait: () => Promise<{ status: number | null; gasUsed: bigint; gasPrice: bigint; blockNumber: number } | null> };
+    type TxLike = { hash: string; wait: (confirms?: number, timeoutMs?: number) => Promise<{ status: number | null; gasUsed: bigint; gasPrice: bigint; blockNumber: number } | null> };
     let lastTx: TxLike | undefined;
 
     if (Q402_BUILDER_CODE && params.chainKey === "base") {
@@ -447,7 +448,9 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
     }
 
     if (!lastTx) throw new Error("internal: send did not produce a transaction");
-    const receipt = await lastTx.wait();
+    sentHash = lastTx.hash;
+    // Same limit as the other rails, inside the function's own time budget.
+    const receipt = await lastTx.wait(1, 45_000);
     const gasUsed  = receipt?.gasUsed  ?? 0n;
     const gasPrice = receipt?.gasPrice ?? 0n;
     const gasCostNative = parseFloat(ethers.formatEther(gasUsed * gasPrice));
@@ -460,8 +463,7 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
       error: receipt?.status !== 1 ? "Transaction reverted on-chain" : undefined,
     };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, error: msg };
+    return settleError(e, sentHash);
   }
 }
 
@@ -532,6 +534,7 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
 
   const chainCfg = CHAIN_CONFIG["xlayer"];
 
+  let sentHash: Hex | undefined;
   try {
     const account = privateKeyToAccount(key.privateKey);
 
@@ -560,7 +563,7 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
     });
 
     // EIP-7702 Type 4 TX: to = owner's EOA, authorizationList delegates impl code
-    const txHash = await sendWithNonceRetry(() =>
+    const txHash = sentHash = await sendWithNonceRetry(() =>
       walletClient.sendTransaction({
         chain: null,
         to: params.owner,
@@ -599,8 +602,7 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
       error: receipt.status !== "success" ? "Transaction reverted" : undefined,
     };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, error: msg };
+    return settleError(e, sentHash);
   }
 }
 
@@ -703,6 +705,19 @@ export interface SettleResult {
   blockNumber?: bigint;
   gasCostNative?: number;   // gas fee in native token (computed from receipt)
   error?: string;
+  /**
+   * The transaction was sent (txHash) but no receipt came back in time. It may
+   * still settle, so the same payment must not be signed and sent again.
+   */
+  unconfirmed?: boolean;
+}
+
+/** Result of an error: with a hash and no receipt, the outcome isn't known. */
+function settleError(e: unknown, sentHash: string | undefined): SettleResult {
+  const error = e instanceof Error ? e.message : String(e);
+  // ethers reports a mined revert as CALL_EXCEPTION: that did fail.
+  const reverted = (e as { code?: unknown } | null)?.code === "CALL_EXCEPTION";
+  return { success: false, error, ...(sentHash && !reverted ? { txHash: sentHash, unconfirmed: true } : {}) };
 }
 
 /**
@@ -731,6 +746,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
     return { success: false, error: `No impl contract on chain ${params.chainKey}` };
   }
 
+  let sentHash: Hex | undefined;
   try {
     const account = privateKeyToAccount(key.privateKey);
 
@@ -769,7 +785,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
     // EIP-7702 Type 4 transaction
     // The `to` is the owner's EOA; the authorizationList delegates the impl
     // code to the owner's EOA for this transaction.
-    const txHash = await sendWithNonceRetry(() =>
+    const txHash = sentHash = await sendWithNonceRetry(() =>
       walletClient.sendTransaction({
         chain: null,
         to: params.owner,        // call the owner's EOA (which now runs impl code)
@@ -809,7 +825,6 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
       error: receipt.status !== "success" ? "Transaction reverted" : undefined,
     };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, error: msg };
+    return settleError(e, sentHash);
   }
 }

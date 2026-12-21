@@ -657,9 +657,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           ...(priorSettled.txHash ? { txHash: priorSettled.txHash } : {}),
           ...(priorSettled.legs ? { split: true, legs: priorSettled.legs } : {}),
           replayed: true,
-          message:
-            "This payment already settled on-chain under the same idempotency key; " +
-            "returning the original result instead of re-firing.",
+          message: isUncertain
+            ? "An earlier payment under the same idempotency key was sent but never confirmed. Check on-chain; it won't be sent again."
+            : "This payment already settled on-chain under the same idempotency key; " +
+              "returning the original result instead of re-firing.",
         },
         { status: isUncertain ? 502 : isPartial ? 207 : 200 },
       );
@@ -1223,6 +1224,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     await kv.set(idempotencyKey, uncertainRecord, { ex: IDEMPOTENCY_TTL_SEC }).catch(() => {
       /* if we can't overwrite, the original `processing` claim stays — also safe */
     });
+    // The claim above ends after 30 minutes. A caller that uses its own key
+    // (a payment request) must never pay twice under it, so keep it longer.
+    if (settledKey) {
+      await writeSettledMarker(settledKey, { sendId, status: "relay_unreachable_uncertain", settledAt: Date.now(), fp });
+    }
     void sendOpsAlert(
       `agentic-wallet/send relay FETCH threw — outcome UNCERTAIN. ` +
         `owner=${owner} walletId=${walletId} sendId=${sendId} chain=${body.chain} ` +

@@ -289,6 +289,12 @@ export async function reserveRequestPayer(id: string, payer: string, expiresAtIs
   return (await kv.get<string>(payreqPayerKey(id))) === payer ? "mine" : "other";
 }
 
+/** The wallet this owner's earlier, unconfirmed try used, if it still holds the request. */
+export async function heldWalletOf(id: string, owner: string): Promise<string | null> {
+  const [kind, who, wallet] = String((await kv.get<string>(payreqPayerKey(id))) ?? "").split("|");
+  return kind === "agent" && who === owner && /^0x[0-9a-f]{40}$/.test(wallet ?? "") ? wallet! : null;
+}
+
 /** Only when it is certain that nothing was sent. */
 export async function releaseRequestPayer(id: string): Promise<void> {
   await kv.del(payreqPayerKey(id)).catch(() => {});

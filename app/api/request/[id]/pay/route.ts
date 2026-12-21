@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { ethers } from "ethers";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
-import { getSubscription, hasMultichainScope } from "@/app/lib/db";
+import { getApiKeyRecord, getSubscription, hasMultichainScope } from "@/app/lib/db";
+import { resolveWallet } from "@/app/lib/agentic-wallet";
+import { SETTLEMENT_UNCONFIRMED } from "@/app/lib/settlement-status";
 import {
   AGENTIC_CHAINS,
   internalBaseUrl,
@@ -14,6 +16,7 @@ import {
   acquireRequestPayLock,
   releaseRequestPayLock,
   reserveRequestPayer,
+  heldWalletOf,
   releaseRequestPayer,
   getRequestSettledMarker,
   writeRequestSettledMarker,
@@ -164,6 +167,12 @@ export async function POST(
   }
   let releaseOnExit = true;
   try {
+    // Read again under the lock: the creator may have cancelled, or someone
+    // else paid, between the check above and now.
+    const now = await getPaymentRequest(id);
+    if (!now || now.status !== "open" || (await getRequestSettledMarker(id))) {
+      return NextResponse.json({ error: `Request is ${now && now.status !== "open" ? now.status : "no longer open"}`, status: now?.status ?? "closed" }, { status: 409 });
+    }
     let txHash: string | undefined;
     let receiptId: string | undefined;
     let paidBy: string;
@@ -174,7 +183,7 @@ export async function POST(
     const hold = async (payer: string): Promise<NextResponse | null> => {
       let r: "new" | "mine" | "other";
       try {
-        r = await reserveRequestPayer(id, createHash("sha256").update(payer).digest("hex"), record.expiresAt);
+        r = await reserveRequestPayer(id, payer, record.expiresAt);
       } catch {
         return NextResponse.json({ error: "Storage is unavailable. Nothing was sent; try again shortly." }, { status: 503 });
       }
@@ -190,9 +199,13 @@ export async function POST(
       heldNow = r === "new";
       return null;
     };
-    // 4xx = refused before sending. Anything else may have moved funds.
-    const letGoIfRefused = async (status: number) => {
-      if (heldNow && status >= 400 && status < 500 && status !== 408) await releaseRequestPayer(id);
+    // Did the answer say clearly that nothing was sent? 5xx after sending
+    // starts, 202 and "sent but not confirmed" don't.
+    const refused = async (status: number, data: { code?: unknown } | null, from: "send" | "relay"): Promise<boolean> => {
+      const no = !!data && data.code !== SETTLEMENT_UNCONFIRMED &&
+        ((status >= 400 && status < 500 && status !== 408) || status === 503 || (status === 500 && from === "relay"));
+      if (no && heldNow) await releaseRequestPayer(id);
+      return no;
     };
     const noAnswer = () => {
       void sendOpsAlert(`request/pay got no answer for ${id}. The payment may have gone through; the request stays held for this payer.`, "warn");
@@ -206,7 +219,16 @@ export async function POST(
     };
 
     if (serverMode) {
-      const held = await hold(`agent|${body.payerApiKey}|${(body.walletId ?? "").toLowerCase()}`);
+      // Know who pays, and from which wallet, before holding the request.
+      const payer = await getApiKeyRecord(body.payerApiKey!);
+      if (!payer || !payer.active) return NextResponse.json({ error: "Invalid or inactive API key" }, { status: 401 });
+      const owner = payer.address.toLowerCase();
+      // A retry stays on the first try's wallet even if the default changed.
+      const earlier = body.walletId ? null : await heldWalletOf(id, owner);
+      const wallet = await resolveWallet(owner, body.walletId ?? earlier);
+      if (!wallet) return NextResponse.json({ error: "AGENTIC_WALLET_NOT_FOUND", message: "No active Agent Wallet to pay from." }, { status: 404 });
+      const payerWallet = wallet.address.toLowerCase();
+      const held = await hold(`agent|${owner}|${payerWallet}`);
       if (held) return held;
       // ── Agent pays from its own Mode C Agent Wallet (payer-sponsored) ───
       // Reuse the canonical send route end-to-end: it authenticates the
@@ -230,7 +252,7 @@ export async function POST(
             token: record.token,
             to: record.recipient,
             amount: record.amount,
-            ...(body.walletId ? { walletId: body.walletId } : {}),
+            walletId: payerWallet,
             // Provenance tag (honoured only with the trust header above).
             source: "request",
             // Bind idempotency to the REQUEST, not the caller. A request is
@@ -246,15 +268,17 @@ export async function POST(
       } catch {
         return noAnswer();
       }
-      const data = (await sendResp.json().catch(() => ({}))) as {
+      const answer = (await sendResp.json().catch(() => null)) as {
         txHash?: string;
         receiptId?: string;
         walletId?: string;
         error?: string;
         message?: string;
-      };
+        code?: string;
+      } | null;
+      const data = answer ?? {};
       if (!sendResp.ok || !data.txHash) {
-        await letGoIfRefused(sendResp.status);
+        if (!(await refused(sendResp.status, answer, "send"))) return noAnswer();
         return NextResponse.json(
           { error: data.error ?? data.message ?? "Settlement failed", relayStatus: sendResp.status },
           { status: sendResp.status >= 400 ? sendResp.status : 502 },
@@ -324,7 +348,7 @@ export async function POST(
       };
 
       // The signature is part of the payer: signing again could pay twice.
-      const held = await hold(`witness|${from.toLowerCase()}|${body.witnessSig}`);
+      const held = await hold(`witness|${from.toLowerCase()}|${createHash("sha256").update(String(body.witnessSig)).digest("hex")}`);
       if (held) return held;
       let relayResp: Response;
       try {
@@ -340,14 +364,16 @@ export async function POST(
       } catch {
         return noAnswer();
       }
-      const data = (await relayResp.json().catch(() => ({}))) as {
+      const answer = (await relayResp.json().catch(() => null)) as {
         success?: boolean;
         txHash?: string;
         receiptId?: string;
         error?: string;
-      };
+        code?: string;
+      } | null;
+      const data = answer ?? {};
       if (!relayResp.ok || !data.success || !data.txHash) {
-        await letGoIfRefused(relayResp.status);
+        if (!(await refused(relayResp.status, answer, "relay"))) return noAnswer();
         return NextResponse.json(
           { error: data.error ?? "Settlement failed", relayStatus: relayResp.status },
           { status: relayResp.status >= 400 ? relayResp.status : 502 },

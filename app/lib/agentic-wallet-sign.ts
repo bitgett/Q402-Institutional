@@ -16,6 +16,7 @@
  * the same way.
  */
 
+import { SETTLEMENT_UNCONFIRMED } from "@/app/lib/settlement-status";
 import { ethers } from "ethers";
 import {
   createPublicClient,
@@ -573,7 +574,7 @@ export async function submitToRelay(
     headers["X-Q402-Internal-Trust"] = meta.internalTrustToken;
   }
 
-  return await fetch(`${baseUrl}/api/relay`, {
+  const resp = await fetch(`${baseUrl}/api/relay`, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -595,6 +596,17 @@ export async function submitToRelay(
       ...(meta?.ruleCheckResult  ? { ruleCheckResult:  meta.ruleCheckResult  } : {}),
     }),
   });
+  // Sent but not confirmed, or cut off by the platform (5xx without our JSON):
+  // the payment may have settled. Callers treat a throw here as "outcome
+  // unknown" and don't sign it again; an ordinary error response they retry.
+  if (!resp.ok) {
+    const body = (await resp.clone().json().catch(() => null)) as { code?: unknown; pendingTxHash?: unknown } | null;
+    if (body?.code === SETTLEMENT_UNCONFIRMED) {
+      throw new Error(`relay: sent but not confirmed${typeof body.pendingTxHash === "string" ? ` (tx ${body.pendingTxHash})` : ""}`);
+    }
+    if (resp.status >= 500 && !body) throw new Error(`relay: no answer after the request was accepted (HTTP ${resp.status})`);
+  }
+  return resp;
 }
 
 /**

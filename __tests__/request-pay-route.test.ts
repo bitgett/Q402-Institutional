@@ -46,6 +46,14 @@ vi.mock("@/app/lib/db", () => ({
     amountUSD: 0,
   })),
   hasMultichainScope: vi.fn(() => true),
+  // Each test key belongs to its own owner; "q402_live_fake" doesn't exist.
+  getApiKeyRecord: vi.fn(async (k: string) => (k === "q402_live_fake" ? null : { address: `owner:${k}`, active: true, plan: "pro", createdAt: "" })),
+}));
+
+const defaults = new Map<string, string>();
+const walletOf = (owner: string) => "0x" + Buffer.from(owner).toString("hex").slice(-40).padStart(40, "0");
+vi.mock("@/app/lib/agentic-wallet", () => ({
+  resolveWallet: vi.fn(async (owner: string, id?: string | null) => (id === "0xnone" ? null : { address: id ?? defaults.get(owner) ?? walletOf(owner) })),
 }));
 
 vi.mock("@/app/lib/ratelimit", () => ({
@@ -329,11 +337,18 @@ describe("one payer until the outcome is known", () => {
   };
   const timeout = () => { throw new DOMException("timed out", "TimeoutError"); };
 
-  it.each([["no answer", timeout], ["an unclear 502", () => status(502, { status: "relay_unreachable_uncertain" })], ["still processing (202)", () => status(202, { pending: true })]])(
+  it.each([
+    ["no answer", timeout],
+    ["an unclear 502", () => status(502, { status: "relay_unreachable_uncertain" })],
+    ["still processing (202)", () => status(202, { pending: true })],
+    ["sent but not confirmed", () => status(400, { code: "SETTLEMENT_UNCONFIRMED" })],
+    ["a page instead of an answer (504)", () => new Response("<html>timeout</html>", { status: 504 })],
+  ])(
     "after %s another payer is refused; the same payer may try again", async (_n, first) => {
       const { id, sends } = setup("d", first as () => Response);
       const r1 = await POST(payReq(A), payCtx(id));
-      expect(r1.status).toBeGreaterThanOrEqual(500);
+      expect(r1.status).toBe(504);
+      expect((await r1.json()).code).toBe("PAYMENT_UNCONFIRMED");
       const other = await POST(payReq(B), payCtx(id));
       expect(other.status).toBe(409);
       expect((await other.json()).code).toBe("PAYMENT_UNCONFIRMED");
@@ -377,5 +392,51 @@ describe("one payer until the outcome is known", () => {
     });
     try { expect((await POST(payReq(A), payCtx(id))).status).toBe(503); } finally { set.mockImplementation(real); }
     expect(sends()).toBe(0);
+  });
+});
+
+describe("who holds a request", () => {
+  const ok = () => new Response(JSON.stringify({ txHash: "0xbeef" }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const lose = () => { throw new DOMException("timed out", "TimeoutError"); };
+  const open = (letter: string) => { const id = `req_${letter.repeat(24)}`; store.set(payreqKey(id), openRequest(id)); return id; };
+  const sent = (f: ReturnType<typeof vi.fn>) => f.mock.calls.filter(c => /agentic\/send/.test(String(c[0]))).map(c => JSON.parse((c[1] as { body: string }).body));
+
+  it("an unknown key or wallet can't hold someone else's request", async () => {
+    const id = open("3");
+    const f = vi.fn(async () => lose());
+    vi.stubGlobal("fetch", f);
+    expect((await POST(payReq({ payerApiKey: "q402_live_fake" }), payCtx(id))).status).toBe(401);
+    expect((await POST(payReq({ payerApiKey: "q402_live_a", walletId: "0xnone" }), payCtx(id))).status).toBe(404);
+    expect(f).not.toHaveBeenCalled();
+    vi.stubGlobal("fetch", vi.fn(async () => ok()));
+    expect((await POST(payReq({ payerApiKey: "q402_live_b" }), payCtx(id))).status).toBe(200);
+  });
+
+  it("a retry stays on the first wallet when the default changed", async () => {
+    const id = open("4");
+    const first = walletOf("owner:q402_live_a");
+    let n = 0;
+    const f = vi.fn(async (u: unknown) => (/agentic\/send/.test(String(u)) && n++ === 0 ? lose() : ok()));
+    vi.stubGlobal("fetch", f);
+    await POST(payReq({ payerApiKey: "q402_live_a" }), payCtx(id));
+    defaults.set("owner:q402_live_a", "0x" + "7".repeat(40));
+    try { expect((await POST(payReq({ payerApiKey: "q402_live_a" }), payCtx(id))).status).toBe(200); } finally { defaults.clear(); }
+    expect(sent(f).map(b => b.walletId)).toEqual([first, first]);
+  });
+
+  it("cancelled between opening the page and paying: nothing is sent", async () => {
+    const id = open("5");
+    const { kv } = await import("@vercel/kv");
+    const f = vi.fn(async () => ok());
+    vi.stubGlobal("fetch", f);
+    const set = vi.mocked(kv.set); const real = set.getMockImplementation()!;
+    set.mockImplementation(async (k: string, ...rest: unknown[]) => {
+      const r = await (real as (...a: unknown[]) => Promise<unknown>)(k, ...rest);
+      if (/lock/.test(k)) store.set(payreqKey(id), { ...(store.get(payreqKey(id)) as object), status: "cancelled" });
+      return r as never;
+    });
+    try { expect((await POST(payReq({ payerApiKey: "q402_live_a" }), payCtx(id))).status).toBe(409); } finally { set.mockImplementation(real); }
+    expect(f).not.toHaveBeenCalled();
+    expect((store.get(payreqKey(id)) as PaymentRequest).status).toBe("cancelled");
   });
 });

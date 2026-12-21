@@ -88,7 +88,7 @@ async function handle(req: NextRequest): Promise<Response> {
     if (buf.byteLength > MAX_BODY_BYTES) {
       return NextResponse.json({ error: "Request too large" }, { status: 413, headers: CORS });
     }
-    isToolCall = Buffer.from(buf).includes('"tools/call"');
+    isToolCall = hasToolCall(buf);
     forward = new Request(req.url, { method: "POST", headers: req.headers, body: buf });
   }
 
@@ -103,7 +103,12 @@ async function handle(req: NextRequest): Promise<Response> {
   // Name the default Agent Wallet: approvals show its address and stay tied to
   // it. Only tool calls need it.
   if (isToolCall) {
-    const wallet = await getDefaultAgenticWallet(rec.owner).catch(() => null);
+    let wallet;
+    try {
+      wallet = await getDefaultAgenticWallet(rec.owner);
+    } catch {
+      return NextResponse.json({ error: "Temporarily unavailable" }, { status: 503, headers: { ...CORS, ...NO_STORE } });
+    }
     if (wallet) values.Q402_AGENT_WALLET_ADDRESS = wallet.address.toLowerCase();
   }
 
@@ -113,6 +118,16 @@ async function handle(req: NextRequest): Promise<Response> {
     relayBaseUrl: `${OAUTH_ISSUER}/api`,
   });
   return withCors(res);
+}
+
+/** One message or a batch of them; anything unreadable is left to the MCP library to refuse. */
+function hasToolCall(buf: ArrayBuffer): boolean {
+  try {
+    const m: unknown = JSON.parse(Buffer.from(buf).toString("utf8"));
+    return (Array.isArray(m) ? m : [m]).some(x => (x as { method?: unknown } | null)?.method === "tools/call");
+  } catch {
+    return false;
+  }
 }
 
 export const POST = handle;
