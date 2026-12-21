@@ -17,7 +17,8 @@
  * additional logic needed here.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { RETURN_COOKIE } from "@/app/lib/oauth/config";
+import { REBIND_COOKIE, RETURN_COOKIE } from "@/app/lib/oauth/config";
+import { takeProvenWallet } from "@/app/lib/oauth/rebind";
 import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { kv } from "@vercel/kv";
 import {
@@ -163,10 +164,12 @@ export async function GET(req: NextRequest) {
       await setSubscription(pseudoAddr, { ...existing, email });
     }
 
-    const sid = await createSession(email);
+    // "Confirm it's you" from the connector flow keeps the wallet this browser had proven.
+    const sid = await createSession(email, await takeProvenWallet(req, email));
     const oauthReturn = safeOAuthReturnPath(req.cookies.get(RETURN_COOKIE)?.value);
     const resp = NextResponse.redirect(oauthReturn ? `${appOrigin}${oauthReturn}` : `${appOrigin}/dashboard?signin=email`, 302);
     if (req.cookies.get(RETURN_COOKIE)) resp.cookies.delete(RETURN_COOKIE);
+    if (req.cookies.get(REBIND_COOKIE)) resp.cookies.delete(REBIND_COOKIE);
     attachSessionCookie(resp, sid);
     return resp;
   }

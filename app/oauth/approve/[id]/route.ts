@@ -12,13 +12,13 @@
 import { NextRequest } from "next/server";
 import { getSession } from "@/app/lib/session";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
-import { APPROVAL_WINDOW_SEC, RETURN_COOKIE, RETURN_COOKIE_TTL_SEC, rl } from "@/app/lib/oauth/config";
+import { APPROVAL_WINDOW_SEC, RETURN_COOKIE, RETURN_COOKIE_TTL_SEC, rl, SIGNIN_PATH } from "@/app/lib/oauth/config";
 import { getLiveGrant } from "@/app/lib/oauth/store";
-import { isFreshLogin, isOwner, resolveOwner } from "@/app/lib/oauth/account";
+import { isFreshLogin, isOwner, linkedWallet, resolveOwner } from "@/app/lib/oauth/account";
 import { getApproval, intentIsIntact, markApproved, markRejected } from "@/app/lib/oauth/mcp-consent";
 import { intentView, type IntentView } from "@/app/lib/oauth/intent-view";
 import { ipBucket, safeOAuthReturnPath } from "@/app/lib/oauth/validate";
-import { escapeHtml } from "@/app/lib/oauth/util";
+import { escapeHtml, maskOwner } from "@/app/lib/oauth/util";
 import { APPROVE_ARM_SCRIPT, htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
@@ -46,7 +46,15 @@ async function load(req: NextRequest, id: string) {
   if (!found) return { kind: "gone" as const };
   const grant = await getLiveGrant(found.handle.grantId);
   // Only the owner of the connection that asked may see or approve it.
-  if (!grant || grant.owner !== owner.owner) return { kind: "gone" as const };
+  if (!grant) return { kind: "gone" as const };
+  if (grant.owner !== owner.owner) {
+    // Same person, signed in by email only: the request is on the wallet
+    // account linked to this email. Say so; never show the request itself.
+    if (session && !session.address && (await linkedWallet(session.email)) === grant.owner) {
+      return { kind: "wallet" as const, wallet: grant.owner };
+    }
+    return { kind: "gone" as const };
+  }
   // Past the library's approval window the confirm would be refused anyway;
   // don't show an approval that can't work (audit round 3, L8).
   const issued = Date.parse(String(found.record.issuedAt ?? ""));
@@ -73,6 +81,15 @@ const stalePage = (id: string, label: string) =>
 </form>`,
   );
 
+const walletPage = (wallet: string) =>
+  htmlPage(
+    403,
+    "Connect your wallet first",
+    `<h1>This request is on your wallet account</h1>
+<p>You're signed in by email. The request belongs to your wallet account ${escapeHtml(maskOwner(wallet))}. Connect that wallet in your dashboard, then open this link again.</p>
+<div class="row"><a class="btn" href="/dashboard">Open dashboard</a></div>`,
+  );
+
 const alreadyPage = (clientLabel: string) =>
   htmlPage(200, "Already approved", `<h1>Already approved</h1><p>Go back to ${escapeHtml(clientLabel)} and tell it to continue.</p>`);
 
@@ -83,8 +100,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   const r = await load(req, id);
   if (r.kind === "signin") {
-    const resp = htmlPage(200, "Sign in to Q402", `<h1>Sign in to Q402</h1><p>Sign in to review this payment request. You'll come back here.</p>
-<div class="row"><a class="btn" href="/dashboard?oauth=signin">Sign in</a></div>`);
+    const resp = htmlPage(200, "Sign in to Q402", `<h1>Sign in to Q402</h1><p>Sign in with Google or email to review this payment request. You'll come back here.</p>
+<div class="row"><a class="btn" href="${SIGNIN_PATH}">Sign in</a></div>`);
     const back = safeOAuthReturnPath(`/oauth/approve/${id}`);
     if (back) {
       resp.cookies.set(RETURN_COOKIE, back, {
@@ -94,6 +111,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     return resp;
   }
   if (r.kind === "gone") return gonePage();
+  if (r.kind === "wallet") return walletPage(r.wallet);
   if (r.record.approvedAt) return alreadyPage(r.grant.clientLabel);
   if (!r.view) {
     // Unknown or unreadable: never offer Approve, only Reject (audit round 3, M2/M3).
@@ -137,6 +155,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const r = await load(req, id);
   if (r.kind === "signin") return htmlPage(403, "Sign in", "<h1>Sign in again</h1><p>Open the approval link again after signing in.</p>");
   if (r.kind === "gone") return gonePage();
+  if (r.kind === "wallet") return walletPage(r.wallet);
   const form = new URLSearchParams((await req.text()).slice(0, 1024));
   if (form.get("decision") !== "approve") {
     // Rejecting only ever stops a payment, so a fresh sign-in isn't needed.

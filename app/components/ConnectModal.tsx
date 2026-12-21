@@ -38,9 +38,14 @@ const GOOGLE_MIN_WIDTH = 200;  // GIS docs: minimum allowed renderButton width
 
 interface Props {
   onClose: () => void;
+  /**
+   * Signing in to connect an app (Claude): Google / email only. Connecting a
+   * wallet doesn't sign you in, so offering it here would be a dead end.
+   */
+  forApp?: boolean;
 }
 
-export default function ConnectModal({ onClose }: Props) {
+export default function ConnectModal({ onClose, forApp = false }: Props) {
   const router = useRouter();
   const [view, setView] = useState<"pick" | "email-form" | "email-sent">("pick");
   const [email, setEmail] = useState("");
@@ -169,8 +174,10 @@ export default function ConnectModal({ onClose }: Props) {
                 <div className="text-[10px] uppercase tracking-[0.22em] text-yellow font-bold mb-2">
                   Connect
                 </div>
-                <h2 className="text-2xl font-bold mb-1.5">Welcome to Q402</h2>
-                <p className="text-white/40 text-xs mb-5">Pick how you want to sign in.</p>
+                <h2 className="text-2xl font-bold mb-1.5">{forApp ? "Sign in to continue" : "Welcome to Q402"}</h2>
+                <p className="text-white/40 text-xs mb-5">
+                  {forApp ? "Then you'll go back to the app you're connecting." : "Pick how you want to sign in."}
+                </p>
 
                 {/* Google + Email — width tracked on `railRef` so the
                     pixel-driven GIS button clamps to the actual rail
@@ -216,6 +223,7 @@ export default function ConnectModal({ onClose }: Props) {
                   </button>
                 </div>
 
+                {!forApp && (<>
                 {/* Divider — gradient hairline + "or connect a wallet" label. */}
                 <div className="flex items-center my-5 gap-3" aria-hidden="true">
                   <div
@@ -242,6 +250,7 @@ export default function ConnectModal({ onClose }: Props) {
                     onClose();
                   }}
                 />
+                </>)}
 
                 {error && (
                   <p className="text-red-400 text-xs text-center mt-3 bg-red-400/10 border border-red-400/20 rounded-lg px-3 py-2">

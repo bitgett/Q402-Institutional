@@ -25,8 +25,9 @@
  * Also sets the q402_sid HttpOnly cookie via attachSessionCookie().
  */
 import { NextRequest, NextResponse } from "next/server";
-import { RETURN_COOKIE } from "@/app/lib/oauth/config";
+import { REBIND_COOKIE, RETURN_COOKIE } from "@/app/lib/oauth/config";
 import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
+import { takeProvenWallet } from "@/app/lib/oauth/rebind";
 import {
   getSubscription,
   setSubscription,
@@ -159,7 +160,8 @@ export async function POST(req: NextRequest) {
     await setSubscription(pseudoAddr, { ...existing, email });
   }
 
-  const sid = await createSession(email);
+  // "Confirm it's you" from the connector flow keeps the wallet this browser had proven.
+  const sid = await createSession(email, await takeProvenWallet(req, email));
   // Came here from an MCP connector's consent screen → send the browser back.
   const returnTo = safeOAuthReturnPath(req.cookies.get(RETURN_COOKIE)?.value);
   const resp = NextResponse.json({
@@ -179,5 +181,6 @@ export async function POST(req: NextRequest) {
   });
   attachSessionCookie(resp, sid);
   if (req.cookies.get(RETURN_COOKIE)) resp.cookies.delete(RETURN_COOKIE);
+  if (req.cookies.get(REBIND_COOKIE)) resp.cookies.delete(REBIND_COOKIE);
   return resp;
 }
