@@ -39,6 +39,7 @@ import {
   MAX_WALLETS_PER_OWNER,
   TRIAL_WALLET_CAP,
   type AgenticWalletRecord,
+  isWalletLocked,
 } from "@/app/lib/agentic-wallet";
 import { readReputationSummary } from "@/app/lib/erc8004-reputation";
 import { RELAYER_ADDRESS } from "@/app/lib/wallets";
@@ -46,6 +47,8 @@ import { RELAYER_ADDRESS } from "@/app/lib/wallets";
 export const runtime = "nodejs";
 
 interface PublicProjection {
+  /** Made before the key change: can be read, can't send, takes no slot. */
+  locked: boolean;
   ownerAddr: string;
   address: string;
   walletId: string;
@@ -69,6 +72,7 @@ function projectPublic(record: AgenticWalletRecord): PublicProjection {
     walletId: record.address.toLowerCase(),
     createdAt: record.createdAt,
     deletedAt: record.deletedAt ?? null,
+    locked: isWalletLocked(record),
     dailyLimitUsd: record.dailyLimitUsd ?? null,
     perTxMaxUsd: record.perTxMaxUsd ?? null,
     erc8004AgentId: record.erc8004AgentId ?? null,

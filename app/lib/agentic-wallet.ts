@@ -436,7 +436,8 @@ export async function createAgenticWallet(
   }
   try {
     const existing = await listAgenticWallets(owner);
-    if (existing.length >= cap) {
+    // Locked wallets can't be used or replaced, so they don't take a slot.
+    if (existing.filter((w) => !isWalletLocked(w)).length >= cap) {
       const err = new Error("AGENTIC_WALLET_CAP_REACHED");
       (err as Error & { cap?: number; have?: number }).cap = cap;
       (err as Error & { cap?: number; have?: number }).have = existing.length;
@@ -473,9 +474,10 @@ export async function createAgenticWallet(
     if (!prevList.includes(walletId)) {
       await kv.set(listKey(owner), [...prevList, walletId]);
     }
-    // Set as default if owner had no default yet.
+    // Set as default if owner had no default yet, or one that can't send.
     const prevDefault = await kv.get<string>(defaultKey(owner));
-    if (!prevDefault) {
+    const prev = prevDefault ? existing.find((w) => lower(w.address) === lower(prevDefault)) : null;
+    if (!prevDefault || (prev && isWalletLocked(prev))) {
       await kv.set(defaultKey(owner), walletId);
     }
 
@@ -553,7 +555,7 @@ export const walletLocked = (address: string) => ({
   error: "AGENT_WALLET_LOCKED",
   message:
     `Nothing was sent. Agent Wallet ${address.toLowerCase()} was made before 30 July 2026 and can't send payments anymore. ` +
-    "Create a new Agent Wallet in the Q402 dashboard (https://q402.quackai.ai/dashboard?tab=agent), make it the default and add funds to it.",
+    "Create a new Agent Wallet in the Q402 dashboard (https://q402.quackai.ai/dashboard?tab=agent) and add funds to it.",
 });
 
 /**
