@@ -150,6 +150,16 @@ export default function GoogleSigninButton({ onSuccess, onError, width = 320 }: 
             onError?.(data.error ?? "Google sign-in failed");
             return;
           }
+          // Signed in from an MCP connector's consent screen: go back there.
+          // Same-origin consent path only (the server validates it too).
+          if (
+            typeof data.returnTo === "string" &&
+            (data.returnTo.startsWith("/oauth/authorize?") || /^\/oauth\/approve\/ap_[A-Za-z0-9_-]{22}$/.test(data.returnTo)) &&
+            !data.returnTo.startsWith("//")
+          ) {
+            window.location.assign(data.returnTo);
+            return;
+          }
           onSuccess?.(data);
         } catch (e) {
           onError?.(e instanceof Error ? e.message : "Google sign-in failed");

@@ -275,3 +275,40 @@ describe("pay route - H1/H2/M1 regression guards", () => {
     expect(body.txHash).toBe("0xPAID1"); // marker-path 409 (not the lock-held 409)
   });
 });
+
+describe("pay route - expected terms (MCP audit L1)", () => {
+  const okFetch = () =>
+    vi.fn(async () => new Response(JSON.stringify({ txHash: "0xbeef", receiptId: "rct_y" }), { status: 200, headers: { "Content-Type": "application/json" } }));
+
+  it("settles when the expected terms match the stored request", async () => {
+    const id = `req_${"b".repeat(24)}`;
+    const r = openRequest(id);
+    store.set(payreqKey(id), r);
+    const f = okFetch();
+    vi.stubGlobal("fetch", f);
+    const expectTerms = { amount: r.amount, token: r.token, chain: r.chain, recipient: r.recipient.toUpperCase().replace("0X", "0x") };
+    const res = await POST(payReq({ payerApiKey: "q402_live_payer", expect: expectTerms }), payCtx(id));
+    expect(res.status).toBe(200);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses with 409 and moves nothing when any expected term differs", async () => {
+    const id = `req_${"c".repeat(24)}`;
+    const r = openRequest(id);
+    store.set(payreqKey(id), r);
+    const f = okFetch();
+    vi.stubGlobal("fetch", f);
+    for (const bad of [
+      { amount: "999", token: r.token, chain: r.chain, recipient: r.recipient },
+      { amount: r.amount, token: r.token, chain: r.chain, recipient: "0x" + "9".repeat(40) },
+      { amount: r.amount, token: r.token, chain: r.chain },
+      "nope",
+    ]) {
+      const res = await POST(payReq({ payerApiKey: "q402_live_payer", expect: bad }), payCtx(id));
+      expect(res.status).toBe(409);
+      expect((await res.json()).termsMismatch).toBe(true);
+    }
+    expect(f).not.toHaveBeenCalled();
+    expect((store.get(payreqKey(id)) as PaymentRequest).status).toBe("open");
+  });
+});

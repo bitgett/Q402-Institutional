@@ -25,8 +25,10 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.122.0",
     "@coinbase/cdp-sdk": "^1.55.0",
     "@noble/post-quantum": "0.7.1",
+    "@quackai/q402-mcp": "0.12.0",
     "@redstone-finance/sdk": "^0.9.0",
     "@vercel/kv": "^3.0.0",
     "ethers": "^6.16.0",
@@ -35,13 +37,11 @@
     "ox": "^1.7.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
-    "viem": "^2.47.1",
-    "@anthropic-ai/sdk": "^0.122.0"
+    "viem": "^2.47.1"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.0.0",
     "@testing-library/jest-dom": "^7.0.1",
-    "playwright": "^1.50.0",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^20",
     "@types/react": "^19.2.14",

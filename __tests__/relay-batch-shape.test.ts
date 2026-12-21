@@ -43,7 +43,8 @@ const sdkSrc        = readLF(resolve(ROOT, "public", "q402-sdk.js"));
 // the it() callbacks below it — the describe callback itself is always
 // evaluated, so a raw readFileSync nested inside would ENOENT before
 // the skipIf even runs.
-const MCP_INDEX_PATH       = resolve(ROOT, "mcp-server", "src", "index.ts");
+// The tool list and router live in server.ts since q402-mcp 0.12.0 (index.ts is only the stdio binary).
+const MCP_INDEX_PATH       = resolve(ROOT, "mcp-server", "src", "server.ts");
 const MCP_BATCH_TOOL_PATH  = resolve(ROOT, "mcp-server", "src", "tools", "batch-pay.ts");
 const MCP_CLIENT_PATH      = resolve(ROOT, "mcp-server", "src", "client.ts");
 const mcpAvailable         = existsSync(MCP_INDEX_PATH) && existsSync(MCP_BATCH_TOOL_PATH);
@@ -168,7 +169,7 @@ describe.skipIf(!mcpAvailable)("MCP server q402_batch_pay registration", () => {
   });
 
   it("registers BATCH_PAY_TOOL in the ListTools response", () => {
-    expect(mcpIndexSrc).toMatch(/tools:\s*\[[^\]]*BATCH_PAY_TOOL[^\]]*\]/);
+    expect(mcpIndexSrc).toMatch(/tools:\s*\(?\[[^\]]*BATCH_PAY_TOOL[^\]]*\]/);
   });
 
   it("handles the q402_batch_pay case in CallTool", () => {

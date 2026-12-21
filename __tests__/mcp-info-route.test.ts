@@ -138,7 +138,8 @@ describe("/api/mcp/info tools[] == MCP server tool handlers (drift guard)", () =
     resolve(__dirname, "..", "app", "api", "mcp", "info", "route.ts"),
     "utf8",
   );
-  const indexPath = resolve(__dirname, "..", "mcp-server", "src", "index.ts");
+  // CallTool cases live in server.ts since q402-mcp 0.12.0.
+  const indexPath = resolve(__dirname, "..", "mcp-server", "src", "server.ts");
   const mcpPkgPath = resolve(__dirname, "..", "mcp-server", "package.json");
 
   const infoTools = [...infoSrc.matchAll(/name:\s*"(q402_[a-z_]+)"/g)].map((m) => m[1]).sort();
