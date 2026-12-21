@@ -269,10 +269,12 @@ describe("AP human approval for remote payments", () => {
   const parse = async (r: Response) => JSON.parse((await r.json()).result.content[0].text);
 
   /** Answers the relay's /send and records what was asked. */
-  const relay = (reply: () => Response = () => Response.json({ txHash: TX, receiptId: RCT })) => {
+  const relay = (reply: () => Response = () => Response.json({ txHash: TX, receiptId: RCT }), minedAt?: number) => {
     const sends: Array<{ url: string; body: Record<string, unknown> }> = [];
     const real = globalThis.fetch;
     globalThis.fetch = (async (u: unknown, init?: RequestInit) => {
+      const rpc = /"method":"(eth_\w+)"/.exec(String(init?.body ?? ""))?.[1];
+      if (rpc) return Response.json({ result: !minedAt ? null : rpc === "eth_getTransactionByHash" ? { blockNumber: "0x10" } : { timestamp: "0x" + minedAt.toString(16) } });
       if (!/\/wallet\/agentic\//.test(String(u))) return new Response("{}", { status: 404 });
       sends.push({ url: String(u), body: JSON.parse(String(init?.body ?? "{}")) });
       return reply();
@@ -387,6 +389,41 @@ describe("AP human approval for remote payments", () => {
       expect((await press(id, a.sid)).status).toBe(200);
       expect(sends).toHaveLength(1);
     } finally { restore(); }
+  });
+
+  it("an old payment given back by Q402 is not shown as a new one", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    for (const [ago, h1, status] of [[40 * 86_400, "Already sent earlier", "repeat"], [2, "Sent", "sent"]] as const) {
+      const { sends, restore } = relay(undefined, Math.floor(Date.now() / 1000) - ago);
+      try {
+        const id = idOf(await ask(a.tokens.access_token, { ...simple, amount: status === "repeat" ? "7" : "8" }));
+        later(5);
+        const page = await (await press(id, a.sid)).text();
+        expect(page).toContain(`<h1>${h1}</h1>`);
+        if (status === "repeat") expect(page).toMatch(/Nothing new was sent[\s\S]*The earlier one ran on 20\d\d-/);
+        expect((await ask(a.tokens.access_token, { receiptId: id }, "q402_receipt")).status).toBe(status);
+        expect(sends).toHaveLength(1);
+      } finally { restore(); }
+    }
+  });
+
+  it("a payment the wallet's Spend Cap would hold isn't started, and can be approved after the cap is raised", async () => {
+    const cfg = await import("@/app/lib/hooks/config");
+    const lib = await import("@/app/lib/agentic-wallet");
+    const main = vi.spyOn(lib, "getDefaultAgenticWallet").mockResolvedValue({ address: "0x" + "c1".repeat(20) } as never);
+    const active = vi.spyOn(lib, "isWalletLocked").mockReturnValue(false);
+    const hooks = vi.spyOn(cfg, "getWalletHookConfig").mockResolvedValue({ spendCap: { enabled: true, perCallApprovalUsd: 5 } } as never);
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { sends, restore } = relay();
+    try {
+      const id = idOf(await ask(a.tokens.access_token, simple));
+      later(5);
+      expect(await (await press(id, a.sid)).text()).toContain("Held by your Spend Cap");
+      expect(sends).toHaveLength(0);
+      hooks.mockResolvedValue({ spendCap: { enabled: true, perCallApprovalUsd: 6 } } as never);
+      expect(await (await press(id, a.sid)).text()).toContain("<h1>Sent</h1>");
+      expect(sends).toHaveLength(1);
+    } finally { restore(); main.mockRestore(); active.mockRestore(); hooks.mockRestore(); }
   });
 
   it("a run that was cut off is 'not confirmed', never 'sent' or 'failed'", async () => {

@@ -108,14 +108,17 @@ const HAPPENED: Record<Run["state"], string> = {
   running: "Approved, and Q402 is sending it now. Check again in a few seconds. Don't prepare it again.",
   sent: "Approved and sent. It ran once; nothing else is needed.",
   partial: "Approved, but only part of it went through. Tell the user which part, and don't prepare the whole request again.",
+  repeat: "Approved, but this wallet had already run an identical request earlier, so Q402 gave back that result and sent nothing new. Tell the user nothing new went out. To send it again: wait 30 minutes for a single payment, or change an amount.",
   unsure: "Approved, but Q402 couldn't confirm the result, so it may or may not have gone through. Don't call it failed and don't prepare it again yet. Check the Agent Wallet's activity first (q402_agent_spend_report, or the Q402 dashboard).",
   failed: "Approved, but it did not go through and nothing was sent. Tell the user why, and prepare it again only if they ask.",
 };
 
-/** A run as a tool answer. */
-export function runContent(run: Run): Array<{ type: "text"; text: string }> {
+/** A run as a tool answer. `again` = the app asked to prepare the same request once more. */
+export function runContent(run: Run, again = false): Array<{ type: "text"; text: string }> {
+  const minutes = Math.max(1, Math.round((Date.now() - run.at) / 60_000));
   const text = JSON.stringify({
     status: run.state,
+    ...(again ? { note: `The user already approved this exact request ${minutes} minute(s) ago and this is its result. Nothing new was prepared or sent now. The same request can be prepared again 30 minutes after the first.` } : {}),
     request: run.title,
     whatHappened: HAPPENED[run.state],
     ...(run.message ? { reason: run.message } : {}),

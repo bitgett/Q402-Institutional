@@ -3,6 +3,7 @@
  * Agent Wallet that pays. Read again for every call and never sent to a client.
  */
 import { getActiveAgenticWallet, getDefaultAgenticWallet, isWalletLocked } from "@/app/lib/agentic-wallet";
+import { getWalletHookConfig } from "@/app/lib/hooks/config";
 import { liveKeysFor, type LiveKeys } from "./account";
 
 /** The tools paid from an Agent Wallet. Each one waits for Approve. */
@@ -34,11 +35,28 @@ export async function payer(owner: string, call: StoredCall | null): Promise<{ w
   return { wallet, locked: pays && isWalletLocked(pays) ? pays.address : null };
 }
 
+/** The wallet's Spend Cap threshold when it would hold this payment, else null. */
+async function holdsAt(wallet: string, intent: string): Promise<number | null> {
+  const o = JSON.parse(intent) as { t?: unknown; token?: unknown; amount?: unknown; recipients?: Array<{ amount?: unknown }> };
+  if (!/^(pay|batch|request_pay)$/.test(String(o.t)) || o.token === "Q") return null;
+  const cap = (await getWalletHookConfig(wallet))?.spendCap;
+  const limit = cap?.enabled ? cap.perCallApprovalUsd : null;
+  if (typeof limit !== "number") return null;
+  const amounts = Array.isArray(o.recipients) ? o.recipients.map(r => r.amount) : [o.amount];
+  return amounts.some(a => Number(a) >= limit) ? limit : null;
+}
+
 /** Everything a stored call needs to run, or why it can't. */
-export async function scopeFor(owner: string, keyFp: string, call: StoredCall): Promise<{ values: Record<string, string> } | { error: "key" } | { error: "locked"; wallet: string }> {
+export async function scopeFor(owner: string, keyFp: string, call: StoredCall, intent: string): Promise<
+  { values: Record<string, string> } | { error: "key" } | { error: "locked"; wallet: string } | { error: "held"; limit: number }
+> {
   const keys = await liveKeysFor(owner);
   if (!keys || keys.fp !== keyFp) return { error: "key" };
   const { wallet, locked } = await payer(owner, call);
   if (locked) return { error: "locked", wallet: locked };
+  const id = call.args.walletId;
+  const from = typeof id === "string" && id ? id.toLowerCase() : wallet;
+  const limit = from ? await holdsAt(from, intent) : null;
+  if (limit !== null) return { error: "held", limit };
   return { values: { ...keyValues(keys), ...(wallet ? { Q402_AGENT_WALLET_ADDRESS: wallet } : {}) } };
 }

@@ -117,7 +117,7 @@ async function handle(req: NextRequest): Promise<Response> {
       if (wallet) values.Q402_AGENT_WALLET_ADDRESS = wallet;
       // Approve runs what was shown, even if the default wallet changes meanwhile.
       if (pay) {
-        const { consentToken: _, ...args } = pay.args;
+        const { consentToken: _token, idempotencyKey: _key, ...args } = pay.args;
         pay = { name: pay.name, args: wallet && !args.walletId ? { ...args, walletId: wallet } : args };
       }
     } catch {
@@ -134,7 +134,7 @@ async function handle(req: NextRequest): Promise<Response> {
     },
     relayBaseUrl: `${OAUTH_ISSUER}/api`,
   });
-  if (earlier) return answer({ content: runContent(earlier) });
+  if (earlier) return answer({ content: runContent(earlier, true) });
   if (only?.method === "tools/list") return withCors(await edited(res, remoteTools));
   if (pay) return withCors(await edited(res, r => { r.content = preparedContent(r.content); }));
   return withCors(res);

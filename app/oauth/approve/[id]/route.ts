@@ -107,6 +107,7 @@ const RESULT: Record<Run["state"], { h1: string; text: string; warn?: boolean }>
   running: { h1: "Working on it", text: "Approved. This page updates by itself." },
   sent: { h1: "Done", text: "It went through. You can close this page." },
   partial: { h1: "Only part of it went through", text: "Check the transactions below and your Q402 dashboard before you send the rest.", warn: true },
+  repeat: { h1: "Already sent earlier", text: "Nothing new was sent. Q402 doesn't run an identical request twice. To send it again, wait 30 minutes for a single payment, or change an amount.", warn: true },
   unsure: { h1: "Not confirmed yet", text: "Q402 couldn't confirm the result, so it may or may not have gone through. Check your Q402 dashboard before you try again.", warn: true },
   failed: { h1: "It didn't go through", text: "Nothing was sent. You can ask the app to prepare it again.", warn: true },
 };
@@ -134,7 +135,7 @@ function runPage(run: Run, clientLabel: string) {
 <p><b>${escapeHtml(run.title)}</b></p>
 ${links.length ? `<table>${links.join("")}</table>` : ""}
 <p${r.warn ? ' class="warn"' : ""}>${r.text}</p>
-${run.message ? `<p><small>Q402 said: ${escapeHtml(run.message)}</small></p>` : ""}
+${run.message ? `<p><small>${run.state === "repeat" ? "" : "Q402 said: "}${escapeHtml(run.message)}</small></p>` : ""}
 ${run.state === "running" ? "" : `<p><small>${escapeHtml(clientLabel)} can look up this result too.</small></p>`}`,
     run.state === "running" ? { extraHead: '<meta http-equiv="refresh" content="4">' } : {},
   );
@@ -209,11 +210,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const call = r.handle.call;
   if (!r.view || !call) return htmlPage(409, "Can't approve", "<h1>This request can't be approved</h1><p>Reject it and ask the app to prepare it again.</p>");
   if (!r.fresh) return stalePage(id, r.owner.label);
-  const scope = await scopeFor(r.grant.owner, r.grant.keyFp, call);
+  const scope = await scopeFor(r.grant.owner, r.grant.keyFp, call, r.record.intent!);
   if ("error" in scope) {
-    return scope.error === "key"
-      ? htmlPage(409, "Reconnect first", `<h1>Reconnect ${escapeHtml(r.grant.clientLabel)} first</h1><p>Your Q402 API key changed after this request was prepared, so it can't run. Nothing was sent. Connect the app again and ask for it again.</p>`)
-      : htmlPage(409, "This wallet can't send", `<h1>This Agent Wallet can't send</h1><p>Nothing was sent. ${escapeHtml(maskOwner(scope.wallet))} can't sign payments anymore. Create a new Agent Wallet in your dashboard, add funds and ask for it again.</p>`);
+    const [title, text] =
+      scope.error === "key" ? [`Reconnect ${escapeHtml(r.grant.clientLabel)} first`, "Your Q402 API key changed after this request was prepared, so it can't run. Connect the app again and ask for it again."]
+      : scope.error === "locked" ? ["This Agent Wallet can't send", `${escapeHtml(maskOwner(scope.wallet))} can't sign payments anymore. Create a new Agent Wallet in your dashboard, add funds and ask for it again.`]
+      : ["Held by your Spend Cap", `This Agent Wallet holds payments of $${scope.limit} or more. Raise that threshold or turn Spend Cap off in your dashboard, then open this link again.`];
+    return htmlPage(409, "Not sent", `<h1>${title}</h1><p>Nothing was sent. ${text}</p>`);
   }
   const run = await runApproved(id, r.handle, call, r.record, scope.values, r.view.title);
   return run ? runPage(run, r.grant.clientLabel) : gonePage(id);
