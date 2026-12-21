@@ -1034,7 +1034,7 @@ async function _settleViaBuiltInRelayer(
         ok: false,
         status: 502,
         error: result.unconfirmed
-          ? `fallback relayer: sent but not confirmed yet (tx ${result.txHash}). Check it on-chain before paying again.`
+          ? `settle status unknown (fundsMoved: unknown) — do not retry; sent but not confirmed yet, tx ${result.txHash}`
           : `fallback relayer: ${result.error ?? "settlement failed"}`,
       };
     }

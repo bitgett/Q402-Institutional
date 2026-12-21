@@ -284,7 +284,7 @@ describe("pay route - H1/H2/M1 regression guards", () => {
   });
 });
 
-describe("pay route - expected terms (MCP audit L1)", () => {
+describe("pay route - expected terms", () => {
   const okFetch = () =>
     vi.fn(async () => new Response(JSON.stringify({ txHash: "0xbeef", receiptId: "rct_y" }), { status: 200, headers: { "Content-Type": "application/json" } }));
 
@@ -380,6 +380,25 @@ describe("one payer until the outcome is known", () => {
     for (const k of [...store.keys()]) if (/lock/.test(k)) store.delete(k); // two minutes later
     expect((await POST(payReq(B), payCtx(id))).status).toBe(409);
     expect(sends()).toBe(1);
+  });
+
+  it("a retry after the send route's claim may have ended only asks for the recorded payment", async () => {
+    const { id, sends } = setup("0", timeout as () => Response, timeout as () => Response, () => status(409, { code: "PAYMENT_UNCONFIRMED", error: "never recorded" }));
+    const bodies = () => vi.mocked(fetch).mock.calls.filter(c => /agentic\/send/.test(String(c[0]))).map(c => JSON.parse(String((c[1] as RequestInit).body)));
+    const now = vi.spyOn(Date, "now"); const t0 = Date.now();
+    try {
+      now.mockReturnValue(t0); await POST(payReq(A), payCtx(id));
+      now.mockReturnValue(t0 + 24 * 60_000); await POST(payReq(A), payCtx(id));
+      now.mockReturnValue(t0 + 26 * 60_000);
+      const r = await POST(payReq(A), payCtx(id));
+      expect(r.status).toBe(504);
+      expect((await r.json()).code).toBe("PAYMENT_UNCONFIRMED");
+      expect(bodies().map(b => b.replayOnly)).toEqual([undefined, undefined, true]);
+      expect((await POST(payReq(B), payCtx(id))).status).toBe(409); // still held
+      expect((await POST(payReq(A), payCtx(id))).status).toBe(200); // the recorded payment was found
+      expect((store.get(payreqKey(id)) as PaymentRequest).status).toBe("paid");
+      expect(sends()).toBe(4);
+    } finally { now.mockRestore(); }
   });
 
   it("nothing is sent when the payer can't be recorded first", async () => {

@@ -27,6 +27,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { kv } from "@vercel/kv";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
 import { AGENTIC_CHAINS } from "@/app/lib/agentic-wallet-sign";
+import { rememberSigned, sendOnce, type Signed } from "@/app/lib/send-once";
 import type { SignedYieldAction } from "./sign";
 import type { SignedZircuitAction } from "./zircuit-sign";
 
@@ -194,7 +195,8 @@ export async function settleYieldAction(a: SignedYieldAction): Promise<YieldSett
   const cfg = AGENTIC_CHAINS[a.chain];
   if (!cfg) return { success: false, error: `UNSUPPORTED_CHAIN:${a.chain}` };
 
-  const account = privateKeyToAccount(k.privateKey);
+  const signed: Signed = {};
+  const account = rememberSigned(privateKeyToAccount(k.privateKey), signed);
   // The witness is bound to a specific facilitator and the v2 contract
   // enforces msg.sender == facilitator. Refuse to submit with a relayer
   // other than the one signed for — fail BEFORE spending gas on a tx the
@@ -261,13 +263,13 @@ export async function settleYieldAction(a: SignedYieldAction): Promise<YieldSett
   // Phase 1: broadcast. A failure here means the tx never went out.
   let txHash: `0x${string}`;
   try {
-    txHash = await walletClient.sendTransaction({
+    txHash = await sendOnce(signed, () => walletClient.sendTransaction({
       chain: null,
       to: a.fromAddr, // the Agent Wallet EOA (runs v2 impl code under 7702)
       data: callData,
       gas,
       authorizationList,
-    });
+    }), raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 }));
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -438,7 +440,8 @@ export async function settleZircuitAction(a: SignedZircuitAction): Promise<Zircu
   const cfg = AGENTIC_CHAINS[a.chain];
   if (!cfg) return { success: false, error: `UNSUPPORTED_CHAIN:${a.chain}` };
 
-  const account = privateKeyToAccount(k.privateKey);
+  const signed: Signed = {};
+  const account = rememberSigned(privateKeyToAccount(k.privateKey), signed);
   if (account.address.toLowerCase() !== a.signedFacilitator.toLowerCase()) {
     return { success: false, error: "facilitator_mismatch" };
   }
@@ -473,7 +476,8 @@ export async function settleZircuitAction(a: SignedZircuitAction): Promise<Zircu
 
   let txHash: `0x${string}`;
   try {
-    txHash = await walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList });
+    txHash = await sendOnce(signed, () => walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList }),
+      raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 }));
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }

@@ -99,6 +99,8 @@ interface SendBody {
    * the 30-min claim still guards same-payment double-clicks.
    */
   idempotencyKey?: string;
+  /** Return the payment recorded under idempotencyKey, or nothing: never send. */
+  replayOnly?: boolean;
   /**
    * Internal provenance override for the resulting RelayedTx `source` tag.
    * Honoured ONLY when the request also carries a valid X-Q402-Internal-Trust
@@ -665,6 +667,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: isUncertain ? 502 : isPartial ? 207 : 200 },
       );
     }
+  }
+
+  if (body.replayOnly) {
+    return NextResponse.json(
+      { error: "An earlier payment was started and its outcome was never recorded. Check the wallet on-chain; it won't be sent again.", code: "PAYMENT_UNCONFIRMED" },
+      { status: 409 },
+    );
   }
 
   const startedAt = Date.now();

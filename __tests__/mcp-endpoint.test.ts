@@ -507,8 +507,11 @@ describe("payments follow the connection and name the wallet", () => {
   it("two connections of one app finishing together leave one", async () => {
     const { createGrant, listGrants } = await import("@/app/lib/oauth/store");
     const client = { clientId: "q402c2_same", clientName: "Claude", redirectUris: [], createdAt: "" };
-    await Promise.all([createGrant(ALICE, client, "Claude", "fp"), createGrant(ALICE, client, "Claude", "fp"), createGrant(ALICE, client, "Claude", "fp")]);
-    expect((await listGrants(ALICE)).filter(g => g.clientId === "q402c2_same")).toHaveLength(1);
+    const made = await Promise.all([1, 2, 3].map(() => createGrant(ALICE, client, "Claude", "fp")));
+    const left = (await listGrants(ALICE)).filter(g => g.clientId === "q402c2_same");
+    expect(left).toHaveLength(1);
+    // Only the one that stays is told it's connected.
+    expect(made.filter(Boolean).map(g => g!.grantId)).toEqual([left[0]!.grantId]);
     await createGrant(ALICE, { ...client, clientId: "q402c2_other" }, "Claude", "fp");
     expect(await listGrants(ALICE)).toHaveLength(2);
   });

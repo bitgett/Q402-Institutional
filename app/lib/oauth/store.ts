@@ -210,8 +210,9 @@ export async function listGrants(owner: string): Promise<Grant[]> {
  * New connection for (owner, client). Any earlier connection of the same
  * client on this account is replaced, and beyond the per-account limit the
  * oldest connection is dropped, so reconnecting never locks the user out.
+ * null: another connection of the same app finished at the same moment and won.
  */
-export async function createGrant(owner: string, client: OAuthClient, clientLabel: string, keyFp: string): Promise<Grant> {
+export async function createGrant(owner: string, client: OAuthClient, clientLabel: string, keyFp: string): Promise<Grant | null> {
   const live = await listGrants(owner);
   for (const g of live) if (g.clientId === client.clientId) await revokeGrant(g.grantId);
   const remaining = live.filter(g => g.clientId !== client.clientId);
@@ -237,7 +238,7 @@ export async function createGrant(owner: string, client: OAuthClient, clientLabe
     .filter(g => g.clientId === client.clientId)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.grantId.localeCompare(b.grantId));
   for (const g of same.slice(0, -1)) await revokeGrant(g.grantId);
-  return grant;
+  return same.at(-1)?.grantId === grant.grantId ? grant : null;
 }
 
 // ── tokens ──────────────────────────────────────────────────────────────

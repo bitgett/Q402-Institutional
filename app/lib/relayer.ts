@@ -12,6 +12,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { Attribution } from "ox/erc8021";
 import { loadRelayerKey } from "./relayer-key";
 import { isChainDisabled } from "./chain-status";
+import { RememberingWallet, rememberSigned, sendOnce, type Signed } from "./send-once";
 
 // ── Builder Code (ERC-8021 Base attribution) ──────────────────────────────────
 // When Q402_BUILDER_CODE is set, every tx this relayer broadcasts on Base has
@@ -404,14 +405,20 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
 
   let sentHash: string | undefined;
   try {
-    const provider = new ethers.JsonRpcProvider(chainCfg.rpc);
-    const relayer  = new ethers.Wallet(key.privateKey, provider);
+    // ethers waits 5 minutes for an answer and keeps retrying a 429 by default.
+    const rpc = new ethers.FetchRequest(chainCfg.rpc);
+    rpc.timeout = 10_000;
+    rpc.setThrottleParams({ maxAttempts: 3 });
+    const provider = new ethers.JsonRpcProvider(rpc);
+    const signed: Signed = {};
+    const relayer  = new RememberingWallet(key.privateKey, provider, signed);
+    const started  = Date.now();
+    // viem for the rest: an ethers wait never settles if one of its calls fails.
+    const publicClient = createPublicClient({ transport: http(chainCfg.rpc) });
 
     const { v, r, s } = ethers.Signature.from(params.sig);
 
-    type TxLike = { hash: string; wait: (confirms?: number, timeoutMs?: number) => Promise<{ status: number | null; gasUsed: bigint; gasPrice: bigint; blockNumber: number } | null> };
-    let lastTx: TxLike | undefined;
-
+    let send: () => Promise<Hex>;
     if (Q402_BUILDER_CODE && params.chainKey === "base") {
       // Append ERC-8021 schema 0 suffix: encode calldata manually so we can
       // concatenate the builder-code suffix before broadcast.
@@ -422,46 +429,38 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
         params.nonce, v, r, s,
       ]);
       const txData = callData + buildErc8021Suffix(Q402_BUILDER_CODE).slice(2);
-      await sendWithNonceRetry(async () => {
-        lastTx = await relayer.sendTransaction({
-          to: tokenCfg.address,
-          data: txData,
-          gasLimit: 200000n,
-        });
-        return lastTx.hash as Hex;
-      });
+      send = async () => (await relayer.sendTransaction({
+        to: tokenCfg.address,
+        data: txData,
+        gasLimit: 200000n,
+      })).hash as Hex;
     } else {
       const usdc = new ethers.Contract(tokenCfg.address, USDC_EIP3009_ABI, relayer);
-      await sendWithNonceRetry(async () => {
-        lastTx = await usdc.transferWithAuthorization(
-          params.from,
-          params.to,
-          params.amount,
-          params.validAfter,
-          params.validBefore,
-          params.nonce,
-          v, r, s,
-          { gasLimit: 200000n }
-        ) as TxLike;
-        return lastTx.hash as Hex;
-      });
+      send = async () => (await usdc.transferWithAuthorization(
+        params.from,
+        params.to,
+        params.amount,
+        params.validAfter,
+        params.validBefore,
+        params.nonce,
+        v, r, s,
+        { gasLimit: 200000n }
+      )).hash as Hex;
     }
 
-    if (!lastTx) throw new Error("internal: send did not produce a transaction");
-    sentHash = lastTx.hash;
-    // Same limit as the other rails, inside the function's own time budget.
-    const receipt = await lastTx.wait(1, 45_000);
-    if (!receipt) throw new Error("no receipt yet");
-    const gasUsed  = receipt?.gasUsed  ?? 0n;
-    const gasPrice = receipt?.gasPrice ?? 0n;
-    const gasCostNative = parseFloat(ethers.formatEther(gasUsed * gasPrice));
+    const txHash = sentHash = await sendWithNonceRetry(() =>
+      sendOnce(signed, send, raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 })));
+    const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: receiptWait(started) });
+    const gasUsed  = receipt.gasUsed           ?? 0n;
+    const gasPrice = receipt.effectiveGasPrice ?? 0n;
+    const gasCostNative = parseFloat(formatEther(gasUsed * gasPrice));
 
     return {
-      success: receipt?.status === 1,
-      txHash:      lastTx.hash,
-      blockNumber: BigInt(receipt?.blockNumber ?? 0),
+      success: receipt.status === "success",
+      txHash,
+      blockNumber: receipt.blockNumber,
       gasCostNative,
-      error: receipt?.status !== 1 ? "Transaction reverted on-chain" : undefined,
+      error: receipt.status !== "success" ? "Transaction reverted on-chain" : undefined,
     };
   } catch (e) {
     return settleError(e, sentHash);
@@ -537,7 +536,9 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
 
   let sentHash: Hex | undefined;
   try {
-    const account = privateKeyToAccount(key.privateKey);
+    const signed: Signed = {};
+    const account = rememberSigned(privateKeyToAccount(key.privateKey), signed);
+    const started = Date.now();
 
     const walletClient = createWalletClient({
       account,
@@ -565,7 +566,7 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
 
     // EIP-7702 Type 4 TX: to = owner's EOA, authorizationList delegates impl code
     const txHash = sentHash = await sendWithNonceRetry(() =>
-      walletClient.sendTransaction({
+      sendOnce(signed, () => walletClient.sendTransaction({
         chain: null,
         to: params.owner,
         data: callData,
@@ -580,7 +581,7 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
             s: params.authorization.s,
           },
         ],
-      }),
+      }), raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 })),
     );
 
     const receipt = await publicClient.waitForTransactionReceipt({
@@ -589,7 +590,7 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
       // (viem defaults to 180s, the route gets 60s). Overrunning returns a
       // bodyless gateway 504 and the caller reports a landed tx as failed;
       // a timeout error here is catchable and reportable instead.
-      timeout: 45_000,
+      timeout: receiptWait(started),
     });
     const gasUsed  = receipt.gasUsed        ?? 0n;
     const gasPrice = receipt.effectiveGasPrice ?? 0n;
@@ -716,10 +717,11 @@ export interface SettleResult {
 /** Result of an error: with a hash and no receipt, the outcome isn't known. */
 function settleError(e: unknown, sentHash: string | undefined): SettleResult {
   const error = e instanceof Error ? e.message : String(e);
-  // ethers reports a mined revert as CALL_EXCEPTION: that did fail.
-  const reverted = (e as { code?: unknown } | null)?.code === "CALL_EXCEPTION";
-  return { success: false, error, ...(sentHash && !reverted ? { txHash: sentHash, unconfirmed: true } : {}) };
+  return { success: false, error, ...(sentHash ? { txHash: sentHash, unconfirmed: true } : {}) };
 }
+
+/** 45 s for sending and confirming together, inside the route's 60 s. */
+const receiptWait = (started: number): number => Math.max(5_000, 45_000 - (Date.now() - started));
 
 /**
  * Submit an EIP-7702 pay() transaction using viem.
@@ -749,7 +751,9 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
 
   let sentHash: Hex | undefined;
   try {
-    const account = privateKeyToAccount(key.privateKey);
+    const signed: Signed = {};
+    const account = rememberSigned(privateKeyToAccount(key.privateKey), signed);
+    const started = Date.now();
 
     // Use the transport directly without a strongly-typed chain object.
     // This avoids viem chain literal type conflicts when supporting multiple chains.
@@ -787,7 +791,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
     // The `to` is the owner's EOA; the authorizationList delegates the impl
     // code to the owner's EOA for this transaction.
     const txHash = sentHash = await sendWithNonceRetry(() =>
-      walletClient.sendTransaction({
+      sendOnce(signed, () => walletClient.sendTransaction({
         chain: null,
         to: params.owner,        // call the owner's EOA (which now runs impl code)
         data: txData,
@@ -802,7 +806,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
             s: params.authorization.s,
           },
         ],
-      }),
+      }), raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 })),
     );
 
     // Wait for receipt
@@ -812,7 +816,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
       // (viem defaults to 180s, the route gets 60s). Overrunning returns a
       // bodyless gateway 504 and the caller reports a landed tx as failed;
       // a timeout error here is catchable and reportable instead.
-      timeout: 45_000,
+      timeout: receiptWait(started),
     });
     const gasUsed  = receipt.gasUsed        ?? 0n;
     const gasPrice = receipt.effectiveGasPrice ?? 0n;

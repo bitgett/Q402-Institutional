@@ -279,14 +279,20 @@ export async function acquireRequestPayLock(id: string): Promise<boolean> {
  *
  * "mine": the same payer trying again. That is safe: the send route returns
  * the first payment for the same key, and a signed witness can settle once.
+ * "old": the same agent payer, but the send route's 30-minute claim may be
+ * gone. Then only a recorded payment may be returned, never a new one sent.
  * Throws when it can't be saved, so nothing is sent.
  */
 const payreqPayerKey = (id: string) => `payreq_payer:${id}`;
+const RETRY_SAFE_MS = 25 * 60_000;
 
-export async function reserveRequestPayer(id: string, payer: string, expiresAtIso: string): Promise<"new" | "mine" | "other"> {
-  const saved = await kv.set(payreqPayerKey(id), payer, { nx: true, ex: ttlSecondsFor(expiresAtIso) });
+export async function reserveRequestPayer(id: string, payer: string, expiresAtIso: string): Promise<"new" | "mine" | "old" | "other"> {
+  const saved = await kv.set(payreqPayerKey(id), `${payer}|${Date.now()}`, { nx: true, ex: ttlSecondsFor(expiresAtIso) });
   if (saved) return "new";
-  return (await kv.get<string>(payreqPayerKey(id))) === payer ? "mine" : "other";
+  const held = String((await kv.get<string>(payreqPayerKey(id))) ?? "");
+  const at = held.lastIndexOf("|");
+  if (held.slice(0, at) !== payer) return "other";
+  return payer.startsWith("agent|") && !(Date.now() - Number(held.slice(at + 1)) < RETRY_SAFE_MS) ? "old" : "mine";
 }
 
 /** Someone tried to pay and the outcome isn't known yet. */

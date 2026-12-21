@@ -180,8 +180,9 @@ export async function POST(
     // Hold the request for this payer before sending. Kept unless the send
     // was clearly refused (see payment-request.ts).
     let heldNow = false;
+    let replayOnly = false;
     const hold = async (payer: string): Promise<NextResponse | null> => {
-      let r: "new" | "mine" | "other";
+      let r: Awaited<ReturnType<typeof reserveRequestPayer>>;
       try {
         r = await reserveRequestPayer(id, payer, record.expiresAt);
       } catch {
@@ -197,12 +198,13 @@ export async function POST(
         );
       }
       heldNow = r === "new";
+      replayOnly = r === "old";
       return null;
     };
     // Did the answer say clearly that nothing was sent? 5xx after sending
     // starts, 202 and "sent but not confirmed" don't.
     const refused = async (status: number, data: { code?: unknown; status?: unknown } | null, from: "send" | "relay"): Promise<boolean> => {
-      const no = !!data && data.code !== SETTLEMENT_UNCONFIRMED &&
+      const no = !!data && data.code !== SETTLEMENT_UNCONFIRMED && data.code !== "PAYMENT_UNCONFIRMED" &&
         ((status >= 400 && status < 500 && status !== 408) || status === 503 ||
           // /send answers 500 with a status only when replaying an unknown outcome.
           (status === 500 && (from === "relay" || data.status === undefined)));
@@ -255,6 +257,7 @@ export async function POST(
             to: record.recipient,
             amount: record.amount,
             walletId: payerWallet,
+            ...(replayOnly ? { replayOnly } : {}),
             // Provenance tag (honoured only with the trust header above).
             source: "request",
             // Bind idempotency to the REQUEST, not the caller. A request is
