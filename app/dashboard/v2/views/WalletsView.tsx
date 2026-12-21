@@ -873,7 +873,9 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
       .slice(0, 4);
   }, [txs, activeWallet]);
 
-  const activeCount = (wallets ?? []).filter((w) => !w.deletedAt).length;
+  // Same count as the server: archived wallets keep their slot for 7 days,
+  // locked ones take none.
+  const activeCount = (wallets ?? []).filter((w) => !w.locked).length;
   const capReached = activeCount >= meta.cap;
 
   // Scope honoured: the top-bar ScopeChip is the user's *view* intent. In
@@ -992,6 +994,8 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
         balanceUsd: balances[w.walletId]?.totalUsd ?? null,
         note: w.deletedAt != null
           ? "Archived"
+          : w.locked
+            ? "Can't send anymore"
           : w.erc8004AgentId
             ? `ERC-8004 · #${agentIdFromTag(w.erc8004AgentId) ?? "?"}`
             : i === 0
@@ -1113,7 +1117,7 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                 ? "Connect your wallet"
                 : capReached
                   ? hasMultichainScope
-                    ? `Cap reached (${activeCount}/${meta.max}). Archive one to create a new wallet.`
+                    ? `Cap reached (${activeCount}/${meta.max}). An archived wallet frees its slot after 7 days.`
                     : `Trial cap (${meta.trialCap}). Upgrade to Multichain for up to ${meta.max}.`
                   : "Create a new Agent Wallet"
             }
@@ -1329,8 +1333,11 @@ export function WalletsView({ ownerAddress, signMessage, scope, onNavigate, cust
                       )}
                     </div>
                     <div style={styles.badges}>
-                      <span style={{ ...styles.badge, ...styles.badgeGreen }}>
-                        {archived ? "Archived" : "Ready to spend"}
+                      <span
+                        style={{ ...styles.badge, ...(activeWallet?.locked && !demoMode ? {} : styles.badgeGreen) }}
+                        title={activeWallet?.locked && !demoMode ? "This wallet was made before 30 July 2026 and can't send. Create a new one." : undefined}
+                      >
+                        {archived ? "Archived" : activeWallet?.locked && !demoMode ? "Can't send, create a new wallet" : "Ready to spend"}
                       </span>
                       <span style={styles.badge}>
                         {(demoMode ? scope === "multichain" : multichainActive)

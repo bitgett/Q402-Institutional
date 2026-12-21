@@ -26,6 +26,7 @@ import {
   getActiveAgenticWallet,
   listAgenticWallets,
   countAgenticWallets,
+  isWalletLocked,
   getDefaultAgenticWallet,
   resolveWallet,
   decryptPrivateKey,
@@ -207,6 +208,31 @@ describe("createAgenticWallet (multi-wallet v2)", () => {
     // lock would prevent the owner from ever creating a second wallet
     // until the 10s TTL expired.
     expect(store.has(`aw:create-lock:${owner}`)).toBe(false);
+  });
+});
+
+describe("wallets made with an older key", () => {
+  const withKey = (hex: string) => { process.env.KEY_ENCRYPTION_KEY = hex.repeat(64); _resetMasterKeyCacheForTesting(); };
+  it("take no slot, and the next wallet becomes the default", async () => {
+    const old = [];
+    for (let i = 0; i < 3; i++) old.push(await createAgenticWallet(TEST_OWNER, { cap: 3 }));
+    await expect(createAgenticWallet(TEST_OWNER, { cap: 3 })).rejects.toThrow("AGENTIC_WALLET_CAP_REACHED");
+    withKey("1");
+    expect(old.every(isWalletLocked)).toBe(true);
+    const fresh = await createAgenticWallet(TEST_OWNER, { cap: 3 });
+    expect(isWalletLocked(fresh)).toBe(false);
+    expect((await getDefaultAgenticWallet(TEST_OWNER))!.address).toBe(fresh.address);
+    // A working default stays the default, and the cap still holds for working wallets.
+    await createAgenticWallet(TEST_OWNER, { cap: 3 });
+    await createAgenticWallet(TEST_OWNER, { cap: 3 });
+    expect((await getDefaultAgenticWallet(TEST_OWNER))!.address).toBe(fresh.address);
+    await expect(createAgenticWallet(TEST_OWNER, { cap: 3 })).rejects.toThrow("AGENTIC_WALLET_CAP_REACHED");
+    expect(await countAgenticWallets(TEST_OWNER)).toBe(6);
+  });
+  it("a missing key is an outage, not a locked wallet", async () => {
+    const w = await createAgenticWallet(TEST_OWNER);
+    delete process.env.KEY_ENCRYPTION_KEY; _resetMasterKeyCacheForTesting();
+    expect(isWalletLocked(w)).toBe(false);
   });
 });
 

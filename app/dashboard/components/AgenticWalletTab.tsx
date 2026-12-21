@@ -45,6 +45,8 @@ export interface AgenticWalletPublic {
   walletId: string;
   createdAt: number;
   deletedAt: number | null;
+  /** Made before the key change: can be read, can't send, takes no slot. */
+  locked?: boolean;
   dailyLimitUsd: number | null;
   perTxMaxUsd: number | null;
   erc8004AgentId: string | null;
@@ -218,7 +220,7 @@ export function AgenticWalletTab({ address, signMessage }: Props) {
 
   const activeWallet =
     wallets.find((w) => w.walletId === activeId) ?? wallets[0];
-  const activeCount = wallets.filter((w) => !w.deletedAt).length;
+  const activeCount = wallets.filter((w) => !w.deletedAt && !w.locked).length;
   const capReached = activeCount >= meta.cap;
 
   return (
