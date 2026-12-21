@@ -65,10 +65,10 @@ describe.runIf(hasMcpServer)("MCP q402_clear_delegation — token-bound consent 
     // AC-4: assert file was loaded and is non-empty so a missing/empty file
     // causes a hard FAIL rather than vacuously passing the .toMatch checks.
     expect(MCP_CLEAR.length).toBeGreaterThan(0);
-    // AC-3: consentGate is the current symbol (checkConsent was renamed in
+    // AC-3: consentGate / consentGateAsync (0.12.0) is the current symbol (checkConsent was renamed in
     // q402-mcp@780f2f4, 2026-09-21). This assertion fails if the symbol is
     // absent or renamed again, preventing silent regression.
-    expect(MCP_CLEAR).toMatch(/consentGate\(/);
+    expect(MCP_CLEAR).toMatch(/consentGate(?:Async)?\(/);
     expect(MCP_CLEAR).toMatch(/consentToken/);
     expect(MCP_CLEAR).not.toMatch(/input\.confirm/);
   });
