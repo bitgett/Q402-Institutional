@@ -85,6 +85,8 @@ export async function POST(
     payerApiKey?: string;
     walletId?: string;
     idempotencyKey?: string;
+    /** Terms the payer was shown. When present they must match the stored request. */
+    expect?: { amount?: unknown; token?: unknown; chain?: unknown; recipient?: unknown };
   };
   try {
     body = await req.json();
@@ -114,6 +116,23 @@ export async function POST(
       { error: `Request is ${record.status}`, status: record.status },
       { status: 409 },
     );
+  }
+
+  // The payer's agent showed the user these exact terms; settle only those.
+  // Requests are immutable today, so this is defence in depth (MCP audit, L1).
+  if (body.expect !== undefined) {
+    const e = body.expect;
+    const same = (v: unknown, want: string) => typeof v === "string" && v.toLowerCase() === want.toLowerCase();
+    if (
+      !e || typeof e !== "object" ||
+      !same(e.amount, record.amount) || !same(e.token, record.token) ||
+      !same(e.chain, record.chain) || !same(e.recipient, record.recipient)
+    ) {
+      return NextResponse.json(
+        { error: "Request terms differ from the ones you confirmed", termsMismatch: true },
+        { status: 409 },
+      );
+    }
   }
 
   // Durable re-pay guard: a prior settlement may have moved funds on-chain yet
