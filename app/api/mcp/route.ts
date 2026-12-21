@@ -13,7 +13,7 @@ import { handleRemoteMcpRequest } from "@quackai/q402-mcp/remote";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { MCP_RESOURCE, OAUTH_ISSUER, rl } from "@/app/lib/oauth/config";
 import { revokeGrant, verifyAccessToken } from "@/app/lib/oauth/store";
-import { getDefaultAgenticWallet } from "@/app/lib/agentic-wallet";
+import { getActiveAgenticWallet, getDefaultAgenticWallet, isWalletLocked, walletLocked } from "@/app/lib/agentic-wallet";
 import { liveKeysFor } from "@/app/lib/oauth/account";
 import { ipBucket } from "@/app/lib/oauth/validate";
 import { consentBackendFor } from "@/app/lib/oauth/mcp-consent";
@@ -82,13 +82,13 @@ async function handle(req: NextRequest): Promise<Response> {
 
   // Read the body ourselves so the size cap holds for chunked requests too.
   let forward: Request = req;
-  let isToolCall = false;
+  let calls: ToolCall[] = [];
   if (req.method === "POST") {
     const buf = await req.arrayBuffer();
     if (buf.byteLength > MAX_BODY_BYTES) {
       return NextResponse.json({ error: "Request too large" }, { status: 413, headers: CORS });
     }
-    isToolCall = hasToolCall(buf);
+    calls = toolCalls(buf);
     forward = new Request(req.url, { method: "POST", headers: req.headers, body: buf });
   }
 
@@ -102,10 +102,19 @@ async function handle(req: NextRequest): Promise<Response> {
 
   // Name the default Agent Wallet: approvals show its address and stay tied to
   // it. Only tool calls need it.
-  if (isToolCall) {
+  if (calls.length) {
     let wallet;
     try {
       wallet = await getDefaultAgenticWallet(rec.owner);
+      // A wallet that can't sign: say so now, not after the user approved.
+      const pay = calls.length === 1 && MOVES_FUNDS.test(calls[0]!.name) ? calls[0]! : null;
+      const payer = pay?.walletId ? await getActiveAgenticWallet(rec.owner, pay.walletId) : wallet;
+      if (pay && payer && isWalletLocked(payer)) {
+        return NextResponse.json(
+          { jsonrpc: "2.0", id: pay.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify(walletLocked(payer.address)) }] } },
+          { headers: { ...CORS, ...NO_STORE } },
+        );
+      }
     } catch {
       return NextResponse.json({ error: "Temporarily unavailable" }, { status: 503, headers: { ...CORS, ...NO_STORE } });
     }
@@ -120,13 +129,26 @@ async function handle(req: NextRequest): Promise<Response> {
   return withCors(res);
 }
 
-/** One message or a batch of them; anything unreadable is left to the MCP library to refuse. */
-function hasToolCall(buf: ArrayBuffer): boolean {
+interface ToolCall { id: string | number | null; name: string; walletId: string | null }
+/** Tools paid from an Agent Wallet. */
+const MOVES_FUNDS = /^q402_(pay|batch_pay|request_pay|bridge_send|oft_send|yield_(deposit|withdraw|cancel)|stake|unstake)$/;
+
+/** The tool calls in one message or a batch of them; anything unreadable is left to the MCP library to refuse. */
+function toolCalls(buf: ArrayBuffer): ToolCall[] {
   try {
     const m: unknown = JSON.parse(Buffer.from(buf).toString("utf8"));
-    return (Array.isArray(m) ? m : [m]).some(x => (x as { method?: unknown } | null)?.method === "tools/call");
+    return (Array.isArray(m) ? m : [m]).flatMap(x => {
+      const c = x as { method?: unknown; id?: unknown; params?: { name?: unknown; arguments?: { walletId?: unknown } } } | null;
+      if (c?.method !== "tools/call") return [];
+      const w = c.params?.arguments?.walletId;
+      return [{
+        id: typeof c.id === "string" || typeof c.id === "number" ? c.id : null,
+        name: String(c.params?.name ?? ""),
+        walletId: typeof w === "string" && w ? w : null,
+      }];
+    });
   } catch {
-    return false;
+    return [];
   }
 }
 

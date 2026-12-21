@@ -534,6 +534,29 @@ export function decryptPrivateKey(record: AgenticWalletRecord): Hex {
 }
 
 /**
+ * Wallets made before the server's encryption key was replaced (30 July 2026)
+ * can be read but no longer sign, and that can't be undone. Check before
+ * anything is approved, claimed or charged. A missing key is an outage, not a
+ * locked wallet, and is reported by isKeystoreReady().
+ */
+export function isWalletLocked(record: AgenticWalletRecord): boolean {
+  if (!loadMasterKey().ok) return false;
+  try {
+    decryptPrivateKey(record);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+export const walletLocked = (address: string) => ({
+  error: "AGENT_WALLET_LOCKED",
+  message:
+    `Nothing was sent. Agent Wallet ${address.toLowerCase()} was made before 30 July 2026 and can't send payments anymore. ` +
+    "Create a new Agent Wallet in the Q402 dashboard (https://q402.quackai.ai/dashboard?tab=agent), make it the default and add funds to it.",
+});
+
+/**
  * Phase 2 self-custody upgrade: move every Agent Wallet from a CUSTODIAL email
  * pseudo-owner namespace (`email:{sub}`) into a bound external EOA's namespace,
  * RE-ENCRYPTING each key blob under the new owner's AAD.

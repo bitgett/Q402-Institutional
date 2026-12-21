@@ -154,6 +154,8 @@ vi.mock("@/app/lib/agentic-wallet", () => ({
     deletedAt: undefined,
     encryptedPK: { nonce: "00", ciphertext: "00", tag: "00" },
   })),
+  isWalletLocked: vi.fn(() => false),
+  walletLocked: (a: string) => ({ error: "AGENT_WALLET_LOCKED", message: a }),
   decryptPrivateKey: vi.fn(() => "0x" + "aa".repeat(32)), // TEST_WALLET_KEY (unused — signAgenticPayment is mocked)
   chargeAgainstDailyLimit: vi.fn(async () => ({
     allowed: true,
@@ -510,6 +512,19 @@ describe("one key, one payment: send → relay → settle", () => {
     forgetClaims(); // over 30 minutes later
     expect(await go({ idempotencyKey: "payreq-paid-0001", replayOnly: true })).toMatchObject({ status: 200, body: { txHash: FAKE_TX_HASH, replayed: true } });
     expect(settlePayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("a wallet that can't sign anymore: a clear answer, nothing claimed or sent", async () => {
+    const { settlePayment } = await import("@/app/lib/relayer");
+    const { isWalletLocked } = await import("@/app/lib/agentic-wallet");
+    vi.mocked(settlePayment).mockClear();
+    vi.mocked(isWalletLocked).mockReturnValueOnce(true);
+    const claims = () => [...store.keys()].filter(k => /send|daily/.test(k)).length;
+    const before = claims();
+    expect(await go({ idempotencyKey: "payreq-lock-0001" })).toMatchObject({ status: 409, body: { error: "AGENT_WALLET_LOCKED" } });
+    expect(claims()).toBe(before);
+    expect(settlePayment).not.toHaveBeenCalled();
+    expect((await go({ idempotencyKey: "payreq-lock-0001" })).status).toBe(200);
   });
 
   it("sent but not confirmed: never sent again under the same key", async () => {
