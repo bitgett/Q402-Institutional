@@ -22,6 +22,7 @@ import {
   OAUTH_SCOPE,
   RETURN_COOKIE,
   RETURN_COOKIE_TTL_SEC,
+  rl,
 } from "@/app/lib/oauth/config";
 import { createCode, createTicket, getClient, takeTicket } from "@/app/lib/oauth/store";
 import { isFreshLogin, isOwner, liveKeysFor, resolveOwner, type OwnerResult } from "@/app/lib/oauth/account";
@@ -66,7 +67,7 @@ function setReturnCookie(resp: NextResponse, path: string | null) {
 
 
 export async function GET(req: NextRequest) {
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-authorize", 60, 600))) {
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("authorize"), 60, 600))) {
     return errorPage("Too many requests", "Please wait a minute and try again.", 429);
   }
   const p = req.nextUrl.searchParams;
@@ -173,7 +174,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-authorize-post", 30, 600))) {
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("authorize-post"), 30, 600))) {
     return errorPage("Too many requests", "Please wait a minute and try again.", 429);
   }
   if (sameOriginPostError(req)) return errorPage("Blocked", "This request didn't come from the Q402 consent screen.", 403);

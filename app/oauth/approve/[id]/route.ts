@@ -4,17 +4,19 @@
  * A remote tool call that would move funds stores its exact canonical intent
  * and returns this link. Only the signed-in owner of that connection can see
  * it, and the page renders the STORED intent (every recipient, amount and
- * split), not a summary written by the AI. Approve arms only after real user
+ * split), not a summary written by the AI. Approve needs a recent sign-in,
+ * an intent that is intact and of a known kind, and arms only after real user
  * input on a focused page. After approval the AI's confirm call executes
  * exactly once; Reject burns the token.
  */
 import { NextRequest } from "next/server";
 import { getSession } from "@/app/lib/session";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
-import { RETURN_COOKIE, RETURN_COOKIE_TTL_SEC } from "@/app/lib/oauth/config";
+import { APPROVAL_WINDOW_SEC, RETURN_COOKIE, RETURN_COOKIE_TTL_SEC, rl } from "@/app/lib/oauth/config";
 import { getLiveGrant } from "@/app/lib/oauth/store";
-import { isOwner, resolveOwner } from "@/app/lib/oauth/account";
-import { getApproval, markApproved, markRejected } from "@/app/lib/oauth/mcp-consent";
+import { isFreshLogin, isOwner, resolveOwner } from "@/app/lib/oauth/account";
+import { getApproval, intentIsIntact, markApproved, markRejected } from "@/app/lib/oauth/mcp-consent";
+import { intentView, type IntentView } from "@/app/lib/oauth/intent-view";
 import { ipBucket, safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { escapeHtml } from "@/app/lib/oauth/util";
 import { ARM_SCRIPT, htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
@@ -24,51 +26,16 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const LABELS: Record<string, string> = {
-  t: "Action",
-  chain: "Chain",
-  token: "Token",
-  amount: "Amount",
-  to: "To",
-  recipients: "Recipients",
-  splits: "Split between",
-  rail: "Rail",
-  wid: "Agent Wallet",
-  wm: "Wallet mode",
-  ks: "Key",
-  cond: "Only if",
-  ragent: "Recipient agent",
-};
-const ORDER = ["t", "amount", "token", "chain", "to", "recipients", "splits", "cond", "ragent", "wid", "wm", "rail", "ks"];
-
-function renderValue(key: string, v: unknown): string {
-  if (Array.isArray(v)) {
-    const items = v.map(item => {
-      if (item && typeof item === "object") {
-        const o = item as Record<string, unknown>;
-        if (key === "splits" && typeof o.bps !== "undefined") return `${escapeHtml(String(o.r ?? ""))} — ${(Number(o.bps) / 100).toFixed(2)}%`;
-        if ("to" in o && "amount" in o) return `${escapeHtml(String(o.to))} — ${escapeHtml(String(o.amount))}`;
-        return escapeHtml(JSON.stringify(o));
-      }
-      return escapeHtml(String(item));
-    });
-    return `<ul>${items.map(i => `<li>${i}</li>`).join("")}</ul>`;
-  }
-  if (v && typeof v === "object") return escapeHtml(JSON.stringify(v));
-  if (v === "" || v === null || v === undefined) return "<small>default</small>";
-  return escapeHtml(String(v));
-}
-
-function renderIntent(json: string | undefined): string {
-  let o: Record<string, unknown>;
-  try {
-    o = JSON.parse(json ?? "") as Record<string, unknown>;
-    if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error("bad");
-  } catch {
-    return `<p class="warn">The payment details could not be read. Do not approve.</p>`;
-  }
-  const keys = [...ORDER.filter(k => k in o), ...Object.keys(o).filter(k => !ORDER.includes(k)).sort()];
-  return `<table>${keys.map(k => `<tr><td><small>${escapeHtml(LABELS[k] ?? k)}</small></td><td style="text-align:right;word-break:break-all">${renderValue(k, o[k])}</td></tr>`).join("")}</table>`;
+function renderView(v: IntentView): string {
+  const rows = v.rows
+    .map(
+      r =>
+        `<tr><td><small>${escapeHtml(r.label)}</small></td><td style="text-align:right;word-break:break-all">${
+          r.strong ? `<b>${escapeHtml(r.value)}</b>` : escapeHtml(r.value)
+        }</td></tr>`,
+    )
+    .join("");
+  return `<p><b>${escapeHtml(v.title)}</b></p><table>${rows}</table>`;
 }
 
 async function load(req: NextRequest, id: string) {
@@ -80,14 +47,37 @@ async function load(req: NextRequest, id: string) {
   const grant = await getLiveGrant(found.handle.grantId);
   // Only the owner of the connection that asked may see or approve it.
   if (!grant || grant.owner !== owner.owner) return { kind: "gone" as const };
-  return { kind: "ok" as const, owner, grant, ...found };
+  // Past the library's approval window the confirm would be refused anyway;
+  // don't show an approval that can't work (audit round 3, L8).
+  const issued = Date.parse(String(found.record.issuedAt ?? ""));
+  if (!Number.isFinite(issued) || Date.now() - issued > APPROVAL_WINDOW_SEC * 1000) return { kind: "gone" as const };
+  const fresh = isFreshLogin(session);
+  const view = intentIsIntact(found.record) ? intentView(found.record.intent) : null;
+  return { kind: "ok" as const, owner, grant, view, fresh, ...found };
 }
 
 const gonePage = () =>
   htmlPage(404, "Request not found", `<h1>Request not found</h1><p>This payment request has expired, was already handled, or belongs to another account. Ask Claude to prepare it again.</p>`);
 
+// Approving money needs a recent sign-in, not a 30-day-old cookie (audit round 3, H1).
+const stalePage = (id: string, label: string) =>
+  htmlPage(
+    200,
+    "Confirm it's you",
+    `<h1>Confirm it's you</h1>
+<p>To approve a payment, please sign in again first. You'll come straight back to this request.</p>
+<div class="who">${escapeHtml(label)}</div>
+<form method="post" action="/oauth/reauth">
+<input type="hidden" name="return" value="${escapeHtml(`/oauth/approve/${id}`)}">
+<div class="row"><button type="submit" class="primary">Sign in again</button></div>
+</form>`,
+  );
+
+const alreadyPage = (clientLabel: string) =>
+  htmlPage(200, "Already approved", `<h1>Already approved</h1><p>Go back to ${escapeHtml(clientLabel)} and tell it to continue.</p>`);
+
 export async function GET(req: NextRequest, ctx: Ctx) {
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-approve", 120, 600))) {
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("approve"), 120, 600))) {
     return htmlPage(429, "Too many requests", "<h1>Too many requests</h1>");
   }
   const { id } = await ctx.params;
@@ -104,17 +94,29 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     return resp;
   }
   if (r.kind === "gone") return gonePage();
-  if (r.record.approvedAt) {
-    return htmlPage(200, "Already approved", `<h1>Already approved</h1><p>Go back to ${escapeHtml(r.grant.clientLabel)} and tell it to continue.</p>`);
+  if (r.record.approvedAt) return alreadyPage(r.grant.clientLabel);
+  if (!r.view) {
+    // Unknown or unreadable: never offer Approve, only Reject (audit round 3, M2/M3).
+    return htmlPage(
+      200,
+      "Can't approve this request",
+      `<h1>This request can't be approved here</h1>
+<div class="who">${escapeHtml(r.owner.label)}</div>
+<p class="warn">Q402 couldn't show every detail of this request, so it can't be approved. Reject it, and ask ${escapeHtml(r.grant.clientLabel)} to prepare it again.</p>
+<form method="post" action="/oauth/approve/${escapeHtml(id)}">
+<div class="row"><button type="submit" name="decision" value="reject">Reject</button></div>
+</form>`,
+    );
   }
+  if (!r.fresh) return stalePage(id, r.owner.label);
   return htmlPage(
     200,
     "Approve payment",
     `<h1>${escapeHtml(r.grant.clientLabel)} wants to move funds</h1>
 <div class="who">${escapeHtml(r.owner.label)}</div>
 <p>Check every line. This is exactly what will run:</p>
-${renderIntent(r.record.intent)}
-<p class="warn">Approve only if you asked for this. Nothing moves until you approve and the app continues.</p>
+${renderView(r.view)}
+<p class="warn">Approve only if you asked for this yourself. Nothing moves until you approve and the app continues.</p>
 <form method="post" action="/oauth/approve/${escapeHtml(id)}">
 <div class="row">
 <button type="submit" name="decision" value="reject">Reject</button>
@@ -127,7 +129,7 @@ ${renderIntent(r.record.intent)}
 }
 
 export async function POST(req: NextRequest, ctx: Ctx) {
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-approve-post", 60, 600))) {
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("approve-post"), 60, 600))) {
     return htmlPage(429, "Too many requests", "<h1>Too many requests</h1>");
   }
   if (sameOriginPostError(req)) return htmlPage(403, "Blocked", "<h1>Blocked</h1><p>This request didn't come from Q402.</p>");
@@ -137,12 +139,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (r.kind === "gone") return gonePage();
   const form = new URLSearchParams((await req.text()).slice(0, 1024));
   if (form.get("decision") !== "approve") {
+    // Rejecting only ever stops a payment, so a fresh sign-in isn't needed.
     await markRejected(r.handle);
     return htmlPage(200, "Rejected", `<h1>Rejected</h1><p>Nothing was sent. You can close this page.</p>`);
   }
-  if (r.record.approvedAt) {
-    return htmlPage(200, "Already approved", `<h1>Already approved</h1><p>Go back to ${escapeHtml(r.grant.clientLabel)} and tell it to continue.</p>`);
-  }
+  if (r.record.approvedAt) return alreadyPage(r.grant.clientLabel);
+  if (!r.view) return htmlPage(409, "Can't approve", "<h1>This request can't be approved</h1><p>Reject it and ask the app to prepare it again.</p>");
+  if (!r.fresh) return stalePage(id, r.owner.label);
   const ok = await markApproved(r.handle, r.record);
   if (!ok) return gonePage();
   return htmlPage(

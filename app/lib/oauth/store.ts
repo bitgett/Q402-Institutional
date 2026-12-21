@@ -14,10 +14,9 @@
  */
 
 import { kv } from "@vercel/kv";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import {
   ACCESS_TTL_SEC,
-  CLIENT_PENDING_TTL_SEC,
-  CLIENT_TTL_SEC,
   CODE_TTL_SEC,
   CONSENT_TICKET_TTL_SEC,
   GRANT_MAX_AGE_SEC,
@@ -27,9 +26,9 @@ import {
   REFRESH_TTL_SEC,
 } from "./config";
 import { randomToken, sha256Hex } from "./util";
+import { parseClientMetadata } from "./validate";
 
 const k = (s: string) => `${KV_NS}:${s}`;
-const clientKey = (id: string) => k(`client:${id}`);
 const ticketKey = (t: string) => k(`ticket:${sha256Hex(t)}`);
 const codeKey = (c: string) => k(`code:${sha256Hex(c)}`);
 const codeUsedKey = (c: string) => k(`code_used:${sha256Hex(c)}`);
@@ -39,6 +38,7 @@ const grantsIndexKey = (owner: string) => k(`grants:${owner}`);
 const accessKey = (t: string) => k(`at:${sha256Hex(t)}`);
 const refreshKey = (t: string) => k(`rt:${sha256Hex(t)}`);
 const refreshUsedKey = (t: string) => k(`rt_used:${sha256Hex(t)}`);
+const refreshRetryKey = (t: string) => k(`rt_retry:${sha256Hex(t)}`);
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -95,26 +95,41 @@ const secsLeft = (g: Grant) => Math.floor((g.expiresAtMs - nowMs()) / 1000);
 
 // ── clients ────────────────────────────────────────────────────────────
 
+/*
+ * Stateless clients (audit round 3, M5). Registration is open to anyone, so a
+ * stored client record protects nothing, and storing one let a flood of
+ * registrations fill KV or use up a global cap. The client_id now carries its
+ * own metadata. Every read runs it through the same validation as a fresh
+ * registration, so a hand-made client_id gets exactly what registering would
+ * have given it, and tightening the rules applies to old clients too. A random
+ * part keeps two registrations with the same metadata apart (grants are
+ * replaced per client).
+ */
+const CLIENT_PREFIX = "q402c2_";
+const MAX_CLIENT_ID = 2048;
+
 export async function registerClient(clientName: string, redirectUris: string[]): Promise<OAuthClient> {
-  const client: OAuthClient = {
-    clientId: "q402c_" + randomToken(16),
-    clientName,
-    redirectUris,
-    createdAt: new Date().toISOString(),
-  };
-  // Short-lived until the client completes a real connection (anti-flooding).
-  await kv.set(clientKey(client.clientId), client, { ex: CLIENT_PENDING_TTL_SEC });
-  return client;
+  const createdAt = new Date().toISOString();
+  const payload = { n: clientName, u: redirectUris, t: Math.floor(Date.parse(createdAt) / 1000), r: randomToken(9) };
+  const clientId = CLIENT_PREFIX + Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  if (clientId.length > MAX_CLIENT_ID) throw new Error("client metadata too large");
+  return { clientId, clientName, redirectUris, createdAt };
 }
 
 export async function getClient(clientId: unknown): Promise<OAuthClient | null> {
-  if (typeof clientId !== "string" || !/^q402c_[A-Za-z0-9_-]{22}$/.test(clientId)) return null;
-  return (await kv.get<OAuthClient>(clientKey(clientId))) ?? null;
-}
-
-/** Keep an in-use client registered (never re-creates a missing one). */
-export async function touchClient(clientId: string): Promise<void> {
-  await kv.expire(clientKey(clientId), CLIENT_TTL_SEC);
+  if (typeof clientId !== "string" || clientId.length > MAX_CLIENT_ID || !clientId.startsWith(CLIENT_PREFIX)) return null;
+  const body = clientId.slice(CLIENT_PREFIX.length);
+  if (!/^[A-Za-z0-9_-]+$/.test(body)) return null;
+  let p: { n?: unknown; u?: unknown; t?: unknown; r?: unknown };
+  try {
+    p = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (!p || typeof p !== "object" || typeof p.t !== "number" || !Number.isFinite(p.t) || typeof p.r !== "string") return null;
+  const meta = parseClientMetadata({ redirect_uris: p.u, client_name: p.n });
+  if (typeof meta === "string") return null;
+  return { clientId, clientName: meta.clientName, redirectUris: meta.redirectUris, createdAt: new Date(p.t * 1000).toISOString() };
 }
 
 // ── consent tickets (one per rendered consent screen) ───────────────────
@@ -238,12 +253,46 @@ export async function issueTokens(rec: TokenRecord, grant: Grant): Promise<Issue
   return { accessToken, refreshToken, expiresIn: accessTtl };
 }
 
-export type RefreshResult = TokenRecord | "reused" | "retry" | null;
+export type RefreshResult = TokenRecord | { retry: IssuedTokens } | "reused" | "retry" | null;
+
+/*
+ * Refresh retries (audit round 3, L6). The pair issued for a refresh token is
+ * kept for a few seconds, sealed with a key derived from that refresh token,
+ * so only someone presenting it can read the pair (a KV read leak can't). A
+ * retry gets the SAME pair back instead of an error, so a thief who refreshes
+ * first can't knock the real client off while keeping the connection.
+ */
+const sealKey = (refreshToken: string) => createHash("sha256").update(`q402-rt-retry|${refreshToken}`, "utf8").digest();
+
+function seal(refreshToken: string, tokens: IssuedTokens): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", sealKey(refreshToken), iv);
+  const ct = Buffer.concat([c.update(JSON.stringify(tokens), "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url");
+}
+
+function unseal(refreshToken: string, blob: string): IssuedTokens | null {
+  try {
+    const raw = Buffer.from(blob, "base64url");
+    const d = createDecipheriv("aes-256-gcm", sealKey(refreshToken), raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    const t = JSON.parse(Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8")) as IssuedTokens;
+    return typeof t.accessToken === "string" && typeof t.refreshToken === "string" ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+/** After a successful rotation: remember the new pair for a quick retry of the old token. */
+export async function rememberRotation(oldRefreshToken: string, tokens: IssuedTokens): Promise<void> {
+  await kv.set(refreshRetryKey(oldRefreshToken), seal(oldRefreshToken, tokens), { ex: REFRESH_REUSE_GRACE_SEC });
+}
 
 /**
- * Redeem a refresh token (rotation). "retry" = the same token again within a
- * few seconds (a client retry: refused, connection kept). "reused" = an old
- * rotated token much later (theft signal: the connection is revoked).
+ * Redeem a refresh token (rotation). { retry } = the same token again within
+ * a few seconds: the pair it already got. "retry" = a retry whose pair isn't
+ * available (refused, connection kept). "reused" = an old rotated token later
+ * on (theft signal: the connection is revoked).
  */
 export async function takeRefreshToken(token: unknown): Promise<RefreshResult> {
   if (typeof token !== "string" || !TOKEN_RE.test(token)) return null;
@@ -254,7 +303,13 @@ export async function takeRefreshToken(token: unknown): Promise<RefreshResult> {
   }
   const used = await kv.get<{ grantId: string; usedAtMs: number }>(refreshUsedKey(token));
   if (used && typeof used.grantId === "string") {
-    if (typeof used.usedAtMs === "number" && nowMs() - used.usedAtMs < REFRESH_REUSE_GRACE_SEC * 1000) return "retry";
+    if (typeof used.usedAtMs === "number" && nowMs() - used.usedAtMs < REFRESH_REUSE_GRACE_SEC * 1000) {
+      const blob = await kv.get<string>(refreshRetryKey(token));
+      const pair = typeof blob === "string" ? unseal(token, blob) : null;
+      // Only while the grant is still live: a revoke in between wins.
+      if (pair && (await getLiveGrant(used.grantId))) return { retry: pair };
+      return "retry";
+    }
     await revokeGrant(used.grantId);
     return "reused";
   }

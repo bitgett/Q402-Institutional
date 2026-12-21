@@ -11,6 +11,7 @@ import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { getGrant, listGrants, revokeGrant } from "@/app/lib/oauth/store";
 import { isOwner, resolveOwner } from "@/app/lib/oauth/account";
 import { ipBucket } from "@/app/lib/oauth/validate";
+import { rl } from "@/app/lib/oauth/config";
 import { escapeHtml } from "@/app/lib/oauth/util";
 import { htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
 
@@ -25,7 +26,7 @@ function signInPage(): NextResponse {
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 export async function GET(req: NextRequest) {
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-connections", 60, 600))) {
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("connections"), 60, 600))) {
     return htmlPage(429, "Too many requests", "<h1>Too many requests</h1>");
   }
   const owner = await resolveOwner(await getSession(req));

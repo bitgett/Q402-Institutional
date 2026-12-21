@@ -14,7 +14,7 @@
  */
 import { NextRequest } from "next/server";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
-import { MCP_RESOURCE, OAUTH_SCOPE } from "@/app/lib/oauth/config";
+import { MCP_RESOURCE, OAUTH_SCOPE, rl } from "@/app/lib/oauth/config";
 import {
   createGrant,
   getClient,
@@ -25,12 +25,12 @@ import {
   revokeIfCodeReplayed,
   takeCode,
   takeRefreshToken,
-  touchClient,
+  rememberRotation,
   type IssuedTokens,
 } from "@/app/lib/oauth/store";
 import { liveKeysFor } from "@/app/lib/oauth/account";
 import { clientDisplay, ipBucket, isValidCodeVerifier } from "@/app/lib/oauth/validate";
-import { pkceS256, safeEqual } from "@/app/lib/oauth/util";
+import { pkceS256, safeEqual, sha256Hex } from "@/app/lib/oauth/util";
 import { oauthError, oauthJson, preflight, rateLimited } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
@@ -63,13 +63,15 @@ function tokenResponse(t: IssuedTokens) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-token-ip", 600, 600))) return rateLimited();
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("token-ip"), 6000, 600))) return rateLimited();
   const p = await readForm(req);
   if (!p) return oauthError("invalid_request", "Use application/x-www-form-urlencoded");
 
   const grantType = p.get("grant_type");
   const clientId = p.get("client_id");
-  if (clientId && !(await rateLimit(clientId.slice(0, 64), "oauth-token-client", 60, 600))) return rateLimited();
+  if (clientId && !(await rateLimit(`${sha256Hex(clientId).slice(0, 32)}|${ipBucket(getClientIP(req))}`, rl("token-client"), 60, 600))) {
+    return rateLimited();
+  }
   const resource = p.get("resource");
   if (resource !== null && resource !== MCP_RESOURCE) return oauthError("invalid_target", "unknown resource");
 
@@ -103,7 +105,6 @@ export async function POST(req: NextRequest) {
       return oauthError("server_error", "Could not save the connection, try again", 500);
     }
     await markCodeUsed(rawCode as string, grant.grantId);
-    await touchClient(clientId);
     const tokens = await issueTokens(
       { grantId: grant.grantId, owner: code.owner, clientId, scope: code.scope, resource: code.resource },
       grant,
@@ -114,7 +115,9 @@ export async function POST(req: NextRequest) {
 
   if (grantType === "refresh_token") {
     if (!clientId) return oauthError("invalid_request", "client_id is required");
-    const rec = await takeRefreshToken(p.get("refresh_token"));
+    const presented = p.get("refresh_token");
+    const rec = await takeRefreshToken(presented);
+    if (rec && typeof rec === "object" && "retry" in rec) return tokenResponse(rec.retry);
     if (rec === "retry") return oauthError("invalid_grant", "Refresh token was just used; use the newest one");
     if (rec === "reused") return oauthError("invalid_grant", "Refresh token was already used; the connection has been revoked");
     if (!rec) return oauthError("invalid_grant", "Invalid or expired refresh token");
@@ -132,9 +135,9 @@ export async function POST(req: NextRequest) {
       await revokeGrant(grant.grantId);
       return oauthError("invalid_grant", "The account's API key changed; reconnect the app");
     }
-    await touchClient(clientId);
     const tokens = await issueTokens(rec, grant);
     if (!tokens) return oauthError("invalid_grant", "Connection has ended; reconnect the app");
+    await rememberRotation(presented as string, tokens);
     return tokenResponse(tokens);
   }
 

@@ -8,11 +8,12 @@ import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { grantForAnyToken, revokeGrant } from "@/app/lib/oauth/store";
 import { oauthJson, preflight, rateLimited } from "@/app/lib/oauth/http";
 import { ipBucket } from "@/app/lib/oauth/validate";
+import { rl } from "@/app/lib/oauth/config";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-revoke", 120, 600))) return rateLimited();
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("revoke"), 120, 600))) return rateLimited();
   const p = new URLSearchParams((await req.text()).slice(0, 4096));
   const rec = await grantForAnyToken(p.get("token"));
   const clientId = p.get("client_id");

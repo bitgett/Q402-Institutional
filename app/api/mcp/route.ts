@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleRemoteMcpRequest } from "@quackai/q402-mcp/remote";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
-import { MCP_RESOURCE, OAUTH_ISSUER } from "@/app/lib/oauth/config";
+import { MCP_RESOURCE, OAUTH_ISSUER, rl } from "@/app/lib/oauth/config";
 import { revokeGrant, verifyAccessToken } from "@/app/lib/oauth/store";
 import { liveKeysFor } from "@/app/lib/oauth/account";
 import { ipBucket } from "@/app/lib/oauth/validate";
@@ -51,7 +51,7 @@ function withCors(res: Response): Response {
 
 async function handle(req: NextRequest): Promise<Response> {
   // Generous per IP (claude.ai shares egress IPs across users); the real limit is per connection.
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "mcp-ip", 3000, 60))) {
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("mcp-ip"), 6000, 60))) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { ...CORS, "Retry-After": "60" } });
   }
 
@@ -62,7 +62,7 @@ async function handle(req: NextRequest): Promise<Response> {
   if (!access) return unauthorized("invalid_token");
   const { rec, grant } = access;
 
-  if (!(await rateLimit(grant.grantId, "mcp-grant", 120, 60))) {
+  if (!(await rateLimit(grant.grantId, rl("mcp-grant"), 120, 60))) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { ...CORS, "Retry-After": "60" } });
   }
 
@@ -90,7 +90,9 @@ async function handle(req: NextRequest): Promise<Response> {
   }
 
   const values: Record<string, string> = { Q402_ENABLE_REAL_PAYMENTS: "1" };
-  if (keys.paid) values.Q402_API_KEY = keys.paid;
+  // The paid key is the Multichain key; passing it as the legacy slot made the
+  // library pick the trial key for BNB/Base batches and memory calls (audit round 3).
+  if (keys.paid) values.Q402_MULTICHAIN_API_KEY = keys.paid;
   if (keys.trial) values.Q402_TRIAL_API_KEY = keys.trial;
 
   const res = await handleRemoteMcpRequest(forward, {

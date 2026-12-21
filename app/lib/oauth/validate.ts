@@ -14,6 +14,13 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  */
 export const TRUSTED_HTTPS_HOSTS: ReadonlySet<string> = new Set(["claude.ai", "claude.com"]);
 
+/**
+ * The exact path on those hosts. Claude's docs: hosted Claude (web, Desktop,
+ * mobile, Cowork) registers exactly https://claude.ai/api/mcp/auth_callback.
+ * Any other page on the host could leak the code (audit round 3, M4).
+ */
+export const CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback";
+
 export function isLoopbackRedirect(u: URL): boolean {
   return u.protocol === "http:" && LOOPBACK_HOSTS.has(u.hostname);
 }
@@ -36,9 +43,13 @@ export function redirectUriError(raw: unknown): string | null {
   if (u.hash || raw.includes("#")) return "redirect_uri must not contain a fragment";
   if (u.username || u.password) return "redirect_uri must not contain credentials";
   if (u.protocol === "https:") {
-    return TRUSTED_HTTPS_HOSTS.has(u.hostname) && (u.port === "" || u.port === "443")
-      ? null
-      : "redirect_uri host is not allowed (supported: Claude, or http://localhost for apps on your computer)";
+    if (!TRUSTED_HTTPS_HOSTS.has(u.hostname) || !(u.port === "" || u.port === "443")) {
+      return "redirect_uri host is not allowed (supported: Claude, or http://localhost for apps on your computer)";
+    }
+    if (u.pathname !== CLAUDE_CALLBACK_PATH || u.search || raw.includes("?")) {
+      return `redirect_uri on ${u.hostname} must be exactly https://${u.hostname}${CLAUDE_CALLBACK_PATH}`;
+    }
+    return null;
   }
   if (isLoopbackRedirect(u)) return null;
   return "redirect_uri must use https on a supported host, or http on localhost";
@@ -74,7 +85,7 @@ export function clientDisplay(redirectUri: string, claimedName: string): { title
   if (u.protocol === "https:" && TRUSTED_HTTPS_HOSTS.has(u.hostname)) {
     return { title: "Claude", detail: `Returns to ${u.hostname}` };
   }
-  return { title: "An app on this computer", detail: `It calls itself "${claimedName}" and returns to ${u.host}` };
+  return { title: "An app on this computer", detail: `Returns to ${u.host}. It calls itself: ${claimedName}` };
 }
 
 export interface ClientMetadataInput {
@@ -104,7 +115,9 @@ export function parseClientMetadata(body: unknown): ClientMetadataInput | string
 
   let name = typeof b.client_name === "string" ? b.client_name : "MCP client";
   // Display-only, but keep it short and free of control / bidi characters.
-  name = name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+  name = name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+  // No quotes: the name sits inside a sentence on the consent screen.
+  name = name.replace(/["'`\u2018-\u201f\u00ab\u00bb]/g, "").trim();
   if (!name) name = "MCP client";
   if (name.length > 60) name = name.slice(0, 60);
 

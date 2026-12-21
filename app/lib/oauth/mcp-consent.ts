@@ -11,22 +11,49 @@
  */
 import { kv } from "@vercel/kv";
 import type { RemoteConsentBackend, RemoteConsentRecord } from "@quackai/q402-mcp/remote";
-import { KV_NS, OAUTH_ISSUER } from "./config";
-import { randomToken } from "./util";
+import { rateLimit } from "@/app/lib/ratelimit";
+import { KV_NS, OAUTH_ISSUER, rl } from "./config";
+import { randomToken, sha256Hex } from "./util";
 
 const recKey = (grantId: string, t: string) => `${KV_NS}:mcp_consent:${grantId}:${t}`;
 const usedKey = (grantId: string, t: string) => `${KV_NS}:mcp_consent_used:${grantId}:${t}`;
 const approvalKey = (id: string) => `${KV_NS}:mcp_approval:${id}`;
+
+/** Largest intent we store and show; the library refuses bigger ones too. */
+export const MAX_INTENT_CHARS = 16_384;
+/** New approval links per connection per 10 minutes (bounds KV use). */
+const APPROVALS_PER_WINDOW = 30;
 
 export interface ApprovalHandle {
   grantId: string;
   token: string;
 }
 
+/**
+ * The stored intent is what the page shows, and its hash is what the confirm
+ * call is checked against. They must be the same text, or the page could show
+ * one thing while another runs (audit round 3).
+ */
+export function intentIsIntact(record: Pick<RemoteConsentRecord, "intent" | "intentHash"> | null | undefined): record is RemoteConsentRecord & { intent: string } {
+  return (
+    !!record &&
+    typeof record.intent === "string" &&
+    record.intent.length > 0 &&
+    record.intent.length <= MAX_INTENT_CHARS &&
+    typeof record.intentHash === "string" &&
+    record.intentHash.toLowerCase() === "0x" + sha256Hex(record.intent)
+  );
+}
+
 export function consentBackendFor(grantId: string): RemoteConsentBackend {
   return {
     requireApproval: true,
     async put(token, record, ttlSec) {
+      // Fail closed (the tool then sends nothing): unreadable intents never get a link.
+      if (!intentIsIntact(record)) throw new Error("intent missing, too large or not matching its hash");
+      if (!(await rateLimit(grantId, rl("approval-new"), APPROVALS_PER_WINDOW, 600))) {
+        throw new Error("too many pending approvals for this connection");
+      }
       const approvalId = "ap_" + randomToken(16);
       const approvalUrl = `${OAUTH_ISSUER}/oauth/approve/${approvalId}`;
       await kv.set(approvalKey(approvalId), { grantId, token } satisfies ApprovalHandle, { ex: ttlSec });

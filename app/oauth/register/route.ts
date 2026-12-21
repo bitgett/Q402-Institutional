@@ -5,6 +5,7 @@
  */
 import { NextRequest } from "next/server";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
+import { rl } from "@/app/lib/oauth/config";
 import { registerClient } from "@/app/lib/oauth/store";
 import { ipBucket, parseClientMetadata } from "@/app/lib/oauth/validate";
 import { oauthError, oauthJson, preflight, rateLimited } from "@/app/lib/oauth/http";
@@ -12,9 +13,9 @@ import { oauthError, oauthJson, preflight, rateLimited } from "@/app/lib/oauth/h
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  // Per /64 for IPv6, plus a global ceiling so rotating IPs can't flood KV.
-  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-register", 60, 3600))) return rateLimited();
-  if (!(await rateLimit("global", "oauth-register-global", 2000, 3600))) return rateLimited();
+  // Registration stores nothing (the client_id carries its metadata), so it
+  // can't flood KV. Claude registers from shared server IPs: keep this high.
+  if (!(await rateLimit(ipBucket(getClientIP(req)), rl("register"), 1200, 3600))) return rateLimited();
   const raw = await req.text();
   if (raw.length > 8192) return oauthError("invalid_client_metadata", "Body too large");
   let body: unknown;

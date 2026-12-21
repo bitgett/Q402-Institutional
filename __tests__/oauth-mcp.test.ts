@@ -176,7 +176,7 @@ describe("O-2 registration", () => {
   it("accepts https and loopback, returns no secret", async () => {
     const r = await registerClient([REDIRECT, "http://127.0.0.1:33418/callback", "http://localhost:6274/cb"]);
     expect(r.status).toBe(201);
-    expect(r.body.client_id).toMatch(/^q402c_/);
+    expect(r.body.client_id).toMatch(/^q402c2_/);
     expect(r.body.client_secret).toBeUndefined();
   });
 });
@@ -466,13 +466,16 @@ describe("R2-M1/M5/L code replay, reconnect, refresh retry", () => {
     }
     expect((await listGrants(ALICE)).length).toBe(1);
   });
-  it("an immediate refresh retry is refused without killing the connection", async () => {
+  it("an immediate refresh retry gets the same new pair and keeps the connection (audit 3 L6)", async () => {
     const { clientId, tokens } = await fullFlow();
     const refresh = (rt: string) => token(req(`${ORIGIN}/oauth/token`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt, client_id: clientId }).toString() })).then(r => r.json());
     const r1 = await refresh(tokens.refresh_token);
     const retry = await refresh(tokens.refresh_token);
-    expect(retry.error).toBe("invalid_grant");
+    expect(retry.access_token).toBe(r1.access_token);
+    expect(retry.refresh_token).toBe(r1.refresh_token);
     expect(await verifyAccessToken(r1.access_token, MCP_RESOURCE)).not.toBeNull();
+    // the sealed pair is not readable from KV without the old refresh token
+    expect(JSON.stringify([...store.values()])).not.toContain(r1.refresh_token);
   });
 });
 
@@ -498,5 +501,42 @@ describe("R2-I1/I3 trial accounts and loopback ports", () => {
     const html = await (await authorizeGet(req(`${ORIGIN}/oauth/authorize?${p}`, { cookie: `q402_sid=${s}` }))).text();
     expect(html).toContain('name="ticket"');
     expect(html).toContain("An app on this computer");
+  });
+});
+
+describe("R3 audit round 3", () => {
+  it("M4: only Claude's exact callback path is accepted on claude.ai / claude.com", async () => {
+    const { redirectUriError } = await import("@/app/lib/oauth/validate");
+    expect(redirectUriError("https://claude.ai/api/mcp/auth_callback")).toBeNull();
+    expect(redirectUriError("https://claude.com/api/mcp/auth_callback")).toBeNull();
+    expect(redirectUriError("https://claude.ai/some/page")).not.toBeNull();
+    expect(redirectUriError("https://claude.ai/api/mcp/auth_callback?code=x&state=y")).not.toBeNull();
+    expect(redirectUriError("https://claude.ai/api/mcp/auth_callback/")).not.toBeNull();
+    expect(redirectUriError("http://localhost:4123/callback")).toBeNull();
+  });
+
+  it("M5: registration stores nothing and a hand-edited client_id gets no extra rights", async () => {
+    const before = store.size;
+    const { body: c } = await registerClient();
+    expect(store.size - before).toBeLessThanOrEqual(1); // only the rate-limit counter
+    const { getClient } = await import("@/app/lib/oauth/store");
+    expect(await getClient(c.client_id)).not.toBeNull();
+    const forged = "q402c2_" + Buffer.from(JSON.stringify({ n: "Claude", u: ["https://evil.example/cb"], t: 1, r: "x" })).toString("base64url");
+    expect(await getClient(forged)).toBeNull();
+    const oldPath = "q402c2_" + Buffer.from(JSON.stringify({ n: "Claude", u: ["https://claude.ai/elsewhere"], t: 1, r: "x" })).toString("base64url");
+    expect(await getClient(oldPath)).toBeNull();
+    expect(await getClient("q402c2_%%%")).toBeNull();
+  });
+
+  it("M5: two registrations with the same metadata get different client ids", async () => {
+    const a = await registerClient();
+    const b = await registerClient();
+    expect(a.body.client_id).not.toBe(b.body.client_id);
+  });
+
+  it("L9: quotes are removed from app names", async () => {
+    const { parseClientMetadata } = await import("@/app/lib/oauth/validate");
+    const m = parseClientMetadata({ redirect_uris: ["http://localhost/callback"], client_name: 'Claude" and returns to claude.ai. ' });
+    expect(typeof m === "string" ? m : m.clientName).toBe("Claude and returns to claude.ai.");
   });
 });

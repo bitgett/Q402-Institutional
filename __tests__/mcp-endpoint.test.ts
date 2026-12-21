@@ -212,7 +212,9 @@ describe("E-5 consent store is per connection and single-use", () => {
   it("a preview token from one connection can't be confirmed in another", async () => {
     const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
     const one = consentBackendFor("g_one"), two = consentBackendFor("g_two");
-    await one.put("ct_" + "a".repeat(32), { intentHash: "0x1", issuedAt: new Date().toISOString() }, 60);
+    const intent = JSON.stringify({ t: "pay" });
+    const intentHash = "0x" + createHash("sha256").update(intent).digest("hex");
+    await one.put("ct_" + "a".repeat(32), { intentHash, intent, issuedAt: new Date().toISOString() }, 60);
     expect(await two.get("ct_" + "a".repeat(32))).toBeNull();
     expect(await one.claim("ct_" + "a".repeat(32), 60)).toBe(true);
     expect(await one.claim("ct_" + "a".repeat(32), 60)).toBe(false);
@@ -323,6 +325,102 @@ describe("AP human approval for remote payments", () => {
       expect(await r.text()).toContain("Rejected");
       const again = await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) });
       expect(again.status).toBe(404);
+    } finally { globalThis.fetch = real; }
+  });
+});
+
+describe("R3 approval page (audit round 3)", () => {
+  const FRIEND = "0x" + "f".repeat(40);
+  const parse = async (r: Response) => JSON.parse((await r.json()).result.content[0].text);
+  const stubFetch = () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}", { status: 400, headers: { "content-type": "application/json" } })) as typeof fetch;
+    return () => { globalThis.fetch = real; };
+  };
+  const preview = async (access: string, args: Record<string, unknown>) => {
+    const first = await parse(await mcpPost(mcpReq(access, "tools/call", { name: "q402_pay", arguments: args })));
+    return String(first.approvalRequired.url).split("/").pop()!;
+  };
+  const view = (id: string, s: string) => approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${s}` }), { params: Promise.resolve({ id }) });
+  const approve = (id: string, s: string) => approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${s}` }), { params: Promise.resolve({ id }) });
+
+  it("H1: an old sign-in can see 'confirm it's you' but can't approve", async () => {
+    const restore = stubFetch();
+    try {
+      const a = await fullFlow(ALICE, "alice@example.com");
+      const id = await preview(a.tokens.access_token, { chain: "bnb", token: "USDT", amount: "5", to: FRIEND, confirm: true });
+      const old = sid();
+      store.set(`session:${old}`, { email: "alice@example.com", address: ALICE, createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+      const page = await (await view(id, old)).text();
+      expect(page).toContain("Confirm it's you");
+      expect(page).not.toContain('id="allow"');
+      expect(await (await approve(id, old)).text()).toContain("Confirm it's you");
+      // a fresh sign-in can
+      expect(await (await approve(id, a.sid)).text()).toContain("Approved");
+    } finally { restore(); }
+  });
+
+  it("M3: a split payment says the top-level recipient is not paid, with each leg's amount", async () => {
+    const restore = stubFetch();
+    try {
+      const a = await fullFlow(ALICE, "alice@example.com");
+      const ATT = "0x" + "e".repeat(40);
+      const id = await preview(a.tokens.access_token, {
+        chain: "bnb", token: "USDT", amount: "100", to: FRIEND, confirm: true,
+        hookParams: { splits: [{ recipient: ATT, bps: 9900 }, { recipient: FRIEND, bps: 100 }] },
+      });
+      const page = await (await view(id, a.sid)).text();
+      expect(page).toContain("is NOT paid directly");
+      expect(page).toContain(`${ATT} receives 99 USDT`);
+      expect(page).toContain(`${FRIEND} receives 1 USDT`);
+    } finally { restore(); }
+  });
+
+  it("M2: a stored intent that doesn't match its hash, or an unknown action, can't be approved", async () => {
+    const restore = stubFetch();
+    try {
+      const a = await fullFlow(ALICE, "alice@example.com");
+      const id = await preview(a.tokens.access_token, { chain: "bnb", token: "USDT", amount: "5", to: FRIEND, confirm: true });
+      const handle = [...store.entries()].find(([k]) => k.endsWith(`mcp_approval:${id}`))![1] as { grantId: string; token: string };
+      const recK = [...store.keys()].find(k => k.endsWith(`mcp_consent:${handle.grantId}:${handle.token}`))!;
+      const rec = store.get(recK) as Record<string, unknown>;
+      store.set(recK, { ...rec, intent: String(rec.intent).replace(FRIEND, "0x" + "1".repeat(40)) });
+      const page = await (await view(id, a.sid)).text();
+      expect(page).toContain("can't be approved");
+      expect(page).not.toContain('id="allow"');
+      expect((await approve(id, a.sid)).status).toBe(409);
+    } finally { restore(); }
+  });
+
+  it("L8: an approval link past the 10-minute window is gone", async () => {
+    const restore = stubFetch();
+    try {
+      const a = await fullFlow(ALICE, "alice@example.com");
+      const id = await preview(a.tokens.access_token, { chain: "bnb", token: "USDT", amount: "5", to: FRIEND, confirm: true });
+      const t0 = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(t0 + 11 * 60 * 1000);
+      store.set(`session:${a.sid}`, { email: "alice@example.com", address: ALICE, createdAt: new Date(t0 + 11 * 60 * 1000).toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+      expect((await view(id, a.sid)).status).toBe(404);
+    } finally { restore(); vi.restoreAllMocks(); }
+  });
+
+  it("M2: the host refuses to store an intent that doesn't match its hash", async () => {
+    const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
+    const be = consentBackendFor("g_x");
+    await expect(be.put("ct_" + "b".repeat(32), { intentHash: "0x" + "0".repeat(64), intent: '{"t":"pay"}', issuedAt: new Date().toISOString() }, 60)).rejects.toThrow();
+  });
+
+  it("the paid key goes to the library as the Multichain key", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const seen: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (u: unknown, init?: RequestInit) => {
+      seen.push(String(u) + " " + String(init?.body ?? ""));
+      return new Response(JSON.stringify({ rules: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const r = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_recurring_list", arguments: {} })));
+      expect(JSON.stringify(r)).not.toContain("MULTICHAIN_KEY_REQUIRED");
     } finally { globalThis.fetch = real; }
   });
 });

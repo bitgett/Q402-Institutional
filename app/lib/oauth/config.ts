@@ -17,11 +17,15 @@ export const MCP_RESOURCE = `${OAUTH_ISSUER}/api/mcp`;
 export const OAUTH_SCOPE = "q402";
 
 /**
- * KV namespace. Preview deployments get their own, so a token minted on a
- * preview (which may share the production KV) never works on production.
+ * KV namespace. Only a Vercel production deployment uses "oauth"; previews
+ * and local dev (which may share the production KV) get their own, so a token
+ * minted there never works on production (audit round 3).
  */
 const VERCEL_ENV = process.env.VERCEL_ENV;
-export const KV_NS = !VERCEL_ENV || VERCEL_ENV === "production" ? "oauth" : `oauth-${VERCEL_ENV}`;
+export const KV_NS = VERCEL_ENV === "production" ? "oauth" : `oauth-${VERCEL_ENV || "local"}`;
+
+/** Rate-limit bucket name, namespaced like every other OAuth key. */
+export const rl = (name: string) => `${KV_NS}-${name}`;
 
 /** One-time authorization code lifetime. */
 export const CODE_TTL_SEC = 60;
@@ -33,10 +37,6 @@ export const REFRESH_TTL_SEC = 30 * 24 * 60 * 60;
 export const GRANT_MAX_AGE_SEC = 90 * 24 * 60 * 60;
 /** How long a rendered consent screen stays valid. */
 export const CONSENT_TICKET_TTL_SEC = 10 * 60;
-/** A registered client lives a day until it first completes a token exchange... */
-export const CLIENT_PENDING_TTL_SEC = 24 * 60 * 60;
-/** ...then 180 days, extended on every exchange / refresh. */
-export const CLIENT_TTL_SEC = 180 * 24 * 60 * 60;
 /** Cookie that carries the consent URL across the sign-in round trip. */
 export const RETURN_COOKIE = "q402_oauth_return";
 export const RETURN_COOKIE_TTL_SEC = 15 * 60;
@@ -46,3 +46,5 @@ export const FRESH_LOGIN_SEC = 15 * 60;
 export const MAX_GRANTS_PER_OWNER = 20;
 /** A rotated refresh token presented again within this window is treated as a retry, not theft. */
 export const REFRESH_REUSE_GRACE_SEC = 30;
+/** How long an approval link works; matches the library's approval window. */
+export const APPROVAL_WINDOW_SEC = 10 * 60;
