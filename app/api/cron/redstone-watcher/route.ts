@@ -57,7 +57,8 @@ import {
   internalBaseUrl,
   isRelayConnectPhaseError,
 } from "@/app/lib/agentic-wallet-sign";
-import { runHooks } from "@/app/lib/hooks";
+import { runHooks, getWalletHookConfig, canonicalHookConfig } from "@/app/lib/hooks";
+import { keccak256, toUtf8Bytes } from "ethers";
 import { redstoneEnabled, redstonePrice } from "@/app/lib/redstone";
 import {
   pullDueTriggers,
@@ -191,6 +192,7 @@ async function processOneTrigger(
   //     OFAC). On the unattended cron a deny OR require_approval terminates the
   //     trigger (no human to approve in-band) — same posture as recurring.
   //     Nothing reserved yet, so no refund needed on this path.
+  const hookConfig = await getWalletHookConfig(t.walletId);
   const auth = await runHooks("beforeAuthorize", {
     lifecycle: "beforeAuthorize",
     owner: t.ownerAddr,
@@ -202,6 +204,7 @@ async function processOneTrigger(
     amountUsd: amt,
     source: "redstone-trigger",
     params: undefined,
+    walletHookConfig: hookConfig,
   });
   if (auth.outcome.action === "deny" || auth.outcome.action === "require_approval") {
     const { code, reason } = auth.outcome;
@@ -328,6 +331,7 @@ async function processOneTrigger(
   // 3h. beforeSettle hooks (ReputationGate, ConditionalOracle) — last gate before
   //     signature + relay. A deny/require_approval here is pre-broadcast → clean
   //     transient retry (release lock + refund).
+  const ruleCheckedAt = new Date().toISOString();
   let broadcastAttempted = false;
   try {
     const settleHook = await runHooks("beforeSettle", {
@@ -341,6 +345,7 @@ async function processOneTrigger(
       amountUsd: amt,
       source: "redstone-trigger",
       params: undefined,
+      walletHookConfig: hookConfig,
     });
     if (settleHook.outcome.action === "deny" || settleHook.outcome.action === "require_approval") {
       const reason = `${settleHook.outcome.code}: ${settleHook.outcome.reason}`;
@@ -350,6 +355,12 @@ async function processOneTrigger(
       await releaseWcLock();
       return { ...base, value, outcome: "skipped-hook-denied", error: reason };
     }
+
+    const ruleCheckCtx = hookConfig !== null ? {
+      ruleCheckVersion: keccak256(toUtf8Bytes(canonicalHookConfig(hookConfig))),
+      ruleCheckedAt,
+      ruleCheckResult: "allow" as const,
+    } : {};
 
     const pk = decryptPrivateKey(wallet);
     const signed = await signAgenticPayment({
@@ -367,6 +378,7 @@ async function processOneTrigger(
       source: "redstone-trigger",
       ruleId: t.id,
       internalTrustToken: process.env.CRON_SECRET,
+      ...ruleCheckCtx,
     });
     const body = (await resp.json().catch(() => null)) as { txHash?: string; error?: string } | null;
     if (!resp.ok || !body || typeof body.txHash !== "string") {

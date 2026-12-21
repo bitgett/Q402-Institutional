@@ -66,7 +66,7 @@ import {
   type AgenticChainKey,
   type AgenticToken,
 } from "@/app/lib/agentic-wallet-sign";
-import { runHooks } from "@/app/lib/hooks";
+import { runHooks, getWalletHookConfig, canonicalHookConfig } from "@/app/lib/hooks";
 import { isTrialChainAllowed } from "@/app/lib/trial-guards";
 import type { Address, Hex } from "viem";
 
@@ -359,6 +359,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // denies the WHOLE batch (we don't partial-settle a batch that contains
   // a blocked address). Runs before the idempotency claim / daily charge.
   // No-op when no beforeAuthorize hooks apply.
+  const hookConfig = await getWalletHookConfig(walletId);
   for (const r of rows) {
     const auth = await runHooks("beforeAuthorize", {
       lifecycle: "beforeAuthorize",
@@ -373,6 +374,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // Batch has no per-payment hook params surface in v1; stored
       // per-wallet config (e.g. ComplianceGate's global list) applies.
       params: undefined,
+      walletHookConfig: hookConfig,
     });
     if (auth.outcome.action === "deny" || auth.outcome.action === "require_approval") {
       // A batch recipient is blocked OR needs approval — the whole batch
@@ -670,6 +672,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // daily-cap refund of unsettled rows, and idempotency/durable markers
       // all flow from `ok:false` rows unchanged. Batch carries no per-payment
       // hook params (params:undefined), so stored per-wallet config applies.
+      const rowCheckedAt = new Date().toISOString();
       const settleHook = await runHooks("beforeSettle", {
         lifecycle: "beforeSettle",
         owner,
@@ -681,6 +684,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         amountUsd: Number(row.amount) * usdPerToken,
         source: "batch",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (settleHook.outcome.action !== "allow") {
         // Anything other than a clean allow means this row must NOT settle as
@@ -698,6 +702,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             : settleHook.outcome.code;
         return { to: row.to, amount: row.amount, ok: false, error: code };
       }
+      const ruleCheckCtx = hookConfig !== null ? {
+        ruleCheckVersion: ethers.keccak256(ethers.toUtf8Bytes(canonicalHookConfig(hookConfig))),
+        ruleCheckedAt: rowCheckedAt,
+        ruleCheckResult: "allow" as const,
+      } : {};
       const signed = await signAgenticPayment({
         privateKey: pk as Hex,
         expectedOwner: walletAddress,
@@ -713,6 +722,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const resp = await submitToRelay(baseUrl, apiKey, signed, {
         source: "batch",
         internalTrustToken: process.env.CRON_SECRET,
+        ...ruleCheckCtx,
       });
       const data = await resp.json().catch(() => null);
       if (resp.ok && data && typeof data === "object" && "txHash" in data) {

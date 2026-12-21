@@ -2003,7 +2003,7 @@ export default function LandingBody() {
             index="04" kicker="Trust & security"
             sub="On payments the user signs; Agent Wallets use an encrypted managed key for autonomous agents."
           >
-            Bounded by the contract, not our word.
+            Checked before every payment. Verifiable after.
           </Shead>
 
           <div className="lb-trust" data-reveal>

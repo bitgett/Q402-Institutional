@@ -113,6 +113,9 @@ export interface HookContext {
   amountUsd: number;
   source: PaymentSource;
   params?: HookParams;
+  /** Per-wallet hook config passed once by the route so hooks don't re-read KV.
+   *  Absent/undefined = hook falls back to getWalletHookConfig(ctx.walletId). */
+  walletHookConfig?: WalletHookConfig | null;
   /** afterSettle only — the confirmed settlement tx hash. */
   txHash?: string;
   /** afterSettle only — CCIP messageId for bridge settlements. */

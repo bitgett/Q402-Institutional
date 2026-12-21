@@ -546,6 +546,9 @@ export interface InternalRelayMeta {
   /** CRON_SECRET value. Caller is responsible for fetching from env;
    *  passing it here keeps the relay-side trust check single-source. */
   internalTrustToken?: string;
+  ruleCheckVersion?: string;
+  ruleCheckedAt?:    string;
+  ruleCheckResult?:  "allow" | "require_approval" | "split";
 }
 
 export async function submitToRelay(
@@ -587,6 +590,9 @@ export async function submitToRelay(
       ...(isX402 ? {} : { authorization: signed.authorization }),
       ...(meta?.source ? { source: meta.source } : {}),
       ...(meta?.ruleId ? { ruleId: meta.ruleId } : {}),
+      ...(meta?.ruleCheckVersion ? { ruleCheckVersion: meta.ruleCheckVersion } : {}),
+      ...(meta?.ruleCheckedAt    ? { ruleCheckedAt:    meta.ruleCheckedAt    } : {}),
+      ...(meta?.ruleCheckResult  ? { ruleCheckResult:  meta.ruleCheckResult  } : {}),
     }),
   });
 }

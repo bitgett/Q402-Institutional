@@ -51,7 +51,7 @@ import {
   submitToRelay,
   internalBaseUrl,
 } from "@/app/lib/agentic-wallet-sign";
-import { runHooks, canonicalJson, type HookParams } from "@/app/lib/hooks";
+import { runHooks, canonicalJson, getWalletHookConfig, canonicalHookConfig, type HookParams } from "@/app/lib/hooks";
 import type { Address, Hex } from "viem";
 
 export const runtime = "nodejs";
@@ -493,6 +493,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // ComplianceGate (OFAC screening) lives here so a sanctioned recipient
   // is rejected outright, consuming no reservation. A deny short-circuits
   // before we touch KV claims. No-op when no beforeAuthorize hooks apply.
+  const hookConfig = await getWalletHookConfig(walletId);
   const authHook = await runHooks("beforeAuthorize", {
     lifecycle: "beforeAuthorize",
     owner,
@@ -504,6 +505,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     amountUsd,
     source: "send",
     params: trustedHookParams,
+    walletHookConfig: hookConfig,
   });
   if (authHook.outcome.action === "deny") {
     const { code, reason, status, meta } = authHook.outcome;
@@ -538,6 +540,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       amountUsd,
       source: "send",
       params: trustedHookParams,
+      walletHookConfig: hookConfig,
     });
     if (settleGate.outcome.action === "deny") {
       const { code, reason, status, meta } = settleGate.outcome;
@@ -872,6 +875,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // any other gate-failure path does. The dispatcher is a no-op when no
   // hooks are enabled for this wallet (the common case), so this adds a
   // single cached KV read on the hot path.
+  const ruleCheckedAt = new Date().toISOString();
   const hookResult = await runHooks("beforeSettle", {
     lifecycle: "beforeSettle",
     owner,
@@ -883,6 +887,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     amountUsd: numAmount,
     source: "send",
     params: trustedHookParams,
+    walletHookConfig: hookConfig,
   });
   if (hookResult.outcome.action === "deny") {
     await refundAndRelease();
@@ -904,6 +909,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       { status: status ?? 202 },
     );
   }
+
+  const ruleCheckCtx = hookConfig !== null ? {
+    ruleCheckVersion: ethers.keccak256(ethers.toUtf8Bytes(canonicalHookConfig(hookConfig))),
+    ruleCheckedAt,
+    ruleCheckResult: hookResult.outcome.action as "allow" | "require_approval" | "split",
+  } : {};
 
   // ── MultiPayeeSplit (#3) fan-out ───────────────────────────────────────
   // A `split` outcome replaces the single settlement with N legs. This is
@@ -936,6 +947,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         amountUsd: Number(leg.amount) * usdPerToken,
         source: "send",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (legAuth.outcome.action === "deny" || legAuth.outcome.action === "require_approval") {
         // A split leg is blocked OR needs approval — hold the WHOLE
@@ -977,6 +989,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         amountUsd: Number(leg.amount) * usdPerToken,
         source: "send",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (legSettle.outcome.action === "deny" || legSettle.outcome.action === "require_approval") {
         await refundAndRelease();
@@ -1025,6 +1038,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         legResp = await submitToRelay(internalBaseUrl(), apiKey, signedLeg, {
           source: "send",
           internalTrustToken: process.env.CRON_SECRET,
+          ...ruleCheckCtx,
         });
       } catch (e) {
         // Relay THREW for this leg — same uncertain double-submit risk
@@ -1174,6 +1188,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     relayResponse = await submitToRelay(internalBaseUrl(), apiKey, signed, {
       source: relaySource,
       internalTrustToken: process.env.CRON_SECRET,
+      ...ruleCheckCtx,
     });
   } catch (e) {
     // Relay HTTP fetch threw. The relay MAY have already broadcast the

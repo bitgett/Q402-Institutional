@@ -65,6 +65,11 @@ export interface Receipt {
   pqSignature?:     string;
   pqAlg?:           "ML-DSA-65";
   pqKeyId?:         string;
+  /** Hook-check context — present only when a hook check actually ran
+   *  (config non-null). Absent/undefined when no hooks are configured. */
+  ruleCheckVersion?: string;
+  ruleCheckedAt?:    string;
+  ruleCheckResult?:  "allow" | "require_approval" | "split";
 }
 
 export type ReceiptSignedFields = Pick<Receipt,
@@ -79,6 +84,9 @@ export type ReceiptSignedFields = Pick<Receipt,
   | "tokenAmountRaw"
   | "method"
   | "sandbox"
+  | "ruleCheckVersion"
+  | "ruleCheckedAt"
+  | "ruleCheckResult"
 >;
 
 // ─────────────────────────────────────────────────────────────────────────────

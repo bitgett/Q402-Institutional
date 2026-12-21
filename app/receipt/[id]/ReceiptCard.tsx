@@ -113,19 +113,25 @@ export default function ReceiptCard({ initialReceipt }: { initialReceipt: Receip
   }, [receipt.receiptId]);
 
   // ── Canonical fields for Verify
-  const signedFields: ReceiptSignedFields = useMemo(() => ({
-    receiptId:      receipt.receiptId,
-    createdAt:      receipt.createdAt,
-    txHash:         receipt.txHash,
-    chain:          receipt.chain,
-    payer:          receipt.payer,
-    recipient:      receipt.recipient,
-    token:          receipt.token,
-    tokenAmount:    receipt.tokenAmount,
-    tokenAmountRaw: receipt.tokenAmountRaw,
-    method:         receipt.method,
-    sandbox:        receipt.sandbox,
-  }), [receipt]);
+  const signedFields: ReceiptSignedFields = useMemo(() => {
+    const fields: ReceiptSignedFields = {
+      receiptId:      receipt.receiptId,
+      createdAt:      receipt.createdAt,
+      txHash:         receipt.txHash,
+      chain:          receipt.chain,
+      payer:          receipt.payer,
+      recipient:      receipt.recipient,
+      token:          receipt.token,
+      tokenAmount:    receipt.tokenAmount,
+      tokenAmountRaw: receipt.tokenAmountRaw,
+      method:         receipt.method,
+      sandbox:        receipt.sandbox,
+    };
+    if (receipt.ruleCheckVersion) fields.ruleCheckVersion = receipt.ruleCheckVersion;
+    if (receipt.ruleCheckedAt)    fields.ruleCheckedAt    = receipt.ruleCheckedAt;
+    if (receipt.ruleCheckResult)  fields.ruleCheckResult  = receipt.ruleCheckResult;
+    return fields;
+  }, [receipt]);
 
   // Receipts minted after co-signing became mandatory must carry it; a missing
   // co-signature on those is a failure, not "older receipt".

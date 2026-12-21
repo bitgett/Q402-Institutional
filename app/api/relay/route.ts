@@ -196,6 +196,9 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   // the cron routes themselves.
   let trustedSource: RelayedTxSource | undefined;
   let trustedRuleId: string | undefined;
+  let trustedRuleCheckVersion: string | undefined;
+  let trustedRuleCheckedAt: string | undefined;
+  let trustedRuleCheckResult: "allow" | "require_approval" | "split" | undefined;
   const internalTrust = req.headers.get("x-q402-internal-trust") ?? "";
   const cronSecretValue = process.env.CRON_SECRET ?? "";
   if (cronSecretValue.length > 0 && internalTrust.length === cronSecretValue.length) {
@@ -216,6 +219,18 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
       const rawRuleId = (body as { ruleId?: unknown }).ruleId;
       if (typeof rawRuleId === "string" && rawRuleId.length > 0 && rawRuleId.length <= 64) {
         trustedRuleId = rawRuleId;
+      }
+      const rawCheckVersion = (body as { ruleCheckVersion?: unknown }).ruleCheckVersion;
+      if (typeof rawCheckVersion === "string" && /^0x[0-9a-f]{64}$/.test(rawCheckVersion)) {
+        trustedRuleCheckVersion = rawCheckVersion;
+      }
+      const rawCheckedAt = (body as { ruleCheckedAt?: unknown }).ruleCheckedAt;
+      if (typeof rawCheckedAt === "string" && rawCheckedAt.length > 0 && rawCheckedAt.length <= 64) {
+        trustedRuleCheckedAt = rawCheckedAt;
+      }
+      const rawCheckResult = (body as { ruleCheckResult?: unknown }).ruleCheckResult;
+      if (rawCheckResult === "allow" || rawCheckResult === "require_approval" || rawCheckResult === "split") {
+        trustedRuleCheckResult = rawCheckResult;
       }
     }
   }
@@ -1084,7 +1099,7 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
   const blockNumberInt = typeof result.blockNumber === "bigint"
                            ? Number(result.blockNumber)
                            : result.blockNumber;
-  const receiptInput = {
+  const baseReceiptInput = {
     txHash:         result.txHash ?? "",
     blockNumber:    blockNumberInt,
     chain,
@@ -1105,6 +1120,12 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
       deliveryStatus: initialDeliveryStatus,
     },
   } as const;
+  const receiptInput = {
+    ...baseReceiptInput,
+    ...(trustedRuleCheckVersion ? { ruleCheckVersion: trustedRuleCheckVersion } : {}),
+    ...(trustedRuleCheckedAt    ? { ruleCheckedAt:    trustedRuleCheckedAt    } : {}),
+    ...(trustedRuleCheckResult  ? { ruleCheckResult:  trustedRuleCheckResult  } : {}),
+  };
 
   let receiptId:  string | null = null;
   let receiptUrl: string | null = null;

@@ -71,7 +71,8 @@ import {
   internalBaseUrl,
   isRelayConnectPhaseError,
 } from "@/app/lib/agentic-wallet-sign";
-import { runHooks } from "@/app/lib/hooks";
+import { runHooks, getWalletHookConfig, canonicalHookConfig } from "@/app/lib/hooks";
+import { keccak256, toUtf8Bytes } from "ethers";
 import {
   pullDueRules,
   markRulePending,
@@ -223,6 +224,8 @@ async function processOneRule(
     }
   }
 
+  const hookConfig = await getWalletHookConfig(rule.walletId);
+
   // 2a. Q402 Hooks — beforeAuthorize, screened per recipient
   //     (security audit FIX 2026-06-10). Runs BEFORE the daily-cap
   //     reservation (mirrors /send + /batch ordering: beforeAuthorize
@@ -266,6 +269,7 @@ async function processOneRule(
       // Recurring rules carry no per-payment hook params surface; only
       // the wallet's STORED hook config (SpendCapPolicy allowlist/window,
       // ComplianceGate's global OFAC list) applies.
+      walletHookConfig: hookConfig,
       params: undefined,
     });
     if (auth.outcome.action === "deny" || auth.outcome.action === "require_approval") {
@@ -523,6 +527,7 @@ async function processOneRule(
       // (transient retry path below releases the lock + refunds the full
       // reservation); on a partial it's recorded as a failed row and the
       // daily reservation reconciliation refunds the unsettled portion.
+      const rowCheckedAt = new Date().toISOString();
       const settleHook = await runHooks("beforeSettle", {
         lifecycle: "beforeSettle",
         owner: rule.ownerAddr,
@@ -534,6 +539,7 @@ async function processOneRule(
         amountUsd: Number(row.amount),
         source: "recurring",
         params: undefined,
+        walletHookConfig: hookConfig,
       });
       if (
         settleHook.outcome.action === "deny" ||
@@ -547,6 +553,11 @@ async function processOneRule(
         failedRows.push({ to: row.to, amount: row.amount, reason: errMsg, index: i });
         continue;
       }
+      const ruleCheckCtx = hookConfig !== null ? {
+        ruleCheckVersion: keccak256(toUtf8Bytes(canonicalHookConfig(hookConfig))),
+        ruleCheckedAt: rowCheckedAt,
+        ruleCheckResult: "allow" as const,
+      } : {};
       const pk = decryptPrivateKey(wallet);
       const signed = await signAgenticPayment({
         privateKey: pk as Hex,
@@ -569,6 +580,7 @@ async function processOneRule(
         source: "recurring",
         ruleId: rule.ruleId,
         internalTrustToken: process.env.CRON_SECRET,
+        ...ruleCheckCtx,
       });
       const respBody = (await resp.json().catch(() => null)) as { txHash?: string; error?: string } | null;
       if (!resp.ok || !respBody || typeof respBody.txHash !== "string") {
