@@ -174,7 +174,7 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                 <div className="text-[10px] uppercase tracking-[0.22em] text-yellow font-bold mb-2">
                   Connect
                 </div>
-                <h2 className="text-2xl font-bold mb-1.5">{forApp ? "Sign in to continue" : "Welcome to Q402"}</h2>
+                <h2 className="text-2xl font-bold mb-1.5" style={{ color: "#fff" }}>{forApp ? "Sign in to continue" : "Welcome to Q402"}</h2>
                 <p className="text-white/40 text-xs mb-5">
                   {forApp ? "Then you'll go back to the app you're connecting." : "Pick how you want to sign in."}
                 </p>
@@ -269,7 +269,7 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                 <div className="text-[10px] uppercase tracking-[0.2em] text-yellow font-bold mb-2">
                   Email sign-in
                 </div>
-                <h2 className="text-2xl font-bold mb-2">Sign in with email</h2>
+                <h2 className="text-2xl font-bold mb-2" style={{ color: "#fff" }}>Sign in with email</h2>
                 <p className="text-white/45 text-sm mb-6">
                   We&apos;ll email you a one-time sign-in link. The link expires
                   in 15 minutes and works once.
@@ -311,7 +311,7 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                 <div className="w-14 h-14 rounded-full bg-yellow/15 flex items-center justify-center mb-4">
                   <span className="text-yellow text-2xl">✓</span>
                 </div>
-                <h2 className="text-2xl font-bold mb-2">Check your inbox</h2>
+                <h2 className="text-2xl font-bold mb-2" style={{ color: "#fff" }}>Check your inbox</h2>
                 <p className="text-white/55 text-sm mb-5">
                   We sent a one-time sign-in link to{" "}
                   <span className="text-white font-medium">{email}</span>. The
