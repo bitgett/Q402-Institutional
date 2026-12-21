@@ -312,3 +312,70 @@ describe("pay route - expected terms (MCP audit L1)", () => {
     expect((store.get(payreqKey(id)) as PaymentRequest).status).toBe("open");
   });
 });
+
+describe("one payer until the outcome is known", () => {
+  const A = { payerApiKey: "q402_live_alice" }, B = { payerApiKey: "q402_live_bob" };
+  const paid = () => new Response(JSON.stringify({ txHash: "0xbeef", receiptId: "rct_y" }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const status = (s: number, body: unknown = { error: "x" }) => new Response(JSON.stringify(body), { status: s, headers: { "Content-Type": "application/json" } });
+  const setup = (letter: string, ...answers: Array<() => Response>) => {
+    const id = `req_${letter.repeat(24)}`;
+    store.set(payreqKey(id), openRequest(id));
+    const f = vi.fn(async (u: unknown) => {
+      if (!/agentic\/send|\/api\/relay/.test(String(u))) return status(200, {});
+      return (answers.shift() ?? paid)();
+    });
+    vi.stubGlobal("fetch", f);
+    return { id, sends: () => f.mock.calls.filter(c => /agentic\/send|\/api\/relay/.test(String(c[0]))).length };
+  };
+  const timeout = () => { throw new DOMException("timed out", "TimeoutError"); };
+
+  it.each([["no answer", timeout], ["an unclear 502", () => status(502, { status: "relay_unreachable_uncertain" })], ["still processing (202)", () => status(202, { pending: true })]])(
+    "after %s another payer is refused; the same payer may try again", async (_n, first) => {
+      const { id, sends } = setup("d", first as () => Response);
+      const r1 = await POST(payReq(A), payCtx(id));
+      expect(r1.status).toBeGreaterThanOrEqual(500);
+      const other = await POST(payReq(B), payCtx(id));
+      expect(other.status).toBe(409);
+      expect((await other.json()).code).toBe("PAYMENT_UNCONFIRMED");
+      expect((await POST(payReq({ ...A, walletId: "0x" + "9".repeat(40) }), payCtx(id))).status).toBe(409);
+      expect(sends()).toBe(1);
+      expect((await POST(payReq(A), payCtx(id))).status).toBe(200);
+      expect((store.get(payreqKey(id)) as PaymentRequest).status).toBe("paid");
+    });
+
+  it("a clear refusal (4xx) lets someone else pay, but not when an earlier try is still unknown", async () => {
+    const one = setup("e", () => status(402));
+    expect((await POST(payReq(A), payCtx(one.id))).status).toBe(402);
+    expect((await POST(payReq(B), payCtx(one.id))).status).toBe(200);
+    const two = setup("f", timeout as () => Response, () => status(402));
+    await POST(payReq(A), payCtx(two.id));
+    expect((await POST(payReq(A), payCtx(two.id))).status).toBe(402);
+    expect((await POST(payReq(B), payCtx(two.id))).status).toBe(409);
+  });
+
+  it("paid, but neither the marker nor the status could be saved: nobody else can pay", async () => {
+    const { kv } = await import("@vercel/kv");
+    const { id, sends } = setup("1");
+    const set = vi.mocked(kv.set); const real = set.getMockImplementation()!;
+    set.mockImplementation(async (k: string, ...rest: unknown[]) => {
+      if (k.includes("settled") || k === payreqKey(id)) throw new Error("kv down");
+      return (real as (...a: unknown[]) => Promise<unknown>)(k, ...rest) as never;
+    });
+    try { expect((await POST(payReq(A), payCtx(id))).status).toBe(200); } finally { set.mockImplementation(real); }
+    for (const k of [...store.keys()]) if (/lock/.test(k)) store.delete(k); // two minutes later
+    expect((await POST(payReq(B), payCtx(id))).status).toBe(409);
+    expect(sends()).toBe(1);
+  });
+
+  it("nothing is sent when the payer can't be recorded first", async () => {
+    const { kv } = await import("@vercel/kv");
+    const { id, sends } = setup("2");
+    const set = vi.mocked(kv.set); const real = set.getMockImplementation()!;
+    set.mockImplementation(async (k: string, ...rest: unknown[]) => {
+      if (k.startsWith("payreq_payer")) throw new Error("kv down");
+      return (real as (...a: unknown[]) => Promise<unknown>)(k, ...rest) as never;
+    });
+    try { expect((await POST(payReq(A), payCtx(id))).status).toBe(503); } finally { set.mockImplementation(real); }
+    expect(sends()).toBe(0);
+  });
+});

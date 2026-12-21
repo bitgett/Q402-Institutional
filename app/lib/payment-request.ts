@@ -271,6 +271,29 @@ export async function acquireRequestPayLock(id: string): Promise<boolean> {
   return !!res;
 }
 
+/**
+ * Who is paying this request, written BEFORE anything is sent and kept until
+ * the outcome is known. The pay lock only lasts two minutes and the settled
+ * marker is only written afterwards, so without this a payment that timed out,
+ * or whose marker couldn't be saved, left the request open to a second payer.
+ *
+ * "mine": the same payer trying again. That is safe: the send route returns
+ * the first payment for the same key, and a signed witness can settle once.
+ * Throws when it can't be saved, so nothing is sent.
+ */
+const payreqPayerKey = (id: string) => `payreq_payer:${id}`;
+
+export async function reserveRequestPayer(id: string, payer: string, expiresAtIso: string): Promise<"new" | "mine" | "other"> {
+  const saved = await kv.set(payreqPayerKey(id), payer, { nx: true, ex: ttlSecondsFor(expiresAtIso) });
+  if (saved) return "new";
+  return (await kv.get<string>(payreqPayerKey(id))) === payer ? "mine" : "other";
+}
+
+/** Only when it is certain that nothing was sent. */
+export async function releaseRequestPayer(id: string): Promise<void> {
+  await kv.del(payreqPayerKey(id)).catch(() => {});
+}
+
 export async function releaseRequestPayLock(id: string): Promise<void> {
   await kv.del(payreqLockKey(id)).catch(() => {});
 }

@@ -28,7 +28,7 @@ describe("intent view (approval page)", () => {
   });
 
   it("bridge amounts show in USDC, and a mismatched readable copy is refused", () => {
-    const base = { t: "bridge", src: "eth", dst: "avax", amount: "25000000000", feeToken: "native", maxFeeRaw: null, wid: "" };
+    const base = { t: "bridge", src: "eth", dst: "avax", amount: "25000000000", feeToken: "native", maxFeeRaw: "2000000000000000", wid: "" };
     expect(text({ ...base, usdc: "25000" })).toContain("Bridge 25000 USDC from Ethereum to Avalanche");
     expect(text({ ...base, usdc: "25" })).toBeNull();
   });
@@ -66,5 +66,14 @@ describe("intent view (audit round 4)", () => {
   });
   it("agent ids with chain prefixes are shown", () => {
     expect(text({ t: "pay", chain: "bnb", to: A, amount: "1", token: "USDT", wid: "", ragent: "eip155:56:12345" })).toContain("eip155:56:12345");
+  });
+});
+
+describe("bridge fee limit", () => {
+  const base = { t: "bridge", src: "eth", dst: "avax", amount: "1000000", usdc: "1", feeToken: "LINK", wid: "" };
+  it("shows the most the fee can be, and can't be approved without it", () => {
+    expect(text({ ...base, maxFeeRaw: "250000000000000000" })).toContain("Fee, at most: 0.25 LINK");
+    expect(text({ ...base, maxFeeRaw: null })).toBeNull();
+    expect(text({ t: "oft", src: "eth", dst: "arbitrum", amount: "1000000", usdt0: "1", wid: "" })).toBeNull();
   });
 });

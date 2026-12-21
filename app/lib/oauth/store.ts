@@ -231,6 +231,12 @@ export async function createGrant(owner: string, client: OAuthClient, clientLabe
   };
   await kv.set(grantKey(grant.grantId), grant, { ex: GRANT_MAX_AGE_SEC });
   await kv.sadd(grantsIndexKey(owner), grant.grantId);
+  // Two connections of the same app finishing together don't see each other
+  // above. Whoever looks last keeps the newest and ends the rest.
+  const same = (await listGrants(owner))
+    .filter(g => g.clientId === client.clientId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.grantId.localeCompare(b.grantId));
+  for (const g of same.slice(0, -1)) await revokeGrant(g.grantId);
   return grant;
 }
 

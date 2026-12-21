@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { ethers } from "ethers";
 import { rateLimit, getClientIP } from "@/app/lib/ratelimit";
 import { getSubscription, hasMultichainScope } from "@/app/lib/db";
@@ -12,6 +13,8 @@ import {
   markRequestPaid,
   acquireRequestPayLock,
   releaseRequestPayLock,
+  reserveRequestPayer,
+  releaseRequestPayer,
   getRequestSettledMarker,
   writeRequestSettledMarker,
 } from "@/app/lib/payment-request";
@@ -119,7 +122,7 @@ export async function POST(
   }
 
   // The payer's agent showed the user these exact terms; settle only those.
-  // Requests are immutable today, so this is defence in depth (MCP audit, L1).
+  // Requests can't change today; this keeps it true if they ever can.
   if (body.expect !== undefined) {
     const e = body.expect;
     const same = (v: unknown, want: string) => typeof v === "string" && v.toLowerCase() === want.toLowerCase();
@@ -165,7 +168,46 @@ export async function POST(
     let receiptId: string | undefined;
     let paidBy: string;
 
+    // Hold the request for this payer before sending. Kept unless the send
+    // was clearly refused (see payment-request.ts).
+    let heldNow = false;
+    const hold = async (payer: string): Promise<NextResponse | null> => {
+      let r: "new" | "mine" | "other";
+      try {
+        r = await reserveRequestPayer(id, createHash("sha256").update(payer).digest("hex"), record.expiresAt);
+      } catch {
+        return NextResponse.json({ error: "Storage is unavailable. Nothing was sent; try again shortly." }, { status: 503 });
+      }
+      if (r === "other") {
+        return NextResponse.json(
+          {
+            error: "Another payment for this request may already have gone through. Check with the person who sent it before paying; they can create a new request if needed.",
+            code: "PAYMENT_UNCONFIRMED",
+          },
+          { status: 409 },
+        );
+      }
+      heldNow = r === "new";
+      return null;
+    };
+    // 4xx = refused before sending. Anything else may have moved funds.
+    const letGoIfRefused = async (status: number) => {
+      if (heldNow && status >= 400 && status < 500 && status !== 408) await releaseRequestPayer(id);
+    };
+    const noAnswer = () => {
+      void sendOpsAlert(`request/pay got no answer for ${id}. The payment may have gone through; the request stays held for this payer.`, "warn");
+      return NextResponse.json(
+        {
+          error: "The payment didn't confirm in time and may still have gone through. Trying again from the same wallet is safe and won't pay twice. Don't pay from another wallet.",
+          code: "PAYMENT_UNCONFIRMED",
+        },
+        { status: 504 },
+      );
+    };
+
     if (serverMode) {
+      const held = await hold(`agent|${body.payerApiKey}|${(body.walletId ?? "").toLowerCase()}`);
+      if (held) return held;
       // ── Agent pays from its own Mode C Agent Wallet (payer-sponsored) ───
       // Reuse the canonical send route end-to-end: it authenticates the
       // payer's apiKey, signs from the server keystore, relays gaslessly,
@@ -202,7 +244,7 @@ export async function POST(
           signal: AbortSignal.timeout(60_000),
         });
       } catch {
-        return NextResponse.json({ error: "Settlement did not respond. Safe to retry." }, { status: 504 });
+        return noAnswer();
       }
       const data = (await sendResp.json().catch(() => ({}))) as {
         txHash?: string;
@@ -212,6 +254,7 @@ export async function POST(
         message?: string;
       };
       if (!sendResp.ok || !data.txHash) {
+        await letGoIfRefused(sendResp.status);
         return NextResponse.json(
           { error: data.error ?? data.message ?? "Settlement failed", relayStatus: sendResp.status },
           { status: sendResp.status >= 400 ? sendResp.status : 502 },
@@ -280,6 +323,9 @@ export async function POST(
         source: "request",
       };
 
+      // The signature is part of the payer: signing again could pay twice.
+      const held = await hold(`witness|${from.toLowerCase()}|${body.witnessSig}`);
+      if (held) return held;
       let relayResp: Response;
       try {
         relayResp = await fetch(`${internalBaseUrl()}/api/relay`, {
@@ -292,7 +338,7 @@ export async function POST(
           signal: AbortSignal.timeout(60_000),
         });
       } catch {
-        return NextResponse.json({ error: "Settlement relay did not respond. Safe to retry." }, { status: 504 });
+        return noAnswer();
       }
       const data = (await relayResp.json().catch(() => ({}))) as {
         success?: boolean;
@@ -301,6 +347,7 @@ export async function POST(
         error?: string;
       };
       if (!relayResp.ok || !data.success || !data.txHash) {
+        await letGoIfRefused(relayResp.status);
         return NextResponse.json(
           { error: data.error ?? "Settlement failed", relayStatus: relayResp.status },
           { status: relayResp.status >= 400 ? relayResp.status : 502 },
@@ -331,13 +378,13 @@ export async function POST(
     );
     if (!durableOk) {
       // KV durably down at settlement time: payment is on-chain but the re-pay
-      // guard didn't persist. Keep the lock (don't release) as a 120s
-      // best-effort and page ops — mirrors the send route's posture.
+      // guard didn't persist. The hold written before sending still keeps
+      // other payers out; page ops to set the status.
       releaseOnExit = false;
       void sendOpsAlert(
         `request/pay durable settled-marker write FAILED after retries for ${id} ` +
           `(mode=${serverMode ? "server" : "witness"}, txHash=${txHash}, paidBy=${paidBy}). ` +
-          `Funds moved on-chain; a retry after the 120s lock could re-settle — verify before replay.`,
+          `Funds moved on-chain; the request stays held for this payer. Mark it paid.`,
         "critical",
       );
     }
