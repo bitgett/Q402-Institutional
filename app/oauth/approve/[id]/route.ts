@@ -11,14 +11,14 @@
  */
 import { NextRequest } from "next/server";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
-import { APPROVAL_WINDOW_SEC, rl, SIGNIN_PATH } from "@/app/lib/oauth/config";
+import { APPROVAL_WINDOW_SEC, rl, signinLink } from "@/app/lib/oauth/config";
 import { getLiveGrant } from "@/app/lib/oauth/store";
 import { emailIdentity, isIdentity, otherWalletAccount, walletIdentity } from "@/app/lib/oauth/identity";
 import { getApproval, intentIsIntact, markApproved, markRejected } from "@/app/lib/oauth/mcp-consent";
 import { intentView, type IntentView } from "@/app/lib/oauth/intent-view";
-import { ipBucket } from "@/app/lib/oauth/validate";
+import { ipBucket, safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { escapeHtml, maskOwner } from "@/app/lib/oauth/util";
-import { APPROVE_ARM_SCRIPT, htmlPage, sameOriginPostError, setReturnCookie } from "@/app/lib/oauth/http";
+import { APPROVE_ARM_SCRIPT, htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,8 +65,11 @@ async function load(req: NextRequest, id: string) {
   return { kind: "ok" as const, owner, grant, view, fresh, ...found };
 }
 
-const gonePage = () =>
-  htmlPage(404, "Request not found", `<h1>Request not found</h1><p>This payment request has expired, was already handled, or belongs to another account. Ask Claude to prepare it again.</p>`);
+const signinHref = (id: string) => escapeHtml(signinLink(safeOAuthReturnPath(`/oauth/approve/${id}`)));
+
+const gonePage = (id: string) =>
+  htmlPage(404, "Request not found", `<h1>Request not found</h1><p>This payment request has expired, was already handled, or belongs to another account. Ask Claude to prepare it again, or sign in with the account you connected.</p>
+<div class="row"><a class="btn" href="${signinHref(id)}">Use another account</a></div>`);
 
 // Approving money needs a recent sign-in, not a 30-day-old cookie (audit round 3, H1).
 const stalePage = (id: string, label: string) =>
@@ -88,9 +91,8 @@ const walletPage = (id: string, wallet: string) => {
     "Sign in with your wallet",
     `<h1>This request is on your wallet account</h1>
 <p>You're signed in by email. The request belongs to your wallet account ${escapeHtml(maskOwner(wallet))}. Sign in with that wallet, and you'll come straight back.</p>
-<div class="row"><a class="btn" href="${SIGNIN_PATH}">Sign in with wallet</a></div>`,
+<div class="row"><a class="btn" href="${signinHref(id)}">Sign in with wallet</a></div>`,
   );
-  setReturnCookie(resp, `/oauth/approve/${id}`);
   return resp;
 };
 
@@ -105,11 +107,10 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const r = await load(req, id);
   if (r.kind === "signin") {
     const resp = htmlPage(200, "Sign in to Q402", `<h1>Sign in to Q402</h1><p>Sign in with the account you connected to review this payment request. You'll come back here.</p>
-<div class="row"><a class="btn" href="${SIGNIN_PATH}">Sign in</a></div>`);
-    setReturnCookie(resp, `/oauth/approve/${id}`);
+<div class="row"><a class="btn" href="${signinHref(id)}">Sign in</a></div>`);
     return resp;
   }
-  if (r.kind === "gone") return gonePage();
+  if (r.kind === "gone") return gonePage(id);
   if (r.kind === "wallet") return walletPage(id, r.wallet);
   if (r.record.approvedAt) return alreadyPage(r.grant.clientLabel);
   if (!r.view) {
@@ -153,7 +154,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   const r = await load(req, id);
   if (r.kind === "signin") return htmlPage(403, "Sign in", "<h1>Sign in again</h1><p>Open the approval link again after signing in.</p>");
-  if (r.kind === "gone") return gonePage();
+  if (r.kind === "gone") return gonePage(id);
   if (r.kind === "wallet") return walletPage(id, r.wallet);
   const form = new URLSearchParams((await req.text()).slice(0, 1024));
   if (form.get("decision") !== "approve") {
@@ -167,7 +168,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (!r.view) return htmlPage(409, "Can't approve", "<h1>This request can't be approved</h1><p>Reject it and ask the app to prepare it again.</p>");
   if (!r.fresh) return stalePage(id, r.owner.label);
   const ok = await markApproved(r.handle, r.record);
-  if (!ok) return gonePage();
+  if (!ok) return gonePage(id);
   return htmlPage(
     200,
     "Approved",

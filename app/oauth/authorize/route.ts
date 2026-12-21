@@ -20,14 +20,15 @@ import {
   OAUTH_ISSUER,
   OAUTH_SCOPE,
   rl,
-  SIGNIN_PATH,
+  RETURN_COOKIE,
+  signinLink,
 } from "@/app/lib/oauth/config";
 import { createCode, createTicket, getClient, takeTicket } from "@/app/lib/oauth/store";
 import { liveKeysFor } from "@/app/lib/oauth/account";
 import { currentIdentity, isIdentity, otherWalletAccount, type IdentityError } from "@/app/lib/oauth/identity";
 import { clientDisplay, ipBucket, isValidS256Challenge, redirectMatches, safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 import { escapeHtml } from "@/app/lib/oauth/util";
-import { ARM_SCRIPT, handBack, htmlPage, sameOriginPostError, setReturnCookie, withParams } from "@/app/lib/oauth/http";
+import { ARM_SCRIPT, handBack, htmlPage, sameOriginPostError, withParams } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,9 +92,8 @@ export async function GET(req: NextRequest) {
       "Sign in to Q402",
       `<h1>Sign in to Q402</h1>
 <p>${escapeHtml(shown.title)} wants to connect to your Q402 account. Sign in with Google, email or your wallet, and you'll come back here to decide.</p>
-<div class="row"><a class="btn" href="${SIGNIN_PATH}">Sign in</a></div>`,
+<div class="row"><a class="btn" href="${escapeHtml(signinLink(returnPath))}">Sign in</a></div>`,
     );
-    setReturnCookie(resp, returnPath);
     return resp;
   }
   if (!(await liveKeysFor(me.owner))) {
@@ -103,9 +103,8 @@ export async function GET(req: NextRequest) {
       `<h1>No active API key</h1>
 <div class="who">${escapeHtml(me.label)}</div>
 <p>This Q402 account has no active live API key. Open the dashboard to set one up, then connect again from the app.</p>
-<div class="row"><a class="btn" href="${SIGNIN_PATH}">Use another account</a><a class="btn" href="/dashboard">Dashboard</a></div>`,
+<div class="row"><a class="btn" href="${escapeHtml(signinLink(returnPath))}">Use another account</a><a class="btn" href="/dashboard">Dashboard</a></div>`,
     );
-    setReturnCookie(resp, returnPath);
     return resp;
   }
 
@@ -145,7 +144,7 @@ export async function GET(req: NextRequest) {
     `<h1>Allow ${escapeHtml(shown.title)} to use your Q402 account?</h1>
 <p><small>${escapeHtml(shown.detail)}</small></p>
 <div class="who">${escapeHtml(me.label)}</div>
-${other ? `<p class="warn">This connects your email account. Your wallet account ${escapeHtml(other.masked)} has its own plan and Agent Wallet. To use that one, <a href="${SIGNIN_PATH}">sign in with that wallet</a> instead.</p>` : `<p><small>Not this one? <a href="${SIGNIN_PATH}">Use another account</a></small></p>`}
+${other ? `<p class="warn">This connects your email account. Your wallet account ${escapeHtml(other.masked)} has its own plan and Agent Wallet. To use that one, <a href="${escapeHtml(signinLink(returnPath))}">sign in with that wallet</a> instead.</p>` : `<p><small>Not this one? <a href="${escapeHtml(signinLink(returnPath))}">Use another account</a></small></p>`}
 <p>If you allow it, this app can:</p>
 <ul>
 <li>See your balances, payment history, receipts and Agent Wallet details</li>
@@ -163,11 +162,16 @@ ${other ? `<p class="warn">This connects your email account. Your wallet account
 </form>`,
     { script: ARM_SCRIPT },
   );
-  setReturnCookie(resp, returnPath); // for "use another account"
   return resp;
 }
 
 export async function POST(req: NextRequest) {
+  const resp = await decide(req);
+  if (req.cookies.get(RETURN_COOKIE)) resp.cookies.delete(RETURN_COOKIE);
+  return resp;
+}
+
+async function decide(req: NextRequest): Promise<NextResponse> {
   if (!(await rateLimit(ipBucket(getClientIP(req)), rl("authorize-post"), 30, 600))) {
     return errorPage("Too many requests", "Please wait a minute and try again.", 429);
   }

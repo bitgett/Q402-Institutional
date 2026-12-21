@@ -159,6 +159,6 @@ describe("S-4 signed out", () => {
   it("the Sign in button opens the dialog, not the dashboard (which bounces home)", async () => {
     const id = await pendingApproval();
     const page = await (await approveGet(get(`/oauth/approve/${id}`), ctx(id))).text();
-    expect(page).toContain('href="/?signin=app"');
+    expect(page).toContain(`href="/oauth/signin?return=${encodeURIComponent(`/oauth/approve/${id}`)}"`);
   });
 });

@@ -10,17 +10,16 @@ import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { getGrant, listGrants, revokeGrant } from "@/app/lib/oauth/store";
 import { currentIdentity, isIdentity } from "@/app/lib/oauth/identity";
 import { ipBucket } from "@/app/lib/oauth/validate";
-import { rl, SIGNIN_PATH } from "@/app/lib/oauth/config";
+import { rl, signinLink } from "@/app/lib/oauth/config";
 import { escapeHtml } from "@/app/lib/oauth/util";
-import { htmlPage, sameOriginPostError, setReturnCookie } from "@/app/lib/oauth/http";
+import { htmlPage, sameOriginPostError } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function signInPage(): NextResponse {
   const resp = htmlPage(200, "Connected apps", `<h1>Connected apps</h1><p>Sign in to see the apps connected to your Q402 account.</p>
-<div class="row"><a class="btn" href="${SIGNIN_PATH}">Sign in</a></div>`);
-  setReturnCookie(resp, "/oauth/connections");
+<div class="row"><a class="btn" href="${signinLink("/oauth/connections")}">Sign in</a></div>`);
   return resp;
 }
 
@@ -38,8 +37,8 @@ export async function GET(req: NextRequest) {
     : `<table>${grants.map(g => `<tr><td><strong>${escapeHtml(g.clientLabel)}</strong><br><small>Connected ${day(Date.parse(g.createdAt))} · ends ${day(g.expiresAtMs)}</small></td>
 <td style="text-align:right"><form method="post" action="/oauth/connections"><input type="hidden" name="grant" value="${escapeHtml(g.grantId)}"><button type="submit">Disconnect</button></form></td></tr>`).join("")}</table>`;
   const resp = htmlPage(200, "Connected apps", `<h1>Connected apps</h1><div class="who">${escapeHtml(owner.label)}</div>${rows}
-<p><small>Apps you connect to Q402 (for example Claude) appear here. Disconnecting stops them right away. <a href="${SIGNIN_PATH}">Use another account</a></small></p>`);
-  setReturnCookie(resp, "/oauth/connections");
+<p><small>Apps you connect to Q402 (for example Claude) appear here. Disconnecting stops them right away. <a href="${signinLink("/oauth/connections")}">Use another account</a></small></p>
+<form method="post" action="/oauth/signout"><div class="row"><button type="submit">Sign out</button></div></form>`);
   return resp;
 }
 

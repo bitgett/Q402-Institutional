@@ -19,7 +19,7 @@ import { FRESH_LOGIN_SEC, KV_NS, WALLET_COOKIE } from "./config";
 import { randomToken, sha256Hex } from "./util";
 
 export const WALLET_SIGNIN_STATEMENT =
-  "Sign in to Q402 to connect an app, such as Claude, to this wallet's account, and to approve its payments for the next hour. Signing this does not move funds.";
+  "Sign in to Q402 for one hour to connect an app, such as Claude, to this wallet's account and to approve its payments. A connected app stays connected for up to 90 days. Signing this does not move funds.";
 const NONCE_TTL_SEC = 5 * 60;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -81,20 +81,22 @@ export async function getWalletSession(req: NextRequest): Promise<{ address: str
   return { address: s.address, sidHash: sha256Hex(`wallet|${token}`) };
 }
 
-export function attachWalletCookie(resp: NextResponse, token: string): void {
-  resp.cookies.set(WALLET_COOKIE, token, {
+function setCookie(resp: NextResponse, value: string, maxAge: number): void {
+  resp.cookies.set(WALLET_COOKIE, value, {
     httpOnly: true,
+    // A __Host- cookie must be Secure even when it is being cleared.
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: FRESH_LOGIN_SEC,
+    maxAge,
   });
 }
+export const attachWalletCookie = (resp: NextResponse, token: string): void => setCookie(resp, token, FRESH_LOGIN_SEC);
 
 /** Another sign-in or a sign-out ends the wallet session: the last sign-in wins. */
 export async function endWalletSession(req: NextRequest, resp: NextResponse): Promise<void> {
   if (!req.cookies.get(WALLET_COOKIE)) return;
-  resp.cookies.delete(WALLET_COOKIE);
+  setCookie(resp, "", 0);
   const token = walletToken(req);
   if (token) await kv.del(sessionKey(token)).catch(() => {});
 }

@@ -21,7 +21,7 @@
  * Navbar's backdrop-filter can't trap us as a fixed-position root.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
@@ -50,6 +50,9 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
   const router = useRouter();
   const [view, setView] = useState<"pick" | "email-form" | "email-sent" | "wallet-sign">("pick");
   const { address: walletAddress, signMessage } = useWallet();
+  // Bumped when the dialog closes, so a wallet popup approved later does nothing.
+  const walletAttempt = useRef(0);
+  useEffect(() => () => { walletAttempt.current++; }, []);
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +107,9 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
   }
 
   async function signInWithWallet() {
-    if (!walletAddress) return;
+    if (!walletAddress || submitting) return;
+    const attempt = ++walletAttempt.current;
+    let leaving = false;
     setSubmitting(true);
     setError(null);
     try {
@@ -112,6 +117,7 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
       const s = await start.json();
       if (!start.ok) throw new Error(s.error ?? "Could not start sign-in.");
       const signature = await signMessage(s.message);
+      if (attempt !== walletAttempt.current) return;
       if (!signature) throw new Error("The wallet didn't sign. Please try again.");
       const done = await fetch("/oauth/wallet", {
         method: "POST",
@@ -121,12 +127,12 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
       const d = await done.json();
       if (!done.ok) throw new Error(d.error ?? "Sign-in failed.");
       // Server-validated same-site /oauth path.
-      if (typeof d.returnTo === "string" && d.returnTo.startsWith("/oauth/")) window.location.assign(d.returnTo);
+      if (typeof d.returnTo === "string" && d.returnTo.startsWith("/oauth/")) { leaving = true; window.location.assign(d.returnTo); }
       else onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Sign-in failed.");
+      if (attempt === walletAttempt.current) setError(e instanceof Error ? e.message : "Sign-in failed.");
     } finally {
-      setSubmitting(false);
+      if (!leaving && attempt === walletAttempt.current) setSubmitting(false);
     }
   }
 
@@ -282,6 +288,7 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                   </button>
                 )}
                 <WalletList
+                  extensionOnly={forApp}
                   onConnected={() => {
                     if (forApp) { setError(null); setView("wallet-sign"); }
                     else onClose();
@@ -309,14 +316,15 @@ export default function ConnectModal({ onClose, forApp = false }: Props) {
                 <p className="text-white/45 text-sm mb-4">
                   Your wallet will ask you to sign a message. It proves the account is yours and doesn&apos;t move funds.
                 </p>
-                <p className="text-white/70 text-xs font-mono mb-5 break-all bg-white/5 border border-white/8 rounded-xl px-4 py-3">
+                <p className="text-white/70 text-xs font-mono mb-5 break-all bg-white/5 border border-white/10 rounded-xl px-4 py-3">
                   {walletAddress ?? "No wallet connected"}
                 </p>
                 {error && <p className="text-red-400 text-xs mb-4">{error}</p>}
                 <div className="flex gap-2">
                   <button
                     onClick={() => { setError(null); setView("pick"); }}
-                    className="bg-white/5 text-white/55 text-sm py-3 px-5 rounded-full hover:bg-white/10 transition-colors"
+                    disabled={submitting}
+                    className="bg-white/5 text-white/55 text-sm py-3 px-5 rounded-full hover:bg-white/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Back
                   </button>

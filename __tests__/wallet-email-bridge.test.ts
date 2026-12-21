@@ -52,7 +52,7 @@ describe("wallet_email_link write — both bind paths populate the bridge", () =
     // One earlier pairing is allowed: both indexes already hold this exact
     // pair, so there is no bridge write to wait for (a new sign-in by an
     // already linked account).
-    const alreadyLinked = /\(existingEmailLc === emailLc && existingWalletLc === verifiedAddr\)\s*\)\s*\{[^}]*?if \(!session\.address\) await pairSessionWithWallet\(sid, verifiedAddr\);/;
+    const alreadyLinked = /\(existingEmailLc === emailLc && existingWalletLc === verifiedAddr\)\s*\)\s*\{[^}]*?if \(session\.address !== verifiedAddr\) await pairSessionWithWallet\(sid, verifiedAddr\);/;
     expect(bindSource).toMatch(alreadyLinked);
     expect(bindSource.match(/await pairSessionWithWallet\(/g)).toHaveLength(2);
     const pairIdx = bindSource.lastIndexOf("pairSessionWithWallet(");

@@ -42,8 +42,14 @@ export const RETURN_COOKIE = "q402_oauth_return";
 export const RETURN_COOKIE_TTL_SEC = 15 * 60;
 /** Opens the Google / email sign-in dialog. /dashboard would bounce signed-out visitors home. */
 export const SIGNIN_PATH = "/?signin=app";
-/** Wallet sign-in for the /oauth pages only (see wallet-session.ts). */
-export const WALLET_COOKIE = "q402_oauth_wallet";
+/** Link for "Sign in" / "Use another account": remembers the page on click, not on view. */
+export const signinLink = (returnPath: string | null) =>
+  returnPath ? `/oauth/signin?return=${encodeURIComponent(returnPath)}` : SIGNIN_PATH;
+/**
+ * Wallet sign-in for the /oauth pages only (see wallet-session.ts). __Host-
+ * stops another quackai.ai subdomain from planting its own session here.
+ */
+export const WALLET_COOKIE = process.env.NODE_ENV === "production" ? "__Host-q402_oauth_wallet" : "q402_oauth_wallet";
 /** Carries a wallet this browser had already proven across "sign in again". */
 export const REBIND_COOKIE = "q402_oauth_rebind";
 /** Connecting an app or approving a payment needs a sign-in at most this old. */

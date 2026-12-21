@@ -5,7 +5,7 @@
  * O-2  Registration rejects unsafe redirect URIs and secrets-based clients.
  * O-3  Unknown client / unregistered redirect_uri → error page, NEVER a redirect.
  * O-4  PKCE (S256) mandatory; bad scope/resource reported to the client.
- * O-5  Not signed in → sign-in page + same-origin return cookie only.
+ * O-5  Not signed in → sign-in page; pressing Sign in sets a same-origin return cookie only.
  * O-6  Consent screen escapes the app name (no XSS) and needs a live key.
  * O-7  Consent POST: single-use ticket, same browser session, same account.
  * O-8  Code exchange: PKCE verified, code single-use (also concurrently),
@@ -222,7 +222,13 @@ describe("O-5 sign-in round trip", () => {
     const { challenge } = pkce();
     const r = await authorizeGet(req(authorizeUrl(c.client_id, challenge)));
     expect(r.status).toBe(200);
-    const ck = r.cookies.get("q402_oauth_return");
+    // Looking at the page remembers nothing; pressing Sign in does.
+    expect(r.cookies.get("q402_oauth_return")).toBeUndefined();
+    const href = (await r.text()).match(/href="(\/oauth\/signin\?[^"]+)"/)![1]!.replace(/&amp;/g, "&");
+    const { GET: signin } = await import("@/app/oauth/signin/route");
+    const go = signin(req(`${ORIGIN}${href}`));
+    expect(go.headers.get("location")).toBe("/?signin=app");
+    const ck = go.cookies.get("q402_oauth_return");
     expect(ck?.value.startsWith("/oauth/authorize?")).toBe(true);
     expect(ck?.httpOnly).toBe(true);
   });

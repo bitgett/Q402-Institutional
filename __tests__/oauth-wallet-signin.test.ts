@@ -32,7 +32,9 @@ vi.mock("@/app/lib/google-auth", () => ({ verifyGoogleIdToken: async () => ({ ok
 vi.mock("@/app/lib/agentic-wallet", () => ({ listAgenticWallets: async () => [], migrateCustodialWalletsToEoa: async () => ({ ok: true }) }));
 
 import { NextRequest, type NextResponse } from "next/server";
-import { GET as walletStart, POST as walletFinish } from "@/app/oauth/wallet/route";
+import { DELETE as walletEnd, GET as walletStart, POST as walletFinish } from "@/app/oauth/wallet/route";
+import { GET as signin } from "@/app/oauth/signin/route";
+import { POST as signout } from "@/app/oauth/signout/route";
 import { GET as authorizeGet, POST as authorizePost } from "@/app/oauth/authorize/route";
 import { POST as tokenPost } from "@/app/oauth/token/route";
 import { GET as approveGet, POST as approvePost } from "@/app/oauth/approve/[id]/route";
@@ -69,6 +71,14 @@ async function signIn(j: Jar, signer: ethers.Wallet = wallet, address = signer.a
   absorb(j, r);
   return { status: r.status, body: await r.json(), message: s.message as string, nonce: s.nonce as string };
 }
+/** Press the page's "Sign in" / "Use another account" link. */
+async function pressSignin(j: Jar, page: Response) {
+  expect(page.headers.getSetCookie()).toEqual([]); // looking at a page remembers nothing
+  const href = (await page.text()).match(/href="(\/oauth\/signin\?[^"]+)"/)![1]!.replace(/&amp;/g, "&");
+  const r = signin(get(href, j));
+  expect(r.headers.get("location")).toBe("/?signin=app");
+  absorb(j, r);
+}
 const verifier = "v".repeat(50);
 async function authorizeUrl() {
   const c = await registerClient("Claude", [CB]);
@@ -97,7 +107,7 @@ beforeEach(() => {
 
 async function connect(j: Jar) {
   const { clientId, path } = await authorizeUrl();
-  absorb(j, await authorizeGet(get(path, j))); // signed out: remembers this page
+  await pressSignin(j, await authorizeGet(get(path, j)));
   const s = await signIn(j);
   expect(s.body.returnTo).toBe(path);
   const page = await (await authorizeGet(get(path, j))).text();
@@ -127,7 +137,7 @@ describe("W-1 wallet account end to end", () => {
   it("signed out, the approval link comes back after wallet sign-in", async () => {
     const id = await pending((await connect({})).grantId);
     const j: Jar = {};
-    absorb(j, await approveGet(get(`/oauth/approve/${id}`, j), ctx(id)));
+    await pressSignin(j, await approveGet(get(`/oauth/approve/${id}`, j), ctx(id)));
     expect((await signIn(j)).body.returnTo).toBe(`/oauth/approve/${id}`);
     expect(j[RETURN_COOKIE]).toBeUndefined();
   });
@@ -137,6 +147,7 @@ describe("W-2 the signature", () => {
   it("says what it's for, and that it moves nothing", async () => {
     const { message } = await signIn({});
     expect(message).toContain("to connect an app, such as Claude");
+    expect(message).toContain("up to 90 days");
     expect(message).toContain("does not move funds");
     expect(message.startsWith("q402.quackai.ai wants you to sign in") || message.startsWith("localhost")).toBe(true);
   });
@@ -230,5 +241,67 @@ describe("W-5 wallet-bind on a new sign-in", () => {
     expect((await r.json()).bound).toBe(true);
     expect((store.get(`session:${sid}`) as { address?: string }).address).toBe(W);
     expect(await (await authorizeGet(get((await authorizeUrl()).path, { q402_sid: sid }))).text()).toContain(W);
+  });
+});
+
+describe("W-6 independent review", () => {
+  it("disconnecting the wallet or signing out ends the app sign-in on the server", async () => {
+    const { path } = await authorizeUrl();
+    for (const end of [(j: Jar) => walletEnd(new NextRequest(O + "/oauth/wallet", { method: "DELETE", headers: { origin: O, cookie: cookie(j) } })), (j: Jar) => signout(post("/oauth/signout", "", j))]) {
+      const j: Jar = {};
+      await signIn(j);
+      const kept = { ...j };
+      absorb(j, await end(j));
+      expect(j[WALLET_COOKIE]).toBeUndefined();
+      expect(await (await authorizeGet(get(path, kept))).text()).toContain("Sign in to Q402");
+    }
+    const j: Jar = {};
+    await signIn(j);
+    const evil = await walletEnd(new NextRequest(O + "/oauth/wallet", { method: "DELETE", headers: { origin: "https://evil.example", cookie: cookie(j) } }));
+    expect(evil.status).toBe(403);
+  });
+  it("a second wallet ends the first one's session", async () => {
+    const j: Jar = {};
+    await signIn(j);
+    const first = { ...j };
+    await signIn(j, other);
+    const { path } = await authorizeUrl();
+    expect(await (await authorizeGet(get(path, first))).text()).toContain("Sign in to Q402");
+  });
+  it("finishing the consent screen forgets the page to come back to", async () => {
+    const j: Jar = {};
+    const { path } = await authorizeUrl();
+    await signIn(j);
+    const page = await authorizeGet(get(path, j));
+    const html = await page.clone().text();
+    await pressSignin(j, page); // looked at "use another account", came back
+    expect(j[RETURN_COOKIE]).toBeDefined();
+    absorb(j, await authorizePost(post("/oauth/authorize", `ticket=${encodeURIComponent(ticketOf(html))}&decision=deny`, j)));
+    expect(j[RETURN_COOKIE]).toBeUndefined();
+  });
+  it("/oauth/signin only remembers /oauth pages", async () => {
+    for (const bad of ["https://evil.example", "//evil.example", "/dashboard", "/oauth/authorize", "/oauth/../dashboard"]) {
+      const r = signin(get(`/oauth/signin?return=${encodeURIComponent(bad)}`));
+      expect(r.headers.get("location")).toBe("/?signin=app");
+      expect(r.headers.getSetCookie()).toEqual([]);
+    }
+  });
+  it("the wrong account gets a way to switch, and the same page as an expired link", async () => {
+    const id = await pending((await connect({})).grantId);
+    const j: Jar = {};
+    await signIn(j, other);
+    const wrong = await (await approveGet(get(`/oauth/approve/${id}`, j), ctx(id))).text();
+    const expired = await (await approveGet(get("/oauth/approve/ap_" + "A".repeat(22), j), ctx("ap_" + "A".repeat(22)))).text();
+    const plain = (h: string) => h.replace(/ap_[A-Za-z0-9_-]{22}/g, "ID").replace(/nonce[-=]"?[^"' ;>]+/g, "");
+    expect(wrong).toContain("Use another account");
+    expect(plain(wrong)).toBe(plain(expired));
+  });
+  it("wallet-bind replaces an unlinked wallet on the session with the linked one", async () => {
+    store.set(`email_to_wallet:${EMAIL}`, W); store.set(`wallet_email_link:${W}`, EMAIL);
+    const sid = randomBytes(32).toString("hex");
+    store.set(`session:${sid}`, { email: EMAIL, address: other.address.toLowerCase(), createdAt: new Date().toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+    const c = await createFreshChallenge(W);
+    await walletBind(post("/api/auth/wallet-bind", JSON.stringify({ address: W, challenge: c.challenge, signature: await wallet.signMessage(c.message) }), { q402_sid: sid }, "application/json"));
+    expect((store.get(`session:${sid}`) as { address?: string }).address).toBe(W);
   });
 });
