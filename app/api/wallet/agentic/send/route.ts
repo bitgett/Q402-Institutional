@@ -99,6 +99,8 @@ interface SendBody {
    * the 30-min claim still guards same-payment double-clicks.
    */
   idempotencyKey?: string;
+  /** Return the payment recorded under idempotencyKey, or nothing: never send. */
+  replayOnly?: boolean;
   /**
    * Internal provenance override for the resulting RelayedTx `source` tag.
    * Honoured ONLY when the request also carries a valid X-Q402-Internal-Trust
@@ -657,13 +659,21 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           ...(priorSettled.txHash ? { txHash: priorSettled.txHash } : {}),
           ...(priorSettled.legs ? { split: true, legs: priorSettled.legs } : {}),
           replayed: true,
-          message:
-            "This payment already settled on-chain under the same idempotency key; " +
-            "returning the original result instead of re-firing.",
+          message: isUncertain
+            ? "An earlier payment under the same idempotency key was sent but never confirmed. Check on-chain; it won't be sent again."
+            : "This payment already settled on-chain under the same idempotency key; " +
+              "returning the original result instead of re-firing.",
         },
         { status: isUncertain ? 502 : isPartial ? 207 : 200 },
       );
     }
+  }
+
+  if (body.replayOnly) {
+    return NextResponse.json(
+      { error: "An earlier payment was started and its outcome was never recorded. Check the wallet on-chain; it won't be sent again.", code: "PAYMENT_UNCONFIRMED" },
+      { status: 409 },
+    );
   }
 
   const startedAt = Date.now();
@@ -1103,9 +1113,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // Durable replay guard: any time ≥1 leg confirmed on-chain (complete,
     // partial, OR uncertain-after-some-settled), persist a no-TTL marker
     // so a retry beyond the 30-min idempotency window can never re-fire
-    // the already-settled legs. All-failed / threw-on-first-leg (0
-    // settled) writes nothing — that intent is safe to retry.
-    if (settledLegs.length > 0) {
+    // the already-settled legs. The same goes for a leg that was sent but
+    // never confirmed, even the first. All-failed writes nothing — that
+    // intent is safe to retry.
+    if (settledLegs.length > 0 || uncertain) {
       const marker: SettledMarker = {
         sendId,
         status: splitStatus,
@@ -1223,6 +1234,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     await kv.set(idempotencyKey, uncertainRecord, { ex: IDEMPOTENCY_TTL_SEC }).catch(() => {
       /* if we can't overwrite, the original `processing` claim stays — also safe */
     });
+    // The claim above ends after 30 minutes. A caller that uses its own key
+    // (a payment request) must never pay twice under it, so keep it longer.
+    if (settledKey) {
+      await writeSettledMarker(settledKey, { sendId, status: "relay_unreachable_uncertain", settledAt: Date.now(), fp });
+    }
     void sendOpsAlert(
       `agentic-wallet/send relay FETCH threw — outcome UNCERTAIN. ` +
         `owner=${owner} walletId=${walletId} sendId=${sendId} chain=${body.chain} ` +

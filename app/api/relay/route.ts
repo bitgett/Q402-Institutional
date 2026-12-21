@@ -1,3 +1,4 @@
+import { SETTLEMENT_UNCONFIRMED } from "@/app/lib/settlement-status";
 import { NextRequest, NextResponse, after } from "next/server";
 import { ethers } from "ethers";
 import { kv } from "@vercel/kv";
@@ -108,8 +109,9 @@ let lastRelayStep = "init";
 
 export async function POST(req: NextRequest) {
   lastRelayStep = "POST-entry";
+  const progress = { settling: false };
   try {
-    return await handleRelay(req);
+    return await handleRelay(req, progress);
   } catch (err) {
     // Last-resort net: an unhandled throw deeper in the relay path (especially
     // a KV WRONGTYPE thrown by a multi-command pipeline) used to bubble all
@@ -130,13 +132,14 @@ export async function POST(req: NextRequest) {
     // callers in production. The console.error above always retains it.
     const includeStack = process.env.NODE_ENV !== "production";
     return NextResponse.json(
-      { error: `relay_failed at step=${lastRelayStep}: ${message}`, step: lastRelayStep, ...(includeStack ? { stack } : {}) },
+      { error: `relay_failed at step=${lastRelayStep}: ${message}`, step: lastRelayStep, ...(progress.settling ? { code: SETTLEMENT_UNCONFIRMED } : {}), ...(includeStack ? { stack } : {}) },
       { status: 500 },
     );
   }
 }
 
-async function handleRelay(req: NextRequest): Promise<NextResponse> {
+/** progress.settling: set once a transaction may go out, per request. */
+async function handleRelay(req: NextRequest, progress: { settling: boolean }): Promise<NextResponse> {
   let body: {
     apiKey:       string;
     chain:        ChainKey;
@@ -907,6 +910,7 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
 
   // ── 8. Execute relay (sandbox → mock, live → on-chain) ───────────────────
   // Relayer address was resolved in section 6a; `relayerAddress` is in scope.
+  progress.settling = !isSandbox;
 
   if (isSandbox) {
     // Sandbox: return a mock result without hitting the chain
@@ -1033,6 +1037,16 @@ async function handleRelay(req: NextRequest): Promise<NextResponse> {
       const n = await kv.incr(relayFailKey);
       if (n === 1) await kv.expire(relayFailKey, 900);
     } catch { /* counter is best-effort */ }
+    if (result.unconfirmed) {
+      return NextResponse.json(
+        {
+          error: "The transaction was sent but hasn't confirmed yet. Check pendingTxHash on-chain before trying again.",
+          code: SETTLEMENT_UNCONFIRMED,
+          pendingTxHash: result.txHash,
+        },
+        { status: 400 },
+      );
+    }
     return NextResponse.json({ error: "Relay failed. Check your signature and parameters." }, { status: 400 });
   }
 

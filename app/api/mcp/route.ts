@@ -13,6 +13,7 @@ import { handleRemoteMcpRequest } from "@quackai/q402-mcp/remote";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { MCP_RESOURCE, OAUTH_ISSUER, rl } from "@/app/lib/oauth/config";
 import { revokeGrant, verifyAccessToken } from "@/app/lib/oauth/store";
+import { getDefaultAgenticWallet } from "@/app/lib/agentic-wallet";
 import { liveKeysFor } from "@/app/lib/oauth/account";
 import { ipBucket } from "@/app/lib/oauth/validate";
 import { consentBackendFor } from "@/app/lib/oauth/mcp-consent";
@@ -81,21 +82,35 @@ async function handle(req: NextRequest): Promise<Response> {
 
   // Read the body ourselves so the size cap holds for chunked requests too.
   let forward: Request = req;
+  let isToolCall = false;
   if (req.method === "POST") {
     const buf = await req.arrayBuffer();
     if (buf.byteLength > MAX_BODY_BYTES) {
       return NextResponse.json({ error: "Request too large" }, { status: 413, headers: CORS });
     }
+    isToolCall = hasToolCall(buf);
     forward = new Request(req.url, { method: "POST", headers: req.headers, body: buf });
   }
 
   const values: Record<string, string> = { Q402_ENABLE_REAL_PAYMENTS: "1" };
   // The paid key is the Multichain key; passing it as the legacy slot made the
-  // library pick the trial key for BNB/Base batches and memory calls (audit round 3).
+  // library pick the trial key for BNB/Base batches and memory calls.
   if (keys.paid && !keys.paidIsTrial) values.Q402_MULTICHAIN_API_KEY = keys.paid;
   // Older trial accounts keep the trial key in the paid slot.
   const trialKey = keys.trial ?? (keys.paidIsTrial ? keys.paid : null);
   if (trialKey) values.Q402_TRIAL_API_KEY = trialKey;
+
+  // Name the default Agent Wallet: approvals show its address and stay tied to
+  // it. Only tool calls need it.
+  if (isToolCall) {
+    let wallet;
+    try {
+      wallet = await getDefaultAgenticWallet(rec.owner);
+    } catch {
+      return NextResponse.json({ error: "Temporarily unavailable" }, { status: 503, headers: { ...CORS, ...NO_STORE } });
+    }
+    if (wallet) values.Q402_AGENT_WALLET_ADDRESS = wallet.address.toLowerCase();
+  }
 
   const res = await handleRemoteMcpRequest(forward, {
     values,
@@ -103,6 +118,16 @@ async function handle(req: NextRequest): Promise<Response> {
     relayBaseUrl: `${OAUTH_ISSUER}/api`,
   });
   return withCors(res);
+}
+
+/** One message or a batch of them; anything unreadable is left to the MCP library to refuse. */
+function hasToolCall(buf: ArrayBuffer): boolean {
+  try {
+    const m: unknown = JSON.parse(Buffer.from(buf).toString("utf8"));
+    return (Array.isArray(m) ? m : [m]).some(x => (x as { method?: unknown } | null)?.method === "tools/call");
+  } catch {
+    return false;
+  }
 }
 
 export const POST = handle;

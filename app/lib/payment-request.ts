@@ -271,6 +271,46 @@ export async function acquireRequestPayLock(id: string): Promise<boolean> {
   return !!res;
 }
 
+/**
+ * Who is paying this request, written BEFORE anything is sent and kept until
+ * the outcome is known. The pay lock only lasts two minutes and the settled
+ * marker is only written afterwards, so without this a payment that timed out,
+ * or whose marker couldn't be saved, left the request open to a second payer.
+ *
+ * "mine": the same payer trying again. That is safe: the send route returns
+ * the first payment for the same key, and a signed witness can settle once.
+ * "old": the same agent payer, but the send route's 30-minute claim may be
+ * gone. Then only a recorded payment may be returned, never a new one sent.
+ * Throws when it can't be saved, so nothing is sent.
+ */
+const payreqPayerKey = (id: string) => `payreq_payer:${id}`;
+const RETRY_SAFE_MS = 25 * 60_000;
+
+export async function reserveRequestPayer(id: string, payer: string, expiresAtIso: string): Promise<"new" | "mine" | "old" | "other"> {
+  const saved = await kv.set(payreqPayerKey(id), `${payer}|${Date.now()}`, { nx: true, ex: ttlSecondsFor(expiresAtIso) });
+  if (saved) return "new";
+  const held = String((await kv.get<string>(payreqPayerKey(id))) ?? "");
+  const at = held.lastIndexOf("|");
+  if (held.slice(0, at) !== payer) return "other";
+  return payer.startsWith("agent|") && !(Date.now() - Number(held.slice(at + 1)) < RETRY_SAFE_MS) ? "old" : "mine";
+}
+
+/** Someone tried to pay and the outcome isn't known yet. */
+export async function hasUnconfirmedPayer(id: string): Promise<boolean> {
+  return !!(await kv.get(payreqPayerKey(id)));
+}
+
+/** The wallet this owner's earlier, unconfirmed try used, if it still holds the request. */
+export async function heldWalletOf(id: string, owner: string): Promise<string | null> {
+  const [kind, who, wallet] = String((await kv.get<string>(payreqPayerKey(id))) ?? "").split("|");
+  return kind === "agent" && who === owner && /^0x[0-9a-f]{40}$/.test(wallet ?? "") ? wallet! : null;
+}
+
+/** Only when it is certain that nothing was sent. */
+export async function releaseRequestPayer(id: string): Promise<void> {
+  await kv.del(payreqPayerKey(id)).catch(() => {});
+}
+
 export async function releaseRequestPayLock(id: string): Promise<void> {
   await kv.del(payreqLockKey(id)).catch(() => {});
 }

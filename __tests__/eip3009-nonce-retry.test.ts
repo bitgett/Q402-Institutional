@@ -46,26 +46,15 @@ function extractFnBody(src: string, name: string): string {
 describe("AC-1 — settlePaymentEIP3009 send branches wrapped in sendWithNonceRetry", () => {
   const body = extractFnBody(relayerSrc, "settlePaymentEIP3009");
 
-  it("builder-code branch: sendWithNonceRetry appears before relayer.sendTransaction", () => {
-    const retryIdx = body.indexOf("sendWithNonceRetry");
-    const sendIdx  = body.indexOf("relayer.sendTransaction");
-    expect(retryIdx, "sendWithNonceRetry missing from settlePaymentEIP3009").toBeGreaterThanOrEqual(0);
-    expect(sendIdx,  "relayer.sendTransaction missing from settlePaymentEIP3009").toBeGreaterThanOrEqual(0);
-    expect(retryIdx).toBeLessThan(sendIdx);
+  it("both branches only define how to send", () => {
+    expect(body).toMatch(/send = async \(\) => \(await relayer\.sendTransaction\(/);
+    expect(body).toMatch(/send = async \(\) => \(await usdc\.transferWithAuthorization\(/);
+    expect([...body.matchAll(/relayer\.sendTransaction|usdc\.transferWithAuthorization/g)]).toHaveLength(2);
   });
 
-  it("regular branch: at least two sendWithNonceRetry calls (one per branch)", () => {
-    const matches = [...body.matchAll(/sendWithNonceRetry/g)];
-    expect(matches.length, "expected one sendWithNonceRetry per send branch").toBeGreaterThanOrEqual(2);
-  });
-
-  it("transferWithAuthorization call is nested inside a sendWithNonceRetry block", () => {
-    // Both occurrences of sendWithNonceRetry must appear before transferWithAuthorization
-    const firstRetryIdx = body.indexOf("sendWithNonceRetry");
-    const transferIdx   = body.indexOf("usdc.transferWithAuthorization");
-    expect(firstRetryIdx).toBeGreaterThanOrEqual(0);
-    expect(transferIdx).toBeGreaterThanOrEqual(0);
-    expect(firstRetryIdx).toBeLessThan(transferIdx);
+  it("the one place that sends goes through sendWithNonceRetry and sendOnce", () => {
+    expect([...body.matchAll(/\bsend\(\)/g)]).toHaveLength(0);
+    expect(body).toMatch(/await sendWithNonceRetry\(\(\) =>\s*sendOnce\(signed, send, /);
   });
 
   it("contrast — settlePayment also uses sendWithNonceRetry (reference path)", () => {

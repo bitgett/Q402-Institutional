@@ -301,7 +301,7 @@ vi.mock("@/app/lib/quack-price", () => ({
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function buildSendRequest(): NextRequest {
+function buildSendRequest(extra: object = {}): NextRequest {
   return new NextRequest("https://q402.test/api/wallet/agentic/send", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -311,6 +311,7 @@ function buildSendRequest(): NextRequest {
       token: "USDT",
       to: TEST_RECIPIENT,
       amount: "1",
+      ...extra,
     }),
   });
 }
@@ -488,5 +489,37 @@ describe("receipt ruleCheck fields — full send→relay→createReceipt chain",
     expect(receipt!.ruleCheckVersion, "ruleCheckVersion should be absent for null hookConfig").toBeUndefined();
     expect(receipt!.ruleCheckedAt, "ruleCheckedAt should be absent for null hookConfig").toBeUndefined();
     expect(receipt!.ruleCheckResult, "ruleCheckResult should be absent for null hookConfig").toBeUndefined();
+  });
+});
+
+describe("one key, one payment: send → relay → settle", () => {
+  const go = async (extra: object) => {
+    const { POST } = await import("@/app/api/wallet/agentic/send/route");
+    const r = await POST(buildSendRequest(extra));
+    return { status: r.status, body: await r.json() };
+  };
+  const forgetClaims = () => { for (const k of [...store.keys()]) if (!/settled/.test(k) && /send/.test(k)) store.delete(k); };
+
+  it("replayOnly returns the recorded payment and never sends", async () => {
+    const { settlePayment } = await import("@/app/lib/relayer");
+    vi.mocked(settlePayment).mockClear();
+    const none = await go({ idempotencyKey: "payreq-none-0001", replayOnly: true });
+    expect(none).toMatchObject({ status: 409, body: { code: "PAYMENT_UNCONFIRMED" } });
+    expect(settlePayment).not.toHaveBeenCalled();
+    expect((await go({ idempotencyKey: "payreq-paid-0001" })).status).toBe(200);
+    forgetClaims(); // over 30 minutes later
+    expect(await go({ idempotencyKey: "payreq-paid-0001", replayOnly: true })).toMatchObject({ status: 200, body: { txHash: FAKE_TX_HASH, replayed: true } });
+    expect(settlePayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("sent but not confirmed: never sent again under the same key", async () => {
+    const { settlePayment } = await import("@/app/lib/relayer");
+    vi.mocked(settlePayment).mockClear();
+    vi.mocked(settlePayment).mockResolvedValueOnce({ success: false, unconfirmed: true, txHash: FAKE_TX_HASH, error: "Timed out" });
+    expect(await go({ idempotencyKey: "payreq-lost-0001" })).toMatchObject({ status: 502, body: { error: "relay_outcome_uncertain" } });
+    expect((await go({ idempotencyKey: "payreq-lost-0001" })).status).toBe(502);
+    forgetClaims();
+    expect((await go({ idempotencyKey: "payreq-lost-0001" })).status).toBe(502);
+    expect(settlePayment).toHaveBeenCalledTimes(1);
   });
 });

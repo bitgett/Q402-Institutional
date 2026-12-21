@@ -18,6 +18,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { kv } from "@vercel/kv";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
+import { rememberSigned, rpcOf, sendOnce, type Signed } from "@/app/lib/send-once";
 import { AGENTIC_CHAINS } from "@/app/lib/agentic-wallet-sign";
 import type { SignedStakeAction } from "./sign";
 
@@ -116,7 +117,8 @@ export async function settleStakeAction(a: SignedStakeAction): Promise<StakeSett
   const cfg = AGENTIC_CHAINS[a.chain];
   if (!cfg) return { success: false, error: `UNSUPPORTED_CHAIN:${a.chain}` };
 
-  const account = privateKeyToAccount(k.privateKey);
+  const signed: Signed = {};
+  const account = rememberSigned(privateKeyToAccount(k.privateKey), signed);
   // The witness binds the facilitator; the impl enforces msg.sender == facilitator.
   // Refuse to submit with a relayer other than the one signed for.
   if (account.address.toLowerCase() !== a.signedFacilitator.toLowerCase()) {
@@ -163,7 +165,7 @@ export async function settleStakeAction(a: SignedStakeAction): Promise<StakeSett
   // Phase 1: broadcast.
   let txHash: `0x${string}`;
   try {
-    txHash = await walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList });
+    txHash = await sendOnce(signed, () => walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList }), rpcOf(publicClient));
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }

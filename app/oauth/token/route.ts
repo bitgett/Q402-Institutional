@@ -104,6 +104,7 @@ export async function POST(req: NextRequest) {
     } catch {
       return oauthError("server_error", "Could not save the connection, try again", 500);
     }
+    if (!grant) return oauthError("invalid_grant", "Another connection of this app was just completed; use that one");
     await markCodeUsed(rawCode as string, grant.grantId);
     const tokens = await issueTokens(
       { grantId: grant.grantId, owner: code.owner, clientId, scope: code.scope, resource: code.resource },

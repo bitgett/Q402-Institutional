@@ -13,6 +13,7 @@ import { kv } from "@vercel/kv";
 import type { RemoteConsentBackend, RemoteConsentRecord } from "@quackai/q402-mcp/remote";
 import { rateLimit } from "@/app/lib/ratelimit";
 import { KV_NS, OAUTH_ISSUER, rl } from "./config";
+import { getLiveGrant } from "./store";
 import { randomToken, sha256Hex } from "./util";
 
 const recKey = (grantId: string, t: string) => `${KV_NS}:mcp_consent:${grantId}:${t}`;
@@ -64,6 +65,9 @@ export function consentBackendFor(grantId: string): RemoteConsentBackend {
       return (await kv.get<RemoteConsentRecord>(recKey(grantId, token))) ?? null;
     },
     async claim(token, ttlSec) {
+      // Last step before paying: the app may have been disconnected, or its
+      // 90 days may have ended, since this call started.
+      if (!(await getLiveGrant(grantId))) return false;
       const r = await kv.set(usedKey(grantId, token), 1, { nx: true, ex: ttlSec });
       return r === "OK";
     },

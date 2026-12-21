@@ -212,6 +212,8 @@ describe("E-5 consent store is per connection and single-use", () => {
   it("a preview token from one connection can't be confirmed in another", async () => {
     const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
     const one = consentBackendFor("g_one"), two = consentBackendFor("g_two");
+    const { KV_NS } = await import("@/app/lib/oauth/config");
+    store.set(`${KV_NS}:grant:g_one`, { grantId: "g_one", owner: ALICE, clientId: "c", clientLabel: "Claude", keyFp: "x", createdAt: new Date().toISOString(), expiresAtMs: Date.now() + 1e9 });
     const intent = JSON.stringify({ t: "pay" });
     const intentHash = "0x" + createHash("sha256").update(intent).digest("hex");
     await one.put("ct_" + "a".repeat(32), { intentHash, intent, issuedAt: new Date().toISOString() }, 60);
@@ -482,5 +484,52 @@ describe("12-21 David Lee: 1-hour sign-in, an AI may press Approve", () => {
       const ok = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${s}` }), { params: Promise.resolve({ id }) });
       expect(await ok.text()).toContain("Approved");
     } finally { globalThis.fetch = real; }
+  });
+});
+
+describe("payments follow the connection and name the wallet", () => {
+  const TO = "0x" + "f".repeat(40);
+  const parse = async (r: Response) => JSON.parse((await r.json()).result.content[0].text);
+  const payArgs = { chain: "bnb", token: "USDT", amount: "1", to: TO, confirm: true };
+
+  it("disconnecting while the call is running stops the payment", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { getLiveGrant, revokeGrant } = await import("@/app/lib/oauth/store");
+    const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
+    const grantId = [...store.keys()].find(k => /:grant:g_/.test(k))!.split(":").pop()!;
+    expect(await getLiveGrant(grantId)).not.toBeNull();
+    await revokeGrant(grantId); // the endpoint had already let the call in
+    expect(await consentBackendFor(grantId).claim("ct_" + "c".repeat(32), 60)).toBe(false);
+    expect([...store.keys()].some(k => k.includes("mcp_consent_used"))).toBe(false);
+    void a;
+  });
+
+  it("two connections of one app finishing together leave one", async () => {
+    const { createGrant, listGrants } = await import("@/app/lib/oauth/store");
+    const client = { clientId: "q402c2_same", clientName: "Claude", redirectUris: [], createdAt: "" };
+    const made = await Promise.all([1, 2, 3].map(() => createGrant(ALICE, client, "Claude", "fp")));
+    const left = (await listGrants(ALICE)).filter(g => g.clientId === "q402c2_same");
+    expect(left).toHaveLength(1);
+    // Only the one that stays is told it's connected.
+    expect(made.filter(Boolean).map(g => g!.grantId)).toEqual([left[0]!.grantId]);
+    await createGrant(ALICE, { ...client, clientId: "q402c2_other" }, "Claude", "fp");
+    expect(await listGrants(ALICE)).toHaveLength(2);
+  });
+
+  it("the approval page shows the default Agent Wallet's address", async () => {
+    const AW = "0x" + "Ab".repeat(20);
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}", { status: 400, headers: { "content-type": "application/json" } })) as typeof fetch;
+    const lib = await import("@/app/lib/agentic-wallet");
+    const spy = vi.spyOn(lib, "getDefaultAgenticWallet").mockResolvedValue({ address: AW } as never);
+    try {
+      const a = await fullFlow(ALICE, "alice@example.com");
+      const r = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs })));
+      const id = String(r.approvalRequired.url).split("/").pop()!;
+      const page = await (await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) })).text();
+      expect(page).toContain("From wallet");
+      expect(page).toContain(AW.toLowerCase());
+      expect(page).not.toContain("Your default Agent Wallet");
+    } finally { spy.mockRestore(); globalThis.fetch = real; }
   });
 });

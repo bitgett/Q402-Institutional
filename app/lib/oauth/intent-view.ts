@@ -75,7 +75,7 @@ const chainName = (v: unknown): string | null => {
 const walletRow = (v: unknown): IntentRow | null => {
   if (v === undefined || v === null || v === "") return { label: "From", value: "Your default Agent Wallet" };
   const a = addr(v);
-  return a ? { label: "From Agent Wallet", value: a } : null;
+  return a ? { label: "From wallet", value: a } : null;
 };
 
 const STAKE_TIERS: Record<number, string> = { 0: "30-day lock", 1: "60-day lock", 2: "120-day lock", 3: "180-day lock" };
@@ -212,11 +212,10 @@ function bridgeView(o: Record<string, unknown>, kind: "bridge" | "oft"): IntentV
     feeUnit = ft === "LINK" ? "LINK" : feeUnit;
     rows.push({ label: "Fee paid in", value: ft === "LINK" ? "LINK" : "the chain's native gas token" });
   }
-  if (o.maxFeeRaw !== null && o.maxFeeRaw !== undefined) {
-    const mf = str(o.maxFeeRaw);
-    if (!mf || !RAW.test(mf)) return null;
-    rows.push({ label: "Max fee", value: `${fromRaw(mf, 18)} ${feeUnit}` });
-  }
+  // The fee is quoted again when it runs: approve the most it can be.
+  const mf = str(o.maxFeeRaw);
+  if (!mf || !RAW.test(mf)) return null;
+  rows.push({ label: "Fee, at most", value: `${fromRaw(mf, 18)} ${feeUnit}`, strong: true });
   return { title: `Bridge ${human} ${token} from ${src} to ${dst}`, rows };
 }
 
