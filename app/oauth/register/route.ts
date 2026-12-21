@@ -6,15 +6,15 @@
 import { NextRequest } from "next/server";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { registerClient } from "@/app/lib/oauth/store";
-import { parseClientMetadata } from "@/app/lib/oauth/validate";
-import { oauthError, oauthJson, preflight } from "@/app/lib/oauth/http";
+import { ipBucket, parseClientMetadata } from "@/app/lib/oauth/validate";
+import { oauthError, oauthJson, preflight, rateLimited } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  if (!(await rateLimit(getClientIP(req), "oauth-register", 20, 3600))) {
-    return oauthError("slow_down", "Too many registrations", 429);
-  }
+  // Per /64 for IPv6, plus a global ceiling so rotating IPs can't flood KV.
+  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-register", 60, 3600))) return rateLimited();
+  if (!(await rateLimit("global", "oauth-register-global", 2000, 3600))) return rateLimited();
   const raw = await req.text();
   if (raw.length > 8192) return oauthError("invalid_client_metadata", "Body too large");
   let body: unknown;

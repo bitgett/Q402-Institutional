@@ -28,6 +28,7 @@ const kvMock = vi.hoisted(() => ({
   sadd: vi.fn(),
   srem: vi.fn(),
   smembers: vi.fn(),
+  expire: vi.fn(),
 }));
 vi.mock("@vercel/kv", () => ({ kv: kvMock }));
 vi.mock("@/app/lib/ratelimit", () => ({ rateLimit: async () => true, getClientIP: () => "203.0.113.9" }));
@@ -46,7 +47,8 @@ import { POST as register } from "@/app/oauth/register/route";
 import { GET as authorizeGet, POST as authorizePost } from "@/app/oauth/authorize/route";
 import { POST as token } from "@/app/oauth/token/route";
 import { POST as revoke } from "@/app/oauth/revoke/route";
-import { verifyAccessToken } from "@/app/lib/oauth/store";
+import { verifyAccessToken, listGrants } from "@/app/lib/oauth/store";
+import { GET as connectionsGet, POST as connectionsPost } from "@/app/oauth/connections/route";
 import { MCP_RESOURCE, OAUTH_ISSUER } from "@/app/lib/oauth/config";
 import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
 
@@ -60,7 +62,9 @@ const BOB_KEY = "q402_live_bob_" + "y".repeat(20);
 function sid(): string { return randomBytes(32).toString("hex"); }
 function signIn(owner: string, email: string): string {
   const s = sid();
-  store.set(`session:${s}`, { email, address: owner, createdAt: "2026-12-21T00:00:00Z", expiresAt: "2027-01-21T00:00:00Z" });
+  store.set(`session:${s}`, { email, address: owner, createdAt: new Date(Date.now()).toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+  store.set(`wallet_email_link:${owner}`, email);
+  store.set(`email_to_wallet:${email}`, owner);
   return s;
 }
 function pkce() {
@@ -68,8 +72,9 @@ function pkce() {
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   return { verifier, challenge };
 }
-function req(url: string, init: { method?: string; body?: string; ctype?: string; cookie?: string } = {}) {
+function req(url: string, init: { method?: string; body?: string; ctype?: string; cookie?: string; origin?: string | null } = {}) {
   const headers: Record<string, string> = {};
+  if ((init.method ?? "GET") === "POST" && init.origin !== null) headers["origin"] = init.origin ?? ORIGIN;
   if (init.ctype) headers["content-type"] = init.ctype;
   if (init.cookie) headers["cookie"] = init.cookie;
   return new NextRequest(url, { method: init.method ?? "GET", body: init.body, headers });
@@ -127,6 +132,7 @@ beforeEach(() => {
   kvMock.sadd.mockImplementation(async (k: string, m: string) => { const s = sets.get(k) ?? new Set(); s.add(m); sets.set(k, s); return 1; });
   kvMock.srem.mockImplementation(async (k: string, m: string) => (sets.get(k)?.delete(m) ? 1 : 0));
   kvMock.smembers.mockImplementation(async (k: string) => [...(sets.get(k) ?? [])]);
+  kvMock.expire.mockImplementation(async (k: string) => (store.has(k) ? 1 : 0));
   subs.set(ALICE, { apiKey: ALICE_KEY }); keyRecs.set(ALICE_KEY, { address: ALICE, active: true, plan: "multichain", createdAt: "x" });
   subs.set(BOB, { apiKey: BOB_KEY }); keyRecs.set(BOB_KEY, { address: BOB, active: true, plan: "multichain", createdAt: "x" });
 });
@@ -151,13 +157,19 @@ describe("O-2 registration", () => {
     ["credentials", "https://u:p@claude.ai/cb"],
     ["custom scheme", "javascript:alert(1)"],
     ["data", "data:text/html,hi"],
+    ["untrusted https host", "https://evil.example/cb"],
+    ["look-alike host", "https://claude.ai.evil.example/cb"],
   ])("rejects %s", async (_n, uri) => {
     const r = await registerClient([uri]);
     expect(r.status).toBe(400);
   });
   it("rejects confidential clients and too many redirects", async () => {
+    // RFC 7591: an unsupported auth method is replaced, not rejected; we only issue public clients.
     const r1 = await register(req(`${ORIGIN}/oauth/register`, { method: "POST", ctype: "application/json", body: JSON.stringify({ redirect_uris: [REDIRECT], token_endpoint_auth_method: "client_secret_basic" }) }));
-    expect(r1.status).toBe(400);
+    expect(r1.status).toBe(201);
+    const j1 = await r1.json();
+    expect(j1.token_endpoint_auth_method).toBe("none");
+    expect(j1.client_secret).toBeUndefined();
     const r2 = await registerClient(Array.from({ length: 6 }, (_, i) => `https://a${i}.example/cb`));
     expect(r2.status).toBe(400);
   });
@@ -219,9 +231,12 @@ describe("O-5 sign-in round trip", () => {
 describe("O-6 consent screen", () => {
   it("escapes a hostile app name", async () => {
     const s = signIn(ALICE, "alice@example.com");
-    const { body: c } = await registerClient([REDIRECT], `<img src=x onerror=alert(1)>"Claude`);
+    const LOOP = "http://127.0.0.1:9100/cb";
+    const { body: c } = await registerClient([LOOP], `<img src=x onerror=alert(1)>"Claude`);
     const { challenge } = pkce();
-    const html = await (await authorizeGet(req(authorizeUrl(c.client_id, challenge), { cookie: `q402_sid=${s}` }))).text();
+    const html = await (await authorizeGet(req(authorizeUrl(c.client_id, challenge, { redirect_uri: LOOP }), { cookie: `q402_sid=${s}` }))).text();
+    // a loopback app is never presented as "Claude", whatever it calls itself
+    expect(html).toContain("An app on this computer");
     expect(html).not.toContain("<img src=x");
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
@@ -264,7 +279,7 @@ describe("O-7 consent POST", () => {
 describe("O-8 code exchange", () => {
   it("PKCE, single use, client/redirect binding, no API key in output", async () => {
     const s = signIn(ALICE, "alice@example.com");
-    const { body: c } = await registerClient([REDIRECT, "https://other.example/cb"]);
+    const { body: c } = await registerClient([REDIRECT, "https://claude.com/api/mcp/auth_callback"]);
     const { verifier, challenge } = pkce();
     const back = await consentAndApprove(s, c.client_id, challenge);
     expect(back.searchParams.get("state")).toBe("st-123");
@@ -278,7 +293,7 @@ describe("O-8 code exchange", () => {
     expect(afterBurn.body.error).toBe("invalid_grant");
 
     const back2 = await consentAndApprove(s, c.client_id, challenge);
-    const wrongRedirect = await exchange(c.client_id, back2.searchParams.get("code")!, verifier, "https://other.example/cb");
+    const wrongRedirect = await exchange(c.client_id, back2.searchParams.get("code")!, verifier, "https://claude.com/api/mcp/auth_callback");
     expect(wrongRedirect.body.error).toBe("invalid_grant");
 
     const back3 = await consentAndApprove(s, c.client_id, challenge);
@@ -286,7 +301,7 @@ describe("O-8 code exchange", () => {
     expect(ok.status).toBe(200);
     expect(ok.body.token_type).toBe("Bearer");
     expect(JSON.stringify(ok.body)).not.toContain("q402_live_");
-    expect(await verifyAccessToken(ok.body.access_token, MCP_RESOURCE)).toMatchObject({ owner: ALICE });
+    expect((await verifyAccessToken(ok.body.access_token, MCP_RESOURCE))?.rec.owner).toBe(ALICE);
   });
   it("two simultaneous exchanges of one code: exactly one succeeds", async () => {
     const s = signIn(ALICE, "alice@example.com");
@@ -304,7 +319,10 @@ describe("O-9 refresh rotation", () => {
     const refresh = (rt: string) => token(req(`${ORIGIN}/oauth/token`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt, client_id: clientId }).toString() })).then(r => r.json());
     const r1 = await refresh(tokens.refresh_token);
     expect(r1.access_token).toBeTruthy();
+    const t = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(t + 60_000);
     const replay = await refresh(tokens.refresh_token);
+    vi.restoreAllMocks();
     expect(replay.error).toBe("invalid_grant");
     expect(await verifyAccessToken(r1.access_token, MCP_RESOURCE)).toBeNull();
     const r2 = await refresh(r1.refresh_token);
@@ -328,8 +346,8 @@ describe("O-10 revocation and isolation", () => {
   it("tokens are bound to their own account and resource", async () => {
     const a = await fullFlow(ALICE, "alice@example.com");
     const b = await fullFlow(BOB, "bob@example.com");
-    expect((await verifyAccessToken(a.tokens.access_token, MCP_RESOURCE))?.owner).toBe(ALICE);
-    expect((await verifyAccessToken(b.tokens.access_token, MCP_RESOURCE))?.owner).toBe(BOB);
+    expect((await verifyAccessToken(a.tokens.access_token, MCP_RESOURCE))?.rec.owner).toBe(ALICE);
+    expect((await verifyAccessToken(b.tokens.access_token, MCP_RESOURCE))?.rec.owner).toBe(BOB);
     expect(await verifyAccessToken(a.tokens.access_token, "https://evil.example/mcp")).toBeNull();
     expect(await verifyAccessToken("garbage", MCP_RESOURCE)).toBeNull();
   });
@@ -353,5 +371,132 @@ describe("O-11 return path", () => {
   ])("rejects %s", v => expect(safeOAuthReturnPath(v)).toBeNull());
   it("accepts the consent path", () => {
     expect(safeOAuthReturnPath("/oauth/authorize?client_id=a&x=1")).toBe("/oauth/authorize?client_id=a&x=1");
+  });
+});
+
+// ── audit round 2 regressions ────────────────────────────────────────────
+
+describe("R2-H4 fresh sign-in and verified wallet required", () => {
+  it("a 30-day-old session gets 'Confirm it's you', no consent ticket", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    const rec = store.get(`session:${s}`) as Record<string, string>;
+    store.set(`session:${s}`, { ...rec, createdAt: new Date(Date.now() - 20 * 24 * 3600e3).toISOString() });
+    const { body: c } = await registerClient();
+    const html = await (await authorizeGet(req(authorizeUrl(c.client_id, pkce().challenge), { cookie: `q402_sid=${s}` }))).text();
+    expect(html).toContain("Confirm it");
+    expect(html).not.toContain('name="ticket"');
+  });
+  it("a wallet session not backed by the bridge is refused", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    store.set(`email_to_wallet:alice@example.com`, BOB); // email bound elsewhere
+    const { body: c } = await registerClient();
+    const r = await authorizeGet(req(authorizeUrl(c.client_id, pkce().challenge), { cookie: `q402_sid=${s}` }));
+    expect(r.status).toBe(403);
+    expect(await r.text()).toContain("Wallet not verified");
+  });
+  it("cross-site consent POST is blocked", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    const { body: c } = await registerClient();
+    const t = ticketFrom(await (await authorizeGet(req(authorizeUrl(c.client_id, pkce().challenge), { cookie: `q402_sid=${s}` }))).text());
+    const r = await authorizePost(req(`${ORIGIN}/oauth/authorize`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: `ticket=${t}&decision=approve`, cookie: `q402_sid=${s}`, origin: "https://evil.example" }));
+    expect(r.status).toBe(403);
+    const none = await authorizePost(req(`${ORIGIN}/oauth/authorize`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: `ticket=${t}&decision=approve`, cookie: `q402_sid=${s}`, origin: null }));
+    expect(none.status).toBe(403);
+  });
+  it("the Allow button starts disabled and the page carries a nonce'd CSP", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    const { body: c } = await registerClient();
+    const r = await authorizeGet(req(authorizeUrl(c.client_id, pkce().challenge), { cookie: `q402_sid=${s}` }));
+    const html = await r.text();
+    expect(html).toMatch(/id="allow" disabled/);
+    expect(r.headers.get("content-security-policy")).toMatch(/script-src 'nonce-[A-Za-z0-9_-]+'/);
+  });
+});
+
+describe("R2-H3 revocation, key rotation, absolute lifetime", () => {
+  it("Connected apps lists and disconnects only the owner's grants", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const b = await fullFlow(BOB, "bob@example.com");
+    const page = await (await connectionsGet(req(`${ORIGIN}/oauth/connections`, { cookie: `q402_sid=${a.sid}` }))).text();
+    expect(page).toContain("Claude");
+    const [bobGrant] = await listGrants(BOB);
+    // Alice can't disconnect Bob's app
+    await connectionsPost(req(`${ORIGIN}/oauth/connections`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: `grant=${bobGrant!.grantId}`, cookie: `q402_sid=${a.sid}` }));
+    expect(await verifyAccessToken(b.tokens.access_token, MCP_RESOURCE)).not.toBeNull();
+    const [aliceGrant] = await listGrants(ALICE);
+    await connectionsPost(req(`${ORIGIN}/oauth/connections`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: `grant=${aliceGrant!.grantId}`, cookie: `q402_sid=${a.sid}` }));
+    expect(await verifyAccessToken(a.tokens.access_token, MCP_RESOURCE)).toBeNull();
+  });
+  it("rotating the API key ends the connection on refresh", async () => {
+    const { clientId, tokens } = await fullFlow();
+    const NEW = "q402_live_alice_rotated_" + "z".repeat(12);
+    subs.set(ALICE, { apiKey: NEW }); keyRecs.set(NEW, { address: ALICE, active: true, plan: "multichain", createdAt: "x" });
+    const r = await (await token(req(`${ORIGIN}/oauth/token`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId }).toString() }))).json();
+    expect(r.error).toBe("invalid_grant");
+    expect(await verifyAccessToken(tokens.access_token, MCP_RESOURCE)).toBeNull();
+  });
+  it("a connection stops working after 90 days", async () => {
+    const { tokens } = await fullFlow();
+    const t = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(t + 91 * 24 * 3600e3);
+    expect(await verifyAccessToken(tokens.access_token, MCP_RESOURCE)).toBeNull();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("R2-M1/M5/L code replay, reconnect, refresh retry", () => {
+  it("replaying a redeemed code revokes the connection it produced", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    const { body: c } = await registerClient();
+    const { verifier, challenge } = pkce();
+    const code = (await consentAndApprove(s, c.client_id, challenge)).searchParams.get("code")!;
+    const ok = await exchange(c.client_id, code, verifier);
+    expect(ok.status).toBe(200);
+    const replay = await exchange(c.client_id, code, verifier);
+    expect(replay.body.error).toBe("invalid_grant");
+    expect(await verifyAccessToken(ok.body.access_token, MCP_RESOURCE)).toBeNull();
+  });
+  it("reconnecting the same app replaces its connection instead of piling up", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    const { body: c } = await registerClient();
+    for (let i = 0; i < 3; i++) {
+      const { verifier, challenge } = pkce();
+      const code = (await consentAndApprove(s, c.client_id, challenge)).searchParams.get("code")!;
+      expect((await exchange(c.client_id, code, verifier)).status).toBe(200);
+    }
+    expect((await listGrants(ALICE)).length).toBe(1);
+  });
+  it("an immediate refresh retry is refused without killing the connection", async () => {
+    const { clientId, tokens } = await fullFlow();
+    const refresh = (rt: string) => token(req(`${ORIGIN}/oauth/token`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt, client_id: clientId }).toString() })).then(r => r.json());
+    const r1 = await refresh(tokens.refresh_token);
+    const retry = await refresh(tokens.refresh_token);
+    expect(retry.error).toBe("invalid_grant");
+    expect(await verifyAccessToken(r1.access_token, MCP_RESOURCE)).not.toBeNull();
+  });
+});
+
+describe("R2-I1/I3 trial accounts and loopback ports", () => {
+  it("a trial-only email account can connect", async () => {
+    const TRIAL = "q402_live_trial_" + "t".repeat(20);
+    const owner = "email:trial@example.com";
+    subs.set(owner, { apiKey: "", trialApiKey: TRIAL } as never);
+    keyRecs.set(TRIAL, { address: owner, active: true, plan: "trial", createdAt: "x" });
+    const s = sid();
+    store.set(`session:${s}`, { email: "trial@example.com", createdAt: new Date().toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+    store.set("email_to_addr:trial@example.com", owner);
+    const { body: c } = await registerClient();
+    const { verifier, challenge } = pkce();
+    const code = (await consentAndApprove(s, c.client_id, challenge)).searchParams.get("code")!;
+    const ok = await exchange(c.client_id, code, verifier);
+    expect(ok.status).toBe(200);
+  });
+  it("loopback redirect matches on any port", async () => {
+    const s = signIn(ALICE, "alice@example.com");
+    const { body: c } = await registerClient(["http://127.0.0.1:1000/callback"]);
+    const p = new URLSearchParams({ response_type: "code", client_id: c.client_id, redirect_uri: "http://127.0.0.1:54321/callback", code_challenge: pkce().challenge, code_challenge_method: "S256", state: "s" });
+    const html = await (await authorizeGet(req(`${ORIGIN}/oauth/authorize?${p}`, { cookie: `q402_sid=${s}` }))).text();
+    expect(html).toContain('name="ticket"');
+    expect(html).toContain("An app on this computer");
   });
 });

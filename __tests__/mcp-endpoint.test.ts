@@ -28,6 +28,7 @@ const kvMock = vi.hoisted(() => ({
   sadd: vi.fn(),
   srem: vi.fn(),
   smembers: vi.fn(),
+  expire: vi.fn(),
 }));
 vi.mock("@vercel/kv", () => ({ kv: kvMock }));
 vi.mock("@/app/lib/ratelimit", () => ({ rateLimit: async () => true, getClientIP: () => "203.0.113.9" }));
@@ -61,7 +62,9 @@ const BOB_KEY = "q402_live_bob_" + "y".repeat(20);
 function sid(): string { return randomBytes(32).toString("hex"); }
 function signIn(owner: string, email: string): string {
   const s = sid();
-  store.set(`session:${s}`, { email, address: owner, createdAt: "2026-12-21T00:00:00Z", expiresAt: "2027-01-21T00:00:00Z" });
+  store.set(`session:${s}`, { email, address: owner, createdAt: new Date(Date.now()).toISOString(), expiresAt: "2099-01-01T00:00:00Z" });
+  store.set(`wallet_email_link:${owner}`, email);
+  store.set(`email_to_wallet:${email}`, owner);
   return s;
 }
 function pkce() {
@@ -69,8 +72,9 @@ function pkce() {
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   return { verifier, challenge };
 }
-function req(url: string, init: { method?: string; body?: string; ctype?: string; cookie?: string } = {}) {
+function req(url: string, init: { method?: string; body?: string; ctype?: string; cookie?: string; origin?: string | null } = {}) {
   const headers: Record<string, string> = {};
+  if ((init.method ?? "GET") === "POST" && init.origin !== null) headers["origin"] = init.origin ?? ORIGIN;
   if (init.ctype) headers["content-type"] = init.ctype;
   if (init.cookie) headers["cookie"] = init.cookie;
   return new NextRequest(url, { method: init.method ?? "GET", body: init.body, headers });
@@ -128,6 +132,7 @@ beforeEach(() => {
   kvMock.sadd.mockImplementation(async (k: string, m: string) => { const s = sets.get(k) ?? new Set(); s.add(m); sets.set(k, s); return 1; });
   kvMock.srem.mockImplementation(async (k: string, m: string) => (sets.get(k)?.delete(m) ? 1 : 0));
   kvMock.smembers.mockImplementation(async (k: string) => [...(sets.get(k) ?? [])]);
+  kvMock.expire.mockImplementation(async (k: string) => (store.has(k) ? 1 : 0));
   subs.set(ALICE, { apiKey: ALICE_KEY }); keyRecs.set(ALICE_KEY, { address: ALICE, active: true, plan: "multichain", createdAt: "x" });
   subs.set(BOB, { apiKey: BOB_KEY }); keyRecs.set(BOB_KEY, { address: BOB, active: true, plan: "multichain", createdAt: "x" });
 });
@@ -209,5 +214,34 @@ describe("E-5 consent store is per connection and single-use", () => {
     expect(await two.get("ct_" + "a".repeat(32))).toBeNull();
     expect(await one.claim("ct_" + "a".repeat(32), 60)).toBe(true);
     expect(await one.claim("ct_" + "a".repeat(32), 60)).toBe(false);
+  });
+});
+
+describe("E-6 (audit 2 H5) generic fetch is not reachable remotely", () => {
+  it("q402_x402_fetch is refused at /api/mcp", async () => {
+    const { tokens } = await fullFlow();
+    const r = await mcpPost(mcpReq(tokens.access_token, "tools/call", { name: "q402_x402_fetch", arguments: { url: "http://169.254.169.254/" } }));
+    const body = await r.json();
+    expect(body.result.isError).toBe(true);
+    expect(JSON.stringify(body)).toContain("not available on the remote");
+  });
+});
+
+describe("E-7 key rotation ends the connection at /api/mcp", () => {
+  it("401 after the key changes", async () => {
+    const { tokens } = await fullFlow();
+    const NEW = "q402_live_alice_new_" + "n".repeat(16);
+    subs.set(ALICE, { apiKey: NEW }); keyRecs.set(NEW, { address: ALICE, active: true, plan: "multichain", createdAt: "x" });
+    expect((await mcpPost(mcpReq(tokens.access_token, "tools/list", {}))).status).toBe(401);
+  });
+});
+
+describe("E-8 lower-case bearer accepted", () => {
+  it("bearer scheme is case-insensitive", async () => {
+    const { tokens } = await fullFlow();
+    const r = mcpReq(null, "tools/list", {});
+    const h = new Headers(r.headers); h.set("authorization", `bearer ${tokens.access_token}`);
+    const res = await mcpPost(new NextRequest(r.url, { method: "POST", headers: h, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }));
+    expect(res.status).toBe(200);
   });
 });

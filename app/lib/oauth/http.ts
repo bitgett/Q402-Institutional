@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
-import { CODE_TTL_SEC, MCP_RESOURCE, OAUTH_ISSUER, OAUTH_SCOPE } from "./config";
-import { escapeHtml } from "./util";
+import { NextRequest, NextResponse } from "next/server";
+import { MCP_RESOURCE, OAUTH_ISSUER, OAUTH_SCOPE } from "./config";
+import { escapeHtml, randomToken } from "./util";
 
 /**
  * CORS for the machine endpoints (metadata, register, token, revoke).
@@ -29,6 +29,12 @@ export function oauthJson(body: unknown, status = 200): NextResponse {
 
 export function oauthError(error: string, description: string, status = 400): NextResponse {
   return oauthJson({ error, error_description: description }, status);
+}
+
+export function rateLimited(): NextResponse {
+  const r = oauthError("invalid_request", "Too many requests, try again in a minute", 429);
+  r.headers.set("Retry-After", "60");
+  return r;
 }
 
 export function authorizationServerMetadata() {
@@ -60,26 +66,52 @@ export function protectedResourceMetadata() {
   };
 }
 
-/** Plain HTML page for the browser leg (consent, errors, hand-back). */
-export function htmlPage(status: number, title: string, bodyHtml: string, extraHead = ""): NextResponse {
+/**
+ * POSTs from our own HTML pages only: Origin must be this site and, when the
+ * browser sends it, Sec-Fetch-Site must be same-origin (audit 2, H4).
+ */
+export function sameOriginPostError(req: NextRequest): string | null {
+  const origin = req.headers.get("origin");
+  const self = new URL(req.url).origin;
+  if (!origin || origin !== self) return "cross-site request";
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin") return "cross-site request";
+  return null;
+}
+
+/**
+ * Plain HTML page for the browser leg (consent, errors, hand-back). Each page
+ * gets its own CSP: only its own nonce'd script may run, nothing may frame it.
+ */
+export function htmlPage(
+  status: number,
+  title: string,
+  bodyHtml: string,
+  opts: { extraHead?: string; script?: string } = {},
+): NextResponse {
+  const nonce = randomToken(16);
+  const script = opts.script ? `<script nonce="${nonce}">${opts.script}</script>` : "";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer">${extraHead}
+<meta name="referrer" content="no-referrer">${opts.extraHead ?? ""}
 <title>${escapeHtml(title)}</title>
 <style>
 :root{color-scheme:dark}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#eef0f4;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{width:min(460px,92vw);padding:32px;border:1px solid #232733;border-radius:16px;background:#12151c}
-h1{font-size:20px;margin:0 0 16px}
+main{width:min(480px,92vw);padding:32px;border:1px solid #232733;border-radius:16px;background:#12151c}
+h1{font-size:20px;margin:0 0 16px;text-wrap:balance}
 p,li{color:#b9bfcc}
 ul{padding-left:20px}
-.who{padding:12px 14px;border-radius:10px;background:#0b0d12;border:1px solid #232733;margin:16px 0;word-break:break-all}
+.who{padding:12px 14px;border-radius:10px;background:#0b0d12;border:1px solid #232733;margin:16px 0;word-break:break-all;font-variant-numeric:tabular-nums}
+.warn{padding:12px 14px;border-radius:10px;border:1px solid #5a4a12;background:#1d190b;color:#f3e3a3}
 .row{display:flex;gap:12px;margin-top:24px}
 button,a.btn{flex:1;font:600 15px system-ui,sans-serif;padding:12px 16px;border-radius:10px;border:1px solid #2c3140;background:#1a1e28;color:#eef0f4;cursor:pointer;text-align:center;text-decoration:none}
 button.primary{background:#ffd21f;color:#111;border-color:#ffd21f}
+button[disabled]{opacity:.45;cursor:not-allowed}
 button:focus-visible,a.btn:focus-visible{outline:2px solid #ffd21f;outline-offset:2px}
 small{color:#8a91a1}
-</style></head><body><main>${bodyHtml}</main></body></html>`;
+table{width:100%;border-collapse:collapse}td{padding:8px 0;border-top:1px solid #232733;vertical-align:middle}
+</style></head><body><main>${bodyHtml}</main>${script}</body></html>`;
   return new NextResponse(html, {
     status,
     headers: {
@@ -87,15 +119,22 @@ small{color:#8a91a1}
       ...NO_STORE,
       "Referrer-Policy": "no-referrer",
       "X-Frame-Options": "DENY",
+      "Content-Security-Policy":
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; ` +
+        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     },
   });
 }
 
-/** Redirect target with params appended (keeps any existing query). */
+/** Append params to a registered redirect URI without re-encoding its own query. */
 export function withParams(redirectUri: string, params: Record<string, string | null | undefined>): string {
-  const u = new URL(redirectUri);
-  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined) u.searchParams.set(k, v);
-  return u.toString();
+  const enc = Object.entries(params)
+    .filter(([, v]) => v !== null && v !== undefined)
+    .map(([key, v]) => `${encodeURIComponent(key)}=${encodeURIComponent(v as string)}`)
+    .join("&");
+  if (!enc) return redirectUri;
+  const sep = !redirectUri.includes("?") ? "?" : /[?&]$/.test(redirectUri) ? "" : "&";
+  return redirectUri + sep + enc;
 }
 
 /**
@@ -110,8 +149,6 @@ export function handBack(url: string): NextResponse {
     200,
     "Returning to your app",
     `<h1>Returning to your app…</h1><p>If nothing happens, <a href="${safe}">continue</a>.</p>`,
-    `<meta http-equiv="refresh" content="0;url=${safe}">`,
+    { extraHead: `<meta http-equiv="refresh" content="0;url=${safe}">` },
   );
 }
-
-export { CODE_TTL_SEC };

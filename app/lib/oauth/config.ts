@@ -16,18 +16,33 @@ export const OAUTH_ISSUER = (process.env.OAUTH_ISSUER ?? "https://q402.quackai.a
 export const MCP_RESOURCE = `${OAUTH_ISSUER}/api/mcp`;
 export const OAUTH_SCOPE = "q402";
 
+/**
+ * KV namespace. Preview deployments get their own, so a token minted on a
+ * preview (which may share the production KV) never works on production.
+ */
+const VERCEL_ENV = process.env.VERCEL_ENV;
+export const KV_NS = !VERCEL_ENV || VERCEL_ENV === "production" ? "oauth" : `oauth-${VERCEL_ENV}`;
+
 /** One-time authorization code lifetime. */
 export const CODE_TTL_SEC = 60;
 /** Access token lifetime. */
 export const ACCESS_TTL_SEC = 60 * 60;
-/** Refresh token lifetime (rotated on every use). */
+/** Refresh token lifetime (rotated on every use, never past the grant's end). */
 export const REFRESH_TTL_SEC = 30 * 24 * 60 * 60;
+/** Absolute lifetime of a connection; the user reconnects after this. */
+export const GRANT_MAX_AGE_SEC = 90 * 24 * 60 * 60;
 /** How long a rendered consent screen stays valid. */
 export const CONSENT_TICKET_TTL_SEC = 10 * 60;
-/** Registered client lifetime (re-registration is cheap for clients). */
+/** A registered client lives a day until it first completes a token exchange... */
+export const CLIENT_PENDING_TTL_SEC = 24 * 60 * 60;
+/** ...then 180 days, extended on every exchange / refresh. */
 export const CLIENT_TTL_SEC = 180 * 24 * 60 * 60;
 /** Cookie that carries the consent URL across the sign-in round trip. */
 export const RETURN_COOKIE = "q402_oauth_return";
 export const RETURN_COOKIE_TTL_SEC = 15 * 60;
-/** Max grants one account can hold (each connected client = one grant). */
+/** Approving a connection needs a sign-in at most this old. */
+export const FRESH_LOGIN_SEC = 15 * 60;
+/** Max live connections per account; the oldest is replaced beyond this. */
 export const MAX_GRANTS_PER_OWNER = 20;
+/** A rotated refresh token presented again within this window is treated as a retry, not theft. */
+export const REFRESH_REUSE_GRACE_SEC = 30;

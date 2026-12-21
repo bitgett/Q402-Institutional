@@ -7,10 +7,11 @@
  */
 import { kv } from "@vercel/kv";
 import type { RemoteConsentBackend, RemoteConsentRecord } from "@quackai/q402-mcp/remote";
+import { KV_NS } from "./config";
 
 export function consentBackendFor(grantId: string): RemoteConsentBackend {
-  const recKey = (t: string) => `mcp:consent:${grantId}:${t}`;
-  const usedKey = (t: string) => `mcp:consent_used:${grantId}:${t}`;
+  const recKey = (t: string) => `${KV_NS}:mcp_consent:${grantId}:${t}`;
+  const usedKey = (t: string) => `${KV_NS}:mcp_consent_used:${grantId}:${t}`;
   return {
     async put(token, record, ttlSec) {
       await kv.set(recKey(token), record, { ex: ttlSec });

@@ -12,8 +12,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleRemoteMcpRequest } from "@quackai/q402-mcp/remote";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { MCP_RESOURCE, OAUTH_ISSUER } from "@/app/lib/oauth/config";
-import { verifyAccessToken } from "@/app/lib/oauth/store";
-import { liveApiKeyFor } from "@/app/lib/oauth/account";
+import { revokeGrant, verifyAccessToken } from "@/app/lib/oauth/store";
+import { liveKeysFor } from "@/app/lib/oauth/account";
+import { ipBucket } from "@/app/lib/oauth/validate";
 import { consentBackendFor } from "@/app/lib/oauth/mcp-consent";
 import { NO_STORE } from "@/app/lib/oauth/http";
 
@@ -49,39 +50,52 @@ function withCors(res: Response): Response {
 }
 
 async function handle(req: NextRequest): Promise<Response> {
-  if (!(await rateLimit(getClientIP(req), "mcp-ip", 300, 60))) {
+  // Generous per IP (claude.ai shares egress IPs across users); the real limit is per connection.
+  if (!(await rateLimit(ipBucket(getClientIP(req)), "mcp-ip", 3000, 60))) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { ...CORS, "Retry-After": "60" } });
   }
 
   const auth = req.headers.get("authorization") ?? "";
-  const m = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(auth);
+  const m = /^bearer ([A-Za-z0-9_-]{43})$/i.exec(auth.trim());
   if (!m) return unauthorized(auth ? "invalid_token" : undefined);
-  const rec = await verifyAccessToken(m[1], MCP_RESOURCE);
-  if (!rec) return unauthorized("invalid_token");
+  const access = await verifyAccessToken(m[1], MCP_RESOURCE);
+  if (!access) return unauthorized("invalid_token");
+  const { rec, grant } = access;
 
-  if (!(await rateLimit(rec.grantId, "mcp-grant", 120, 60))) {
+  if (!(await rateLimit(grant.grantId, "mcp-grant", 120, 60))) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { ...CORS, "Retry-After": "60" } });
   }
 
-  const apiKey = await liveApiKeyFor(rec.owner);
-  if (!apiKey) {
+  const keys = await liveKeysFor(rec.owner);
+  if (!keys) {
     return NextResponse.json(
       { error: "no_active_key", error_description: "This Q402 account has no active live API key." },
       { status: 403, headers: { ...CORS, ...NO_STORE } },
     );
   }
-
-  const len = Number(req.headers.get("content-length") ?? "0");
-  if (Number.isFinite(len) && len > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "Request too large" }, { status: 413, headers: CORS });
+  if (keys.fp !== grant.keyFp) {
+    // The account key was rotated or replaced since the user approved this app.
+    await revokeGrant(grant.grantId);
+    return unauthorized("invalid_token");
   }
 
-  const res = await handleRemoteMcpRequest(req, {
-    values: {
-      Q402_API_KEY: apiKey,
-      Q402_ENABLE_REAL_PAYMENTS: "1",
-    },
-    backends: { consent: consentBackendFor(rec.grantId) },
+  // Read the body ourselves so the size cap holds for chunked requests too.
+  let forward: Request = req;
+  if (req.method === "POST") {
+    const buf = await req.arrayBuffer();
+    if (buf.byteLength > MAX_BODY_BYTES) {
+      return NextResponse.json({ error: "Request too large" }, { status: 413, headers: CORS });
+    }
+    forward = new Request(req.url, { method: "POST", headers: req.headers, body: buf });
+  }
+
+  const values: Record<string, string> = { Q402_ENABLE_REAL_PAYMENTS: "1" };
+  if (keys.paid) values.Q402_API_KEY = keys.paid;
+  if (keys.trial) values.Q402_TRIAL_API_KEY = keys.trial;
+
+  const res = await handleRemoteMcpRequest(forward, {
+    values,
+    backends: { consent: consentBackendFor(grant.grantId) },
     relayBaseUrl: `${OAUTH_ISSUER}/api`,
   });
   return withCors(res);

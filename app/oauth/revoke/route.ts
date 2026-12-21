@@ -6,14 +6,13 @@
 import { NextRequest } from "next/server";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
 import { grantForAnyToken, revokeGrant } from "@/app/lib/oauth/store";
-import { oauthError, oauthJson, preflight } from "@/app/lib/oauth/http";
+import { oauthJson, preflight, rateLimited } from "@/app/lib/oauth/http";
+import { ipBucket } from "@/app/lib/oauth/validate";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  if (!(await rateLimit(getClientIP(req), "oauth-revoke", 60, 600))) {
-    return oauthError("slow_down", "Too many requests", 429);
-  }
+  if (!(await rateLimit(ipBucket(getClientIP(req)), "oauth-revoke", 120, 600))) return rateLimited();
   const p = new URLSearchParams((await req.text()).slice(0, 4096));
   const rec = await grantForAnyToken(p.get("token"));
   const clientId = p.get("client_id");
