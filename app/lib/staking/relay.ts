@@ -18,7 +18,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { kv } from "@vercel/kv";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
-import { rememberSigned, sendOnce, type Signed } from "@/app/lib/send-once";
+import { rememberSigned, rpcOf, sendOnce, type Signed } from "@/app/lib/send-once";
 import { AGENTIC_CHAINS } from "@/app/lib/agentic-wallet-sign";
 import type { SignedStakeAction } from "./sign";
 
@@ -165,8 +165,7 @@ export async function settleStakeAction(a: SignedStakeAction): Promise<StakeSett
   // Phase 1: broadcast.
   let txHash: `0x${string}`;
   try {
-    txHash = await sendOnce(signed, () => walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList }),
-      raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 }));
+    txHash = await sendOnce(signed, () => walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList }), rpcOf(publicClient));
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }

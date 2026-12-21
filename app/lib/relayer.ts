@@ -12,7 +12,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { Attribution } from "ox/erc8021";
 import { loadRelayerKey } from "./relayer-key";
 import { isChainDisabled } from "./chain-status";
-import { RememberingWallet, rememberSigned, sendOnce, type Signed } from "./send-once";
+import { RememberingWallet, rememberSigned, rpcOf, sendOnce, type Signed } from "./send-once";
 
 // ── Builder Code (ERC-8021 Base attribution) ──────────────────────────────────
 // When Q402_BUILDER_CODE is set, every tx this relayer broadcasts on Base has
@@ -449,7 +449,7 @@ export async function settlePaymentEIP3009(params: EIP3009PayParams): Promise<Se
     }
 
     const txHash = sentHash = await sendWithNonceRetry(() =>
-      sendOnce(signed, send, raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 })));
+      sendOnce(signed, send, rpcOf(publicClient)));
     const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: receiptWait(started) });
     const gasUsed  = receipt.gasUsed           ?? 0n;
     const gasPrice = receipt.effectiveGasPrice ?? 0n;
@@ -581,7 +581,7 @@ export async function settlePaymentXLayerEIP7702(params: XLayerEIP7702PayParams)
             s: params.authorization.s,
           },
         ],
-      }), raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 })),
+      }), rpcOf(publicClient)),
     );
 
     const receipt = await publicClient.waitForTransactionReceipt({
@@ -806,7 +806,7 @@ export async function settlePayment(params: PayParams): Promise<SettleResult> {
             s: params.authorization.s,
           },
         ],
-      }), raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 })),
+      }), rpcOf(publicClient)),
     );
 
     // Wait for receipt

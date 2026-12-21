@@ -42,7 +42,7 @@ describe("sendOnce", () => {
     const signed: Signed = {};
     const account = rememberSigned(privateKeyToAccount(generatePrivateKey()), signed);
     const sign = () => account.signTransaction({ type: "eip1559", chainId: 56, nonce: 1, gas: 21_000n, maxFeePerGas: 1n, to: account.address });
-    return { signed, sign, again: vi.fn(async (_raw: `0x${string}`) => undefined as unknown) };
+    return { signed, sign, again: vi.fn(async (_method: string, _params: [`0x${string}`]) => null as unknown) };
   };
 
   it("no answer: the same bytes again, and the hash they have", async () => {
@@ -50,7 +50,7 @@ describe("sendOnce", () => {
     let raw = "0x" as `0x${string}`;
     const hash = await sendOnce(signed, async () => { raw = await sign() as `0x${string}`; throw err({ status: 502 }); }, again);
     expect(hash).toBe(keccak256(raw));
-    expect(again).toHaveBeenCalledWith(raw);
+    expect(again.mock.calls).toEqual([["eth_sendRawTransaction", [raw]]]);
   });
   it("already known: it is out, nothing more to send", async () => {
     const { signed, sign, again } = setup();
@@ -61,8 +61,15 @@ describe("sendOnce", () => {
     const { signed, sign, again } = setup();
     await expect(sendOnce(signed, async () => { await sign(); throw err({ code: -32000 }, "nonce too low"); }, again)).rejects.toThrow("nonce too low");
     // An earlier signature must not be mistaken for this attempt's.
+    again.mockClear();
     await expect(sendOnce(signed, async () => { throw err({ status: 502 }, "fee lookup failed"); }, again)).rejects.toThrow("fee lookup failed");
     expect(again).not.toHaveBeenCalled();
+  });
+  it("nonce too low because this very transaction was just mined: it is out", async () => {
+    const { signed, sign, again } = setup();
+    again.mockResolvedValue({ status: "0x1" });
+    expect(await sendOnce(signed, async () => { await sign(); throw err({ code: -32000 }, "nonce too low"); }, again)).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(again.mock.calls.map(c => c[0])).toEqual(["eth_getTransactionReceipt"]);
   });
   it("a failing second send doesn't matter", async () => {
     const { signed, sign } = setup();

@@ -27,7 +27,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { kv } from "@vercel/kv";
 import { loadRelayerKey } from "@/app/lib/relayer-key";
 import { AGENTIC_CHAINS } from "@/app/lib/agentic-wallet-sign";
-import { rememberSigned, sendOnce, type Signed } from "@/app/lib/send-once";
+import { rememberSigned, rpcOf, sendOnce, type Signed } from "@/app/lib/send-once";
 import type { SignedYieldAction } from "./sign";
 import type { SignedZircuitAction } from "./zircuit-sign";
 
@@ -269,7 +269,7 @@ export async function settleYieldAction(a: SignedYieldAction): Promise<YieldSett
       data: callData,
       gas,
       authorizationList,
-    }), raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 }));
+    }), rpcOf(publicClient));
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -476,8 +476,7 @@ export async function settleZircuitAction(a: SignedZircuitAction): Promise<Zircu
 
   let txHash: `0x${string}`;
   try {
-    txHash = await sendOnce(signed, () => walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList }),
-      raw => publicClient.request({ method: "eth_sendRawTransaction", params: [raw] }, { retryCount: 0 }));
+    txHash = await sendOnce(signed, () => walletClient.sendTransaction({ chain: null, to: a.fromAddr, data: callData, gas, authorizationList }), rpcOf(publicClient));
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }

@@ -63,21 +63,35 @@ export function nodeRefused(error: unknown): boolean {
   return false;
 }
 
+/** A gateway that sends twice can get this for a transaction that was just mined. */
+const NONCE_USED = /nonce too low|nonce has already been used|OldNonce/i;
+
+/** One raw JSON-RPC call to the same chain, without retries. */
+export type Rpc = (method: "eth_sendRawTransaction" | "eth_getTransactionReceipt", params: [Hex]) => Promise<unknown>;
+
+/** Rpc over a viem client. */
+export const rpcOf = (client: { request: unknown }): Rpc =>
+  (method, params) => (client.request as (a: object, o: object) => Promise<unknown>)({ method, params }, { retryCount: 0 });
+
 /**
  * Send and return the hash. Without a clear answer, send the same bytes once
  * more (same hash, so it can't pay twice) and return the hash: the caller then
  * waits for that receipt and reports what the chain says.
  */
-export async function sendOnce(signed: Signed, send: () => Promise<Hex>, again: (raw: Hex) => Promise<unknown>): Promise<Hex> {
+export async function sendOnce(signed: Signed, send: () => Promise<Hex>, rpc: Rpc): Promise<Hex> {
   delete signed.raw;
   try {
     return await send();
   } catch (e) {
     const raw = signed.raw as Hex | undefined;
     if (!raw) throw e;
-    if (HAS_IT.test(e instanceof Error ? e.message : String(e))) return keccak256(raw);
-    if (nodeRefused(e)) throw e;
-    void again(raw).catch(() => {});
-    return keccak256(raw);
+    const hash = keccak256(raw), said = e instanceof Error ? e.message : String(e);
+    if (HAS_IT.test(said)) return hash;
+    if (nodeRefused(e)) {
+      if (NONCE_USED.test(said) && await rpc("eth_getTransactionReceipt", [hash]).catch(() => null)) return hash;
+      throw e;
+    }
+    void rpc("eth_sendRawTransaction", [raw]).catch(() => {});
+    return hash;
   }
 }

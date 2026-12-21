@@ -30,7 +30,7 @@ const BNB = AGENTIC_CHAINS.bnb;
 const USDT = BNB.tokens.USDT!.address;
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
-type Mode = "pass" | "hang" | "drop-answer" | "drop-answer-always" | "refuse-429" | "refuse-rpc" | "accept-then-503" | "has-it";
+type Mode = "pass" | "hang" | "drop-answer" | "drop-answer-always" | "refuse-429" | "refuse-rpc" | "accept-then-503" | "has-it" | "nonce-used";
 let mode: Mode = "pass";
 let sends = 0;
 const nodes: ChildProcess[] = [];
@@ -87,6 +87,7 @@ describe.skipIf(!ON)("settlement on a real chain", () => {
       if (isSend && ((mode === "drop-answer" && first) || mode === "drop-answer-always")) { req.socket.destroy(); return; }
       if (isSend && mode === "hang") return; // accepted, but no answer ever comes
       if (isSend && mode === "accept-then-503") { res.writeHead(503).end("busy"); return; }
+      if (isSend && mode === "nonce-used") { await say("nonce too low"); return; }
       if (isSend && mode === "has-it") { await say("already known"); return; }
       res.writeHead(200, { "content-type": "application/json" }).end(text);
     }).listen(PROXY, "127.0.0.1");
@@ -145,14 +146,14 @@ describe.skipIf(!ON)("settlement on a real chain", () => {
     expect(paid).toBe(0n);
   }, 30_000);
 
-  it.each(["drop-answer", "drop-answer-always", "accept-then-503", "has-it", "hang"] as const)("sent, but the node's answer is lost (%s): paid once, and reported as paid", async m => {
+  it.each(["drop-answer", "drop-answer-always", "accept-then-503", "has-it", "nonce-used", "hang"] as const)("sent, but the node's answer is lost (%s): paid once, and reported as paid", async m => {
     const { r, paid } = await run(m, await payment(FAST));
     expect(paid).toBe(ethers.parseEther("1"));
     expect(r).toMatchObject({ success: true });
     expect((await rpc(FAST, "eth_getTransactionReceipt", [r.txHash])).status).toBe("0x1");
   }, 30_000);
 
-  it.each(["pass", "drop-answer-always", "accept-then-503", "has-it", "refuse-429", "refuse-rpc", "hang"] as const)("the EIP-3009 rail too (%s)", async m => {
+  it.each(["pass", "drop-answer-always", "accept-then-503", "has-it", "nonce-used", "refuse-429", "refuse-rpc", "hang"] as const)("the EIP-3009 rail too (%s)", async m => {
     mode = m; sends = 0;
     const r = await settlePaymentEIP3009({ from: FACILITATOR, to: TO, amount: 1n, validAfter: 0n, validBefore: 9999999999n, nonce: ("0x" + "77".repeat(32)) as `0x${string}`, sig: await new ethers.Wallet(RELAYER).signMessage("x") as `0x${string}`, chainKey: "base", token: "USDC" } as Parameters<typeof settlePaymentEIP3009>[0]);
     mode = "pass";
