@@ -45,6 +45,14 @@ export function fromRaw(raw: string, decimals: number): string {
   return frac ? `${whole}.${frac}` : whole;
 }
 
+/** Past 6 decimals the server's rounding can differ by a few base units. */
+function shown(exact: string): string {
+  const [w, f = ""] = exact.split(".");
+  if (f.length <= 6) return exact;
+  const cut = f.slice(0, 6).replace(/0+$/, "");
+  return `about ${cut ? `${w}.${cut}` : w}`;
+}
+
 /** Exact leg amount without floating point: amount * bps / 10000. */
 function legAmount(amount: string, bps: number): string {
   const [w, f = ""] = amount.split(".");
@@ -80,7 +88,9 @@ function payView(o: Record<string, unknown>): IntentView | null {
   const from = walletRow(o.wid);
   if (!amount || !token || !/^[A-Z0-9]{1,10}$/.test(token) || !chain || !to || !from) return null;
   const rows: IntentRow[] = [{ label: "Amount", value: `${amount} ${token}`, strong: true }, { label: "Chain", value: chain }];
-  if (o.splits !== undefined) {
+  const oneLegToSelf =
+    Array.isArray(o.splits) && o.splits.length === 1 && addr((o.splits[0] as { r?: unknown })?.r) === to && int((o.splits[0] as { bps?: unknown })?.bps) === 10_000;
+  if (o.splits !== undefined && !oneLegToSelf) {
     if (!Array.isArray(o.splits) || o.splits.length === 0 || o.splits.length > 10) return null;
     rows.push({ label: "To", value: `${to} is NOT paid directly. The money goes to these recipients:`, strong: true });
     let total = 0;
@@ -90,7 +100,7 @@ function payView(o: Record<string, unknown>): IntentView | null {
       const bps = int(l?.bps);
       if (!r || bps === null || bps === 0 || bps > 10_000) return null;
       total += bps;
-      rows.push({ label: `Gets ${(bps / 100).toFixed(2)}%`, value: `${r} receives ${legAmount(amount, bps)} ${token}`, strong: true });
+      rows.push({ label: `Gets ${(bps / 100).toFixed(2)}%`, value: `${r} receives ${shown(legAmount(amount, bps))} ${token}`, strong: true });
     }
     if (total !== 10_000) return null;
   } else {
@@ -115,7 +125,7 @@ function payView(o: Record<string, unknown>): IntentView | null {
   }
   if (o.ragent !== undefined) {
     const ag = str(o.ragent);
-    if (!ag || !/^(?:[a-z0-9-]{1,32}:)?\d{1,78}$/.test(ag)) return null;
+    if (!ag || !/^(?:[A-Za-z0-9-]{1,32}:){0,3}\d{1,78}$/.test(ag)) return null;
     rows.push({ label: "Recipient agent", value: ag });
   }
   rows.push(from);

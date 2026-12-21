@@ -116,7 +116,9 @@ export async function POST(req: NextRequest) {
   if (grantType === "refresh_token") {
     if (!clientId) return oauthError("invalid_request", "client_id is required");
     const presented = p.get("refresh_token");
-    const rec = await takeRefreshToken(presented);
+    // 3d (accepted risk): within the 30s grace a replay of the old token gets
+    // the same live pair; any later replay, or one from another client, revokes.
+    const rec = await takeRefreshToken(presented, clientId);
     if (rec && typeof rec === "object" && "retry" in rec) return tokenResponse(rec.retry);
     if (rec === "retry") return oauthError("invalid_grant", "Refresh token was just used; use the newest one");
     if (rec === "reused") return oauthError("invalid_grant", "Refresh token was already used; the connection has been revoked");

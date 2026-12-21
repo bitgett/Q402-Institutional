@@ -92,8 +92,10 @@ async function handle(req: NextRequest): Promise<Response> {
   const values: Record<string, string> = { Q402_ENABLE_REAL_PAYMENTS: "1" };
   // The paid key is the Multichain key; passing it as the legacy slot made the
   // library pick the trial key for BNB/Base batches and memory calls (audit round 3).
-  if (keys.paid) values.Q402_MULTICHAIN_API_KEY = keys.paid;
-  if (keys.trial) values.Q402_TRIAL_API_KEY = keys.trial;
+  if (keys.paid && !keys.paidIsTrial) values.Q402_MULTICHAIN_API_KEY = keys.paid;
+  // Older trial accounts keep the trial key in the paid slot.
+  const trialKey = keys.trial ?? (keys.paidIsTrial ? keys.paid : null);
+  if (trialKey) values.Q402_TRIAL_API_KEY = trialKey;
 
   const res = await handleRemoteMcpRequest(forward, {
     values,

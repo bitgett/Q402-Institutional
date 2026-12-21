@@ -28,7 +28,12 @@ export async function POST(req: NextRequest) {
   if (typeof meta === "string") {
     return oauthError(meta.startsWith("redirect_uri") ? "invalid_redirect_uri" : "invalid_client_metadata", meta);
   }
-  const client = await registerClient(meta.clientName, meta.redirectUris);
+  let client;
+  try {
+    client = await registerClient(meta.clientName, meta.redirectUris);
+  } catch {
+    return oauthError("invalid_client_metadata", "Client metadata is too large; use shorter redirect_uris");
+  }
   return oauthJson(
     {
       client_id: client.clientId,

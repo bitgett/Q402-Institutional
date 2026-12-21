@@ -540,3 +540,31 @@ describe("R3 audit round 3", () => {
     expect(typeof m === "string" ? m : m.clientName).toBe("Claude and returns to claude.ai.");
   });
 });
+
+describe("R4 audit round 4", () => {
+  it("L1: a client_id with an absurd timestamp is just unknown, not a crash", async () => {
+    const { getClient } = await import("@/app/lib/oauth/store");
+    const id = "q402c2_" + Buffer.from(JSON.stringify({ n: "x", u: [REDIRECT], t: 1e13, r: "x" })).toString("base64url");
+    await expect(getClient(id)).resolves.toBeNull();
+    const { challenge } = pkce();
+    const r = await authorizeGet(req(authorizeUrl(id, challenge)));
+    expect(r.status).toBeLessThan(500);
+  });
+
+  it("L2: valid but oversized metadata is a 400", async () => {
+    const long = (p: number) => `http://localhost:${p}/` + "a".repeat(480);
+    const r = await registerClient([long(1), long(2), long(3)]);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe("invalid_client_metadata");
+  });
+
+  it("L3a: a quick retry from a different client revokes instead of returning tokens", async () => {
+    const { clientId, tokens } = await fullFlow();
+    const { body: other } = await registerClient();
+    const refresh = (rt: string, cid: string) => token(req(`${ORIGIN}/oauth/token`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt, client_id: cid }).toString() })).then(r => r.json());
+    const r1 = await refresh(tokens.refresh_token, clientId);
+    const stolen = await refresh(tokens.refresh_token, other.client_id);
+    expect(stolen.access_token).toBeUndefined();
+    expect(await verifyAccessToken(r1.access_token, MCP_RESOURCE)).toBeNull();
+  });
+});

@@ -91,8 +91,13 @@ export async function markApproved(handle: ApprovalHandle, record: RemoteConsent
   return r === "OK";
 }
 
-/** Rejected: the token can never be confirmed (burn it). */
-export async function markRejected(handle: ApprovalHandle): Promise<void> {
-  await kv.set(usedKey(handle.grantId, handle.token), 1, { ex: 24 * 60 * 60 });
+/**
+ * Rejected: the token can never be confirmed (burn it). false = it was
+ * already used (the payment ran) or already rejected, so nothing changed.
+ */
+export async function markRejected(handle: ApprovalHandle): Promise<boolean> {
+  const r = await kv.set(usedKey(handle.grantId, handle.token), 1, { nx: true, ex: 24 * 60 * 60 });
+  if (r !== "OK") return false;
   await kv.del(recKey(handle.grantId, handle.token));
+  return true;
 }

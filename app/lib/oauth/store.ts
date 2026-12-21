@@ -126,7 +126,8 @@ export async function getClient(clientId: unknown): Promise<OAuthClient | null> 
   } catch {
     return null;
   }
-  if (!p || typeof p !== "object" || typeof p.t !== "number" || !Number.isFinite(p.t) || typeof p.r !== "string") return null;
+  if (!p || typeof p !== "object" || typeof p.r !== "string") return null;
+  if (typeof p.t !== "number" || !Number.isSafeInteger(p.t) || p.t <= 0 || p.t > 1e11) return null;
   const meta = parseClientMetadata({ redirect_uris: p.u, client_name: p.n });
   if (typeof meta === "string") return null;
   return { clientId, clientName: meta.clientName, redirectUris: meta.redirectUris, createdAt: new Date(p.t * 1000).toISOString() };
@@ -285,7 +286,11 @@ function unseal(refreshToken: string, blob: string): IssuedTokens | null {
 
 /** After a successful rotation: remember the new pair for a quick retry of the old token. */
 export async function rememberRotation(oldRefreshToken: string, tokens: IssuedTokens): Promise<void> {
-  await kv.set(refreshRetryKey(oldRefreshToken), seal(oldRefreshToken, tokens), { ex: REFRESH_REUSE_GRACE_SEC });
+  try {
+    await kv.set(refreshRetryKey(oldRefreshToken), seal(oldRefreshToken, tokens), { ex: REFRESH_REUSE_GRACE_SEC });
+  } catch {
+    // Best effort: without it a quick retry is refused, the new pair still works.
+  }
 }
 
 /**
@@ -294,18 +299,28 @@ export async function rememberRotation(oldRefreshToken: string, tokens: IssuedTo
  * available (refused, connection kept). "reused" = an old rotated token later
  * on (theft signal: the connection is revoked).
  */
-export async function takeRefreshToken(token: unknown): Promise<RefreshResult> {
+export async function takeRefreshToken(token: unknown, clientId?: string): Promise<RefreshResult> {
   if (typeof token !== "string" || !TOKEN_RE.test(token)) return null;
   const rec = await kv.getdel<TokenRecord>(refreshKey(token));
   if (rec) {
-    await kv.set(refreshUsedKey(token), { grantId: rec.grantId, usedAtMs: nowMs() }, { ex: REFRESH_TTL_SEC });
+    await kv.set(refreshUsedKey(token), { grantId: rec.grantId, clientId: rec.clientId, usedAtMs: nowMs() }, { ex: REFRESH_TTL_SEC });
     return rec;
   }
-  const used = await kv.get<{ grantId: string; usedAtMs: number }>(refreshUsedKey(token));
+  const used = await kv.get<{ grantId: string; clientId?: string; usedAtMs: number }>(refreshUsedKey(token));
   if (used && typeof used.grantId === "string") {
+    // Another client presenting this token: treat as theft, like the normal path does.
+    if (clientId !== undefined && used.clientId !== clientId) {
+      await revokeGrant(used.grantId);
+      return "reused";
+    }
     if (typeof used.usedAtMs === "number" && nowMs() - used.usedAtMs < REFRESH_REUSE_GRACE_SEC * 1000) {
-      const blob = await kv.get<string>(refreshRetryKey(token));
-      const pair = typeof blob === "string" ? unseal(token, blob) : null;
+      // The first request may still be rotating: give it a moment to save the pair.
+      let pair: IssuedTokens | null = null;
+      for (let i = 0; i < 4 && !pair; i++) {
+        const blob = await kv.get<string>(refreshRetryKey(token));
+        pair = typeof blob === "string" ? unseal(token, blob) : null;
+        if (!pair && i < 3) await new Promise(r => setTimeout(r, 400));
+      }
       // Only while the grant is still live: a revoke in between wins.
       if (pair && (await getLiveGrant(used.grantId))) return { retry: pair };
       return "retry";

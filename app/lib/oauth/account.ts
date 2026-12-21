@@ -61,14 +61,16 @@ export interface LiveKeys {
   trial: string | null;
   /** Fingerprint of both; a rotation or deactivation changes it. */
   fp: string;
+  /** sub.apiKey is a trial-plan key (older trial accounts store it there). */
+  paidIsTrial: boolean;
 }
 
-async function checkKey(key: unknown, owner: string): Promise<string | null> {
+async function checkKey(key: unknown, owner: string): Promise<{ key: string; plan: string } | null> {
   if (typeof key !== "string" || !key.startsWith("q402_live_")) return null;
   const rec = await getApiKeyRecord(key);
   if (!rec || rec.active !== true || rec.isSandbox === true) return null;
   if (typeof rec.address !== "string" || rec.address.toLowerCase() !== owner.toLowerCase()) return null;
-  return key;
+  return { key, plan: typeof rec.plan === "string" ? rec.plan : "" };
 }
 
 /**
@@ -79,8 +81,15 @@ async function checkKey(key: unknown, owner: string): Promise<string | null> {
 export async function liveKeysFor(owner: string): Promise<LiveKeys | null> {
   const sub = await getSubscription(owner);
   if (!sub) return null;
-  const paid = await checkKey(sub.apiKey, owner);
-  const trial = sub.trialApiKey && sub.trialApiKey !== sub.apiKey ? await checkKey(sub.trialApiKey, owner) : null;
+  const paidRec = await checkKey(sub.apiKey, owner);
+  const trialRec = sub.trialApiKey && sub.trialApiKey !== sub.apiKey ? await checkKey(sub.trialApiKey, owner) : null;
+  const paid = paidRec?.key ?? null;
+  const trial = trialRec?.key ?? null;
   if (!paid && !trial) return null;
-  return { paid, trial, fp: sha256Hex(`q402-grant-key|${paid ?? ""}|${trial ?? ""}`) };
+  return {
+    paid,
+    trial,
+    fp: sha256Hex(`q402-grant-key|${paid ?? ""}|${trial ?? ""}`),
+    paidIsTrial: paidRec?.plan === "trial",
+  };
 }

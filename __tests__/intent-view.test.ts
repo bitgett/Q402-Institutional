@@ -51,3 +51,20 @@ describe("intent view (approval page)", () => {
     expect(intentView("[1,2]")).toBeNull();
   });
 });
+
+describe("intent view (audit round 4)", () => {
+  it("a single 100% split leg to the recipient reads as a normal payment", () => {
+    const t = text({ t: "pay", chain: "bnb", to: A, amount: "5", token: "USDT", wid: "", splits: [{ r: A, bps: "10000" }] });
+    expect(t).not.toContain("NOT paid directly");
+    expect(t).toContain(`To: ${A}`);
+  });
+  it("shares past 6 decimals are marked as approximate", () => {
+    const t = text({ t: "pay", chain: "bnb", to: A, amount: "1", token: "USDT", wid: "", splits: [{ r: B, bps: "3333" }, { r: A, bps: "6667" }] });
+    expect(t).toContain(`${B} receives 0.3333 USDT`);
+    const u = text({ t: "pay", chain: "bnb", to: A, amount: "0.000001", token: "USDT", wid: "", splits: [{ r: B, bps: "3333" }, { r: A, bps: "6667" }] });
+    expect(u).toContain("receives about");
+  });
+  it("agent ids with chain prefixes are shown", () => {
+    expect(text({ t: "pay", chain: "bnb", to: A, amount: "1", token: "USDT", wid: "", ragent: "eip155:56:12345" })).toContain("eip155:56:12345");
+  });
+});

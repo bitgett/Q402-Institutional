@@ -424,3 +424,42 @@ describe("R3 approval page (audit round 3)", () => {
     } finally { globalThis.fetch = real; }
   });
 });
+
+describe("R4 audit round 4", () => {
+  const FRIEND = "0x" + "f".repeat(40);
+  const parse = async (r: Response) => JSON.parse((await r.json()).result.content[0].text);
+
+  it("L4: Reject after the payment ran says so instead of 'nothing was sent'", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}", { status: 400, headers: { "content-type": "application/json" } })) as typeof fetch;
+    try {
+      const a = await fullFlow(ALICE, "alice@example.com");
+      const first = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: { chain: "bnb", token: "USDT", amount: "5", to: FRIEND, confirm: true } })));
+      const id = String(first.approvalRequired.url).split("/").pop()!;
+      const handle = [...store.entries()].find(([k]) => k.endsWith(`mcp_approval:${id}`))![1] as { grantId: string; token: string };
+      const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
+      expect(await consentBackendFor(handle.grantId).claim(handle.token, 60)).toBe(true); // the payment ran
+      const r = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=reject", cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) });
+      expect(r.status).toBe(409);
+      expect(await r.text()).not.toContain("Nothing was sent");
+    } finally { globalThis.fetch = real; }
+  });
+
+  it("L8: an older trial account's key goes to the trial slot, not Multichain", async () => {
+    const TRIAL = "q402_live_oldtrial_" + "t".repeat(16);
+    const a = await fullFlow(ALICE, "alice@example.com");
+    subs.set(ALICE, { apiKey: TRIAL }); keyRecs.set(TRIAL, { address: ALICE, active: true, plan: "trial", createdAt: "x" });
+    // the key changed, so reconnect
+    const b = await fullFlow(ALICE, "alice@example.com");
+    void a;
+    // Never reach the network: a regression would show up as configured:true.
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ rules: [] }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+    try {
+      const r = await parse(await mcpPost(mcpReq(b.tokens.access_token, "tools/call", { name: "q402_recurring_list", arguments: {} })));
+      // Not treated as a Multichain key: the library's local "needs a paid key" answer.
+      expect(r.configured).toBe(false);
+      expect(String(r.setupHint)).toContain("require a paid Multichain API key");
+    } finally { globalThis.fetch = real; }
+  });
+});

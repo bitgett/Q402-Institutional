@@ -140,7 +140,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const form = new URLSearchParams((await req.text()).slice(0, 1024));
   if (form.get("decision") !== "approve") {
     // Rejecting only ever stops a payment, so a fresh sign-in isn't needed.
-    await markRejected(r.handle);
+    if (!(await markRejected(r.handle))) {
+      return htmlPage(409, "Already handled", `<h1>Already handled</h1><p>This request was already used or rejected, so Reject changed nothing. Check your Q402 dashboard to see whether it ran.</p>`);
+    }
     return htmlPage(200, "Rejected", `<h1>Rejected</h1><p>Nothing was sent. You can close this page.</p>`);
   }
   if (r.record.approvedAt) return alreadyPage(r.grant.clientLabel);
