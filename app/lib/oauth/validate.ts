@@ -127,8 +127,9 @@ export function isValidCodeVerifier(v: unknown): v is string {
  */
 export function safeOAuthReturnPath(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048) return null;
-  if (!raw.startsWith("/oauth/authorize?")) return null;
   if (raw.includes("\\") || raw.startsWith("//")) return null;
+  if (/^\/oauth\/approve\/ap_[A-Za-z0-9_-]{22}$/.test(raw)) return raw;
+  if (!raw.startsWith("/oauth/authorize?")) return null;
   try {
     const base = "https://return.invalid";
     const u = new URL(raw, base);

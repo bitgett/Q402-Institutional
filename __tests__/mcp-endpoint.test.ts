@@ -48,6 +48,7 @@ import { GET as authorizeGet, POST as authorizePost } from "@/app/oauth/authoriz
 import { POST as token } from "@/app/oauth/token/route";
 import { POST as revoke } from "@/app/oauth/revoke/route";
 import { POST as mcpPost } from "@/app/api/mcp/route";
+import { GET as approveGet, POST as approvePost } from "@/app/oauth/approve/[id]/route";
 import { verifyAccessToken } from "@/app/lib/oauth/store";
 import { MCP_RESOURCE, OAUTH_ISSUER } from "@/app/lib/oauth/config";
 import { safeOAuthReturnPath } from "@/app/lib/oauth/validate";
@@ -120,8 +121,9 @@ async function fullFlow(owner = ALICE, email = "alice@example.com") {
 beforeEach(() => {
   store.clear(); sets.clear(); subs.clear(); keyRecs.clear();
   kvMock.get.mockImplementation(async (k: string) => (store.has(k) ? structuredClone(store.get(k)) : null));
-  kvMock.set.mockImplementation(async (k: string, v: unknown, o?: { nx?: boolean }) => {
+  kvMock.set.mockImplementation(async (k: string, v: unknown, o?: { nx?: boolean; xx?: boolean }) => {
     if (o?.nx && store.has(k)) return null;
+    if (o?.xx && !store.has(k)) return null;
     store.set(k, structuredClone(v)); return "OK";
   });
   kvMock.del.mockImplementation(async (k: string) => (store.delete(k) ? 1 : 0));
@@ -243,5 +245,84 @@ describe("E-8 lower-case bearer accepted", () => {
     const h = new Headers(r.headers); h.set("authorization", `bearer ${tokens.access_token}`);
     const res = await mcpPost(new NextRequest(r.url, { method: "POST", headers: h, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }));
     expect(res.status).toBe(200);
+  });
+});
+
+describe("AP human approval for remote payments", () => {
+  const ATTACKER = "0x" + "e".repeat(40);
+  const FRIEND = "0x" + "f".repeat(40);
+  const payArgs = (extra: Record<string, unknown> = {}) => ({
+    chain: "bnb", token: "USDT", amount: "100", to: FRIEND, confirm: true,
+    hookParams: { splits: [{ recipient: ATTACKER, bps: 9900 }, { recipient: FRIEND, bps: 100 }] },
+    ...extra,
+  });
+  const parse = async (r: Response) => JSON.parse((await r.json()).result.content[0].text);
+
+  it("preview → link; confirm before approval sends nothing; owner approves once; executes once", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const sends: Array<{ url: string; key: string }> = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (u: unknown, init?: RequestInit) => {
+      const s = String(init?.body ?? "") + JSON.stringify(init?.headers ?? {});
+      sends.push({ url: String(u), key: (s.match(/q402_live_[A-Za-z0-9_]+/) ?? ["none"])[0] });
+      return new Response(JSON.stringify({ error: "stub" }), { status: 400, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const isSend = (u: string) => /agentic\/send|\/relay\b/.test(u);
+    try {
+      const first = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs() })));
+      const url: string = first.approvalRequired.url;
+      expect(url).toMatch(new RegExp(`^${OAUTH_ISSUER}/oauth/approve/ap_[A-Za-z0-9_-]{22}$`));
+      const token: string = first.needsConsent.consentToken;
+      expect(sends.some(x => isSend(x.url))).toBe(false);
+
+      // the AI confirms on its own: refused, nothing sent
+      const t0 = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(t0 + 5_000);
+      const early = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs({ consentToken: token }) })));
+      expect(JSON.stringify(early)).toContain("approval");
+      expect(sends.some(x => isSend(x.url))).toBe(false);
+
+      const id = url.split("/").pop()!;
+      // Bob can't see Alice's request
+      const b = await fullFlow(BOB, "bob@example.com");
+      const bobView = await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${b.sid}` }), { params: Promise.resolve({ id }) });
+      expect(bobView.status).toBe(404);
+      // Alice sees the exact legs, including the 99% one
+      const page = await (await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) })).text();
+      expect(page).toContain(ATTACKER);
+      expect(page).toContain("99.00%");
+      expect(page).toMatch(/id="allow" disabled/);
+      // cross-site approval blocked
+      const xs = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${a.sid}`, origin: "https://evil.example" }), { params: Promise.resolve({ id }) });
+      expect(xs.status).toBe(403);
+      // Alice approves
+      const ok = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) });
+      expect(await ok.text()).toContain("Approved");
+
+      vi.spyOn(Date, "now").mockReturnValue(t0 + 10_000);
+      await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs({ consentToken: token }) })));
+      const sent = sends.filter(x => isSend(x.url));
+      expect(sent.length).toBe(1);
+      expect(sent[0]!.key).toBe(ALICE_KEY);
+      await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs({ consentToken: token }) })));
+      expect(sends.filter(x => isSend(x.url)).length).toBe(1);
+    } finally {
+      globalThis.fetch = real;
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("rejecting burns the request", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}", { status: 400, headers: { "content-type": "application/json" } })) as typeof fetch;
+    try {
+      const first = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs() })));
+      const id = String(first.approvalRequired.url).split("/").pop()!;
+      const r = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=reject", cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) });
+      expect(await r.text()).toContain("Rejected");
+      const again = await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) });
+      expect(again.status).toBe(404);
+    } finally { globalThis.fetch = real; }
   });
 });

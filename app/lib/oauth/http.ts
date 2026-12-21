@@ -152,3 +152,18 @@ export function handBack(url: string): NextResponse {
     { extraHead: `<meta http-equiv="refresh" content="0;url=${safe}">` },
   );
 }
+
+/**
+ * Arms Allow only after a trusted pointer/keyboard event on a visible,
+ * focused page, then a short delay. Any focus or visibility change disarms
+ * it again, so a click aimed at another window can't land on Allow.
+ */
+export const ARM_SCRIPT = `(function(){
+var b=document.getElementById('allow');if(!b)return;
+var t0=0,moved=false;
+function disarm(){b.disabled=true;moved=false;t0=Date.now();}
+function live(){return document.visibilityState==='visible'&&document.hasFocus();}
+['pointermove','keydown','touchstart'].forEach(function(n){window.addEventListener(n,function(e){if(e.isTrusted&&live()&&!moved){moved=true;t0=Date.now();}},{passive:true});});
+window.addEventListener('blur',disarm);window.addEventListener('focus',disarm);document.addEventListener('visibilitychange',disarm);
+(function loop(){b.disabled=!(live()&&moved&&Date.now()-t0>=900);requestAnimationFrame(loop);})();
+})();`;
