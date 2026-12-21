@@ -285,44 +285,46 @@ describe.skipIf(!RUN)("QA: remote MCP end to end", () => {
       expect(text(r)).toContain("not available on the remote");
     });
 
-    let approvalUrl = "", consentToken = "";
+    let approvalUrl = "";
     const payArgs = { chain: "bnb", token: "USDT", amount: "1", to: FRIEND, confirm: true };
-    await step("q402_pay preview: approval link, nothing sent", async () => {
-      const before = upstream.filter(u => u.path.endsWith("/wallet/agentic/send")).length;
-      const r = JSON.parse(text(await c.client.callTool({ name: "q402_pay", arguments: payArgs })));
-      approvalUrl = r.approvalRequired?.url; consentToken = r.needsConsent?.consentToken;
+    const sends = () => upstream.filter(u => u.path.endsWith("/wallet/agentic/send"));
+    const status = async (url: string) => JSON.parse(text(await c.client.callTool({ name: "q402_receipt", arguments: { receiptId: url.split("/").pop()! } })));
+    await step("q402_pay only prepares: approval link, no token, nothing sent", async () => {
+      const r = text(await c.client.callTool({ name: "q402_pay", arguments: payArgs }));
+      approvalUrl = JSON.parse(r).approvalRequired?.url;
       expect(approvalUrl).toMatch(new RegExp(`^${ISSUER}/oauth/approve/ap_`));
-      expect(consentToken).toMatch(/^ct_[0-9a-f]{32}$/);
-      expect(upstream.filter(u => u.path.endsWith("/wallet/agentic/send")).length).toBe(before);
+      expect(r).not.toMatch(/ct_[0-9a-f]{8}|consentToken/);
+      expect(sends()).toHaveLength(0);
       return approvalUrl.replace(ISSUER, "");
     });
 
-    await step("confirm before approval: refused, nothing sent", async () => {
-      await new Promise(r => setTimeout(r, 2100));
-      const r = text(await c.client.callTool({ name: "q402_pay", arguments: { ...payArgs, consentToken } }));
-      expect(r).toContain("approval");
-      expect(upstream.some(u => u.path.endsWith("/wallet/agentic/send"))).toBe(false);
+    await step("before Approve: the app sees 'waiting', and calling with the stored token sends nothing", async () => {
+      expect((await status(approvalUrl)).status).toBe("waiting");
+      const handle = [...store.entries()].find(([k]) => k.endsWith(approvalUrl.split("/").pop()!))![1] as { token: string };
+      await c.client.callTool({ name: "q402_pay", arguments: { ...payArgs, consentToken: handle.token } });
+      expect(sends()).toHaveLength(0);
     });
 
-    await step("approval page shows the exact payment; Approve works with a fresh sign-in", async () => {
+    await step("Approve sends it once, with the user's own key and wallet, and shows the result", async () => {
       const page = await approvalPage(approvalUrl, sid);
       expect(page.status).toBe(200);
       expect(page.html).toContain("Send 1 USDT");
       expect(page.html).toContain(FRIEND);
       expect(page.html).toContain('id="allow"');
-      const ok = await approvalPage(approvalUrl, sid, "approve");
-      expect(ok.html).toContain("Approved");
+      const done = await approvalPage(approvalUrl, sid, "approve");
+      expect(done.html).toContain("<h1>Sent</h1>");
+      expect(done.html).toContain("https://bscscan.com/tx/0x" + "ab".repeat(32));
+      expect(sends()).toHaveLength(1);
+      expect(sends()[0]!.body).toContain(ALICE_KEY);
+      expect(sends()[0]!.body).toContain(ALICE_AGENT);
+      expect((await approvalPage(approvalUrl, sid, "approve")).html).toContain("<h1>Sent</h1>");
+      expect(sends()).toHaveLength(1);
     });
 
-    await step("confirm after approval: sent once with the user's own key; a replay sends nothing", async () => {
-      const r = JSON.parse(text(await c.client.callTool({ name: "q402_pay", arguments: { ...payArgs, consentToken } })));
-      const sends = upstream.filter(u => u.path.endsWith("/wallet/agentic/send"));
-      expect(sends.length).toBe(1);
-      expect(sends[0]!.body).toContain(ALICE_KEY);
-      expect(sends[0]!.body).toContain(ALICE_AGENT);
-      expect(JSON.stringify(r)).toContain("0x" + "ab".repeat(32));
-      await c.client.callTool({ name: "q402_pay", arguments: { ...payArgs, consentToken } });
-      expect(upstream.filter(u => u.path.endsWith("/wallet/agentic/send")).length).toBe(1);
+    await step("after Approve: the app reads the result, and asking again sends nothing", async () => {
+      expect((await status(approvalUrl)).status).toBe("sent");
+      expect(JSON.parse(text(await c.client.callTool({ name: "q402_pay", arguments: payArgs }))).status).toBe("sent");
+      expect(sends()).toHaveLength(1);
       return "1 send";
     });
 
@@ -427,14 +429,15 @@ describe.skipIf(!RUN)("QA: remote MCP end to end", () => {
       const csp: string[] = [];
       page.on("console", m => { if (/Content Security Policy/i.test(m.text())) csp.push(m.text()); });
 
-      const pay = JSON.parse(text(await c.client.callTool({ name: "q402_pay", arguments: { chain: "bnb", token: "USDT", amount: "1", to: FRIEND, confirm: true } })));
+      const pay = JSON.parse(text(await c.client.callTool({ name: "q402_pay", arguments: { chain: "bnb", token: "USDT", amount: "1.25", to: FRIEND, confirm: true } })));
       await step("approval page in a real browser: Approve turns on by itself and a scripted click works", async () => {
         await page.goto(pay.approvalRequired.url);
         await page.screenshot({ path: path.join(shots, "qa-approve-pay.png") });
         const btn = page.locator("#allow");
         await expect.poll(() => btn.isEnabled(), { timeout: 3000 }).toBe(true);
         await btn.evaluate((el: HTMLButtonElement) => el.click()); // JS click: no focus, no mouse
-        await expect.poll(() => page.locator("h1").innerText().catch(() => ""), { timeout: 5000 }).toBe("Approved");
+        await expect.poll(() => page.locator("h1").innerText().catch(() => ""), { timeout: 9000 }).toBe("Sent");
+        await page.screenshot({ path: path.join(shots, "qa-approve-sent.png") });
         expect(csp).toEqual([]);
       });
 

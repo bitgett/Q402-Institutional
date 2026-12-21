@@ -28,8 +28,11 @@ vi.mock("@/app/lib/db", () => ({
   generateSandboxKey: async () => { throw new Error("no new keys expected"); },
 }));
 const EMAIL = "alice@example.com";
+// These tests are about who may approve; running a request is in mcp-approve.test.ts.
+const ran = vi.hoisted(() => vi.fn(async (_id: string, _h: unknown, _c: unknown, _r: unknown, _v: unknown, title: string) => ({ state: "sent", at: 0, title, chain: "bnb", tx: [], receiptId: null, message: null })));
+vi.mock("@/app/lib/oauth/mcp-run", () => ({ runApproved: ran, getRun: async () => null, recentRun: async () => null }));
 vi.mock("@/app/lib/google-auth", () => ({ verifyGoogleIdToken: async () => ({ ok: true, identity: { email: "alice@example.com", sub: "g-1", name: "A", picture: "" } }) }));
-vi.mock("@/app/lib/agentic-wallet", () => ({ listAgenticWallets: async () => [], migrateCustodialWalletsToEoa: async () => ({ ok: true }) }));
+vi.mock("@/app/lib/agentic-wallet", () => ({ getDefaultAgenticWallet: async () => null, listAgenticWallets: async () => [], migrateCustodialWalletsToEoa: async () => ({ ok: true }) }));
 
 import { NextRequest, type NextResponse } from "next/server";
 import { DELETE as walletEnd, GET as walletStart, POST as walletFinish } from "@/app/oauth/wallet/route";
@@ -119,7 +122,7 @@ async function connect(j: Jar) {
 }
 async function pending(grantId: string): Promise<string> {
   const intent = JSON.stringify({ amount: "1", chain: "bnb", ks: "auto", rail: "q402", t: "pay", to: FRIEND, token: "USDT", wid: "", wm: "agentic-server" });
-  const { approvalUrl } = (await consentBackendFor(grantId).put("ct_" + "a".repeat(32), { intent, intentHash: "0x" + createHash("sha256").update(intent).digest("hex"), issuedAt: new Date().toISOString() }, 780)) as { approvalUrl: string };
+  const { approvalUrl } = (await consentBackendFor(grantId, { name: "q402_pay", args: { chain: "bnb", token: "USDT", amount: "1", to: FRIEND, confirm: true } }).put("ct_" + "a".repeat(32), { intent, intentHash: "0x" + createHash("sha256").update(intent).digest("hex"), issuedAt: new Date().toISOString() }, 780)) as { approvalUrl: string };
   return approvalUrl.split("/").pop()!;
 }
 
@@ -131,7 +134,8 @@ describe("W-1 wallet account end to end", () => {
     expect([...store.keys()].some(k => /email_to_wallet|wallet_email_link|^session:/.test(k))).toBe(false);
     const id = await pending(grant.grantId);
     expect(await (await approveGet(get(`/oauth/approve/${id}`, j), ctx(id))).text()).toContain("Send 1 USDT");
-    expect(await (await approvePost(post(`/oauth/approve/${id}`, "decision=approve", j), ctx(id))).text()).toContain("Approved");
+    expect(await (await approvePost(post(`/oauth/approve/${id}`, "decision=approve", j), ctx(id))).text()).toContain("<h1>Sent</h1>");
+    expect(ran).toHaveBeenCalledTimes(1);
     expect(await (await connectionsGet(get("/oauth/connections", j))).text()).toContain("Claude");
   });
   it("signed out, the approval link comes back after wallet sign-in", async () => {

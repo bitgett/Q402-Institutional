@@ -211,15 +211,21 @@ describe("E-4 revoked connection / deactivated key", () => {
 describe("E-5 consent store is per connection and single-use", () => {
   it("a preview token from one connection can't be confirmed in another", async () => {
     const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
-    const one = consentBackendFor("g_one"), two = consentBackendFor("g_two");
+    const call = { name: "q402_pay", args: {} };
+    const one = consentBackendFor("g_one", call), two = consentBackendFor("g_two", call);
     const { KV_NS } = await import("@/app/lib/oauth/config");
     store.set(`${KV_NS}:grant:g_one`, { grantId: "g_one", owner: ALICE, clientId: "c", clientLabel: "Claude", keyFp: "x", createdAt: new Date().toISOString(), expiresAtMs: Date.now() + 1e9 });
     const intent = JSON.stringify({ t: "pay" });
     const intentHash = "0x" + createHash("sha256").update(intent).digest("hex");
     await one.put("ct_" + "a".repeat(32), { intentHash, intent, issuedAt: new Date().toISOString() }, 60);
     expect(await two.get("ct_" + "a".repeat(32))).toBeNull();
-    expect(await one.claim("ct_" + "a".repeat(32), 60)).toBe(true);
+    // The endpoint's store can't use a token at all; the approval page's can, once.
     expect(await one.claim("ct_" + "a".repeat(32), 60)).toBe(false);
+    const { runBackendFor } = await import("@/app/lib/oauth/mcp-consent");
+    const page = runBackendFor("g_one", () => {});
+    expect(await page.claim("ct_" + "a".repeat(32), 60)).toBe(true);
+    expect(await page.claim("ct_" + "a".repeat(32), 60)).toBe(false);
+    await expect(page.put("ct_" + "a".repeat(32), { intentHash, intent, issuedAt: new Date().toISOString() }, 60)).rejects.toThrow();
   });
 });
 
@@ -262,58 +268,220 @@ describe("AP human approval for remote payments", () => {
   });
   const parse = async (r: Response) => JSON.parse((await r.json()).result.content[0].text);
 
-  it("preview → link; confirm before approval sends nothing; owner approves once; executes once", async () => {
-    const a = await fullFlow(ALICE, "alice@example.com");
-    const sends: Array<{ url: string; key: string }> = [];
+  /** Answers the relay's /send and records what was asked. */
+  const relay = (reply: () => Response = () => Response.json({ txHash: TX, receiptId: RCT })) => {
+    const sends: Array<{ url: string; body: Record<string, unknown> }> = [];
     const real = globalThis.fetch;
     globalThis.fetch = (async (u: unknown, init?: RequestInit) => {
-      const s = String(init?.body ?? "") + JSON.stringify(init?.headers ?? {});
-      sends.push({ url: String(u), key: (s.match(/q402_live_[A-Za-z0-9_]+/) ?? ["none"])[0] });
-      return new Response(JSON.stringify({ error: "stub" }), { status: 400, headers: { "content-type": "application/json" } });
+      if (!/\/wallet\/agentic\//.test(String(u))) return new Response("{}", { status: 404 });
+      sends.push({ url: String(u), body: JSON.parse(String(init?.body ?? "{}")) });
+      return reply();
     }) as typeof fetch;
-    const isSend = (u: string) => /agentic\/send|\/relay\b/.test(u);
+    return { sends, restore: () => { globalThis.fetch = real; vi.restoreAllMocks(); } };
+  };
+  const TX = "0x" + "ab".repeat(32), RCT = "rct_" + "1".repeat(24);
+  const simple = { chain: "bnb", token: "USDT", amount: "5", to: FRIEND, confirm: true };
+  const later = (s: number) => { const t = Date.now(); vi.spyOn(Date, "now").mockReturnValue(t + s * 1000); };
+  const ask = async (access: string, args: Record<string, unknown>, name = "q402_pay") => parse(await mcpPost(mcpReq(access, "tools/call", { name, arguments: args })));
+  const idOf = (first: { approvalRequired: { url: string } }) => first.approvalRequired.url.split("/").pop()!;
+  const open = (id: string, s: string) => approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${s}` }), { params: Promise.resolve({ id }) });
+  const press = (id: string, s: string, decision = "approve", origin?: string) => approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: `decision=${decision}`, cookie: `q402_sid=${s}`, origin }), { params: Promise.resolve({ id }) });
+  const tokenOf = (id: string) => ([...store.entries()].find(([k]) => k.endsWith(`mcp_approval:${id}`))![1] as { token: string }).token;
+
+  it("the app only prepares; the owner's Approve sends exactly what the page showed, once", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { sends, restore } = relay();
     try {
-      const first = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs() })));
-      const url: string = first.approvalRequired.url;
-      expect(url).toMatch(new RegExp(`^${OAUTH_ISSUER}/oauth/approve/ap_[A-Za-z0-9_-]{22}$`));
-      const token: string = first.needsConsent.consentToken;
-      expect(sends.some(x => isSend(x.url))).toBe(false);
+      const first = await ask(a.tokens.access_token, payArgs());
+      expect(first.approvalRequired.url).toMatch(new RegExp(`^${OAUTH_ISSUER}/oauth/approve/ap_[A-Za-z0-9_-]{22}$`));
+      const id = idOf(first), token = tokenOf(id);
+      // No token and no second call in what the app reads.
+      expect(JSON.stringify(first)).not.toMatch(/ct_[0-9a-f]|consentToken|re-call|same tool again/);
+      expect(JSON.stringify(first)).toContain(ATTACKER);
+      later(5);
+      await ask(a.tokens.access_token, payArgs({ consentToken: token }));
+      expect(sends).toHaveLength(0);
 
-      // the AI confirms on its own: refused, nothing sent
-      const t0 = Date.now();
-      vi.spyOn(Date, "now").mockReturnValue(t0 + 5_000);
-      const early = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs({ consentToken: token }) })));
-      expect(JSON.stringify(early)).toContain("approval");
-      expect(sends.some(x => isSend(x.url))).toBe(false);
-
-      const id = url.split("/").pop()!;
-      // Bob can't see Alice's request
       const b = await fullFlow(BOB, "bob@example.com");
-      const bobView = await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${b.sid}` }), { params: Promise.resolve({ id }) });
-      expect(bobView.status).toBe(404);
-      // Alice sees the exact legs, including the 99% one
-      const page = await (await approveGet(req(`${ORIGIN}/oauth/approve/${id}`, { cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) })).text();
+      expect((await open(id, b.sid)).status).toBe(404);
+      expect((await press(id, b.sid)).status).toBe(404);
+      const page = await (await open(id, a.sid)).text();
       expect(page).toContain(ATTACKER);
       expect(page).toContain("99.00%");
       expect(page).toMatch(/id="allow" disabled/);
-      // cross-site approval blocked
-      const xs = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${a.sid}`, origin: "https://evil.example" }), { params: Promise.resolve({ id }) });
-      expect(xs.status).toBe(403);
-      // Alice approves
-      const ok = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) });
-      expect(await ok.text()).toContain("Approved");
+      expect(page).toContain("runs it right away");
+      expect((await press(id, a.sid, "approve", "https://evil.example")).status).toBe(403);
+      expect(sends).toHaveLength(0);
 
-      vi.spyOn(Date, "now").mockReturnValue(t0 + 10_000);
-      await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs({ consentToken: token }) })));
-      const sent = sends.filter(x => isSend(x.url));
-      expect(sent.length).toBe(1);
-      expect(sent[0]!.key).toBe(ALICE_KEY);
-      await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: payArgs({ consentToken: token }) })));
-      expect(sends.filter(x => isSend(x.url)).length).toBe(1);
-    } finally {
-      globalThis.fetch = real;
-      vi.restoreAllMocks();
+      const done = await (await press(id, a.sid)).text();
+      expect(done).toContain("<h1>Sent</h1>");
+      expect(done).toContain(`https://bscscan.com/tx/${TX}`);
+      expect(done).toContain(`/receipt/${RCT}`);
+      expect(sends).toHaveLength(1);
+      expect(sends[0]!.body).toMatchObject({ apiKey: ALICE_KEY, chain: "bnb", token: "USDT", amount: "100", to: FRIEND, hookParams: payArgs().hookParams });
+
+      // Pressing again, opening again, rejecting now: same result, no second payment.
+      expect(await (await press(id, a.sid)).text()).toContain("<h1>Sent</h1>");
+      expect(await (await open(id, a.sid)).text()).toContain("<h1>Sent</h1>");
+      expect((await press(id, a.sid, "reject")).status).toBe(409);
+      // The app reads the result; asking again gives that result, not a new link.
+      const seen = await ask(a.tokens.access_token, { receiptId: id }, "q402_receipt");
+      expect(seen).toMatchObject({ status: "sent", receiptId: RCT, transactions: [`https://bscscan.com/tx/${TX}`] });
+      expect(await ask(a.tokens.access_token, payArgs())).toMatchObject({ status: "sent" });
+      expect(await ask(a.tokens.access_token, payArgs({ consentToken: token }))).toMatchObject({ status: "sent" });
+      // Another connection can't look it up.
+      expect(await ask(b.tokens.access_token, { receiptId: id }, "q402_receipt")).toMatchObject({ status: "gone" });
+      expect(sends).toHaveLength(1);
+      // The page still shows it after the request itself has expired.
+      store.delete([...store.keys()].find(k => k.endsWith(`:${token}`) && k.includes("mcp_consent:"))!);
+      expect(await (await open(id, a.sid)).text()).toContain("<h1>Sent</h1>");
+    } finally { restore(); }
+  });
+
+  it("no message to the endpoint pays, even for a request marked approved", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { sends, restore } = relay();
+    try {
+      const id = idOf(await ask(a.tokens.access_token, simple)), token = tokenOf(id);
+      const key = [...store.keys()].find(k => k.includes("mcp_consent:") && k.endsWith(token))!;
+      later(5);
+      store.set(key, { ...(store.get(key) as object), approvedAt: new Date(Date.now()).toISOString() });
+      await ask(a.tokens.access_token, { ...simple, consentToken: token });
+      expect(sends).toHaveLength(0);
+    } finally { restore(); }
+  });
+
+  it("Approve pressed twice at the same moment pays once", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { sends, restore } = relay();
+    try {
+      const id = idOf(await ask(a.tokens.access_token, simple));
+      later(5);
+      const pages = await Promise.all([1, 2, 3].map(async () => (await press(id, a.sid)).text()));
+      expect(sends).toHaveLength(1);
+      expect(pages.filter(p => p.includes("<h1>Sent</h1>"))).toHaveLength(1);
+      expect(pages.filter(p => p.includes("<h1>Working on it</h1>"))).toHaveLength(2);
+    } finally { restore(); }
+  });
+
+  it.each([
+    ["no answer from Q402", () => { throw new Error("socket hang up"); }, "Not confirmed yet", "unsure"],
+    ["an empty 502", () => new Response("", { status: 502 }), "Not confirmed yet", "unsure"],
+    ["still running", () => Response.json({ pending: true }, { status: 202 }), "Not confirmed yet", "unsure"],
+    ["a refusal", () => Response.json({ error: "INSUFFICIENT_BALANCE", message: "Not enough USDT <b>here</b>" }, { status: 400 }), "It didn't go through", "failed"],
+  ])("after %s the page and the app say so", async (_n, reply, h1, status) => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { sends, restore } = relay(reply as () => Response);
+    try {
+      const id = idOf(await ask(a.tokens.access_token, simple));
+      later(5);
+      const page = await (await press(id, a.sid)).text();
+      expect(page).toContain(`<h1>${h1}</h1>`);
+      expect(page).not.toContain("<b>here</b>");
+      expect(sends).toHaveLength(1);
+      expect((await ask(a.tokens.access_token, { receiptId: id }, "q402_receipt")).status).toBe(status);
+      // After a sure "no" it can be prepared again; otherwise there is no second link.
+      const again = await ask(a.tokens.access_token, simple);
+      if (status === "failed") expect(idOf(again)).not.toBe(id);
+      else expect(again.status).toBe(status);
+      expect((await press(id, a.sid)).status).toBe(200);
+      expect(sends).toHaveLength(1);
+    } finally { restore(); }
+  });
+
+  it("a run that was cut off is 'not confirmed', never 'sent' or 'failed'", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { sends, restore } = relay();
+    try {
+      const id = idOf(await ask(a.tokens.access_token, simple));
+      const { KV_NS } = await import("@/app/lib/oauth/config");
+      store.set(`${KV_NS}:mcp_run:${id}`, { state: "running", at: Date.now(), title: "Send 5 USDT", chain: "bnb", tx: [], receiptId: null, message: null });
+      expect(await (await press(id, a.sid)).text()).toContain("Working on it");
+      later(7 * 60);
+      expect(await (await open(id, a.sid)).text()).toContain("Not confirmed yet");
+      expect((await ask(a.tokens.access_token, { receiptId: id }, "q402_receipt")).status).toBe("unsure");
+      expect(sends).toHaveLength(0);
+    } finally { restore(); }
+  });
+
+  it("pays from the wallet that was shown, and not at all after a key change, a lock or a disconnect", async () => {
+    const lib = await import("@/app/lib/agentic-wallet");
+    const one = { address: "0x" + "c1".repeat(20) }, two = { address: "0x" + "c2".repeat(20) };
+    const main = vi.spyOn(lib, "getDefaultAgenticWallet").mockResolvedValue(one as never);
+    const active = vi.spyOn(lib, "getActiveAgenticWallet").mockResolvedValue(one as never);
+    const locked = vi.spyOn(lib, "isWalletLocked").mockReturnValue(false);
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { sends, restore } = relay();
+    try {
+      const ids: string[] = [];
+      for (const amount of ["1", "2", "3", "4"]) ids.push(idOf(await ask(a.tokens.access_token, { ...simple, amount })));
+      later(5);
+      main.mockResolvedValue(two as never);
+      expect(await (await press(ids[0]!, a.sid)).text()).toContain("<h1>Sent</h1>");
+      expect(sends.map(s => s.body.walletId)).toEqual([one.address]);
+
+      locked.mockReturnValue(true);
+      expect(await (await press(ids[1]!, a.sid)).text()).toContain("This Agent Wallet can't send");
+      locked.mockReturnValue(false);
+
+      const { revokeGrant } = await import("@/app/lib/oauth/store");
+      const NEW = "q402_live_alice_new_" + "n".repeat(16);
+      subs.set(ALICE, { apiKey: NEW }); keyRecs.set(NEW, { address: ALICE, active: true, plan: "multichain", createdAt: "x" });
+      expect(await (await press(ids[2]!, a.sid)).text()).toContain("Reconnect Claude first");
+
+      await revokeGrant((store.get([...store.keys()].find(k => k.endsWith(`mcp_approval:${ids[3]}`))!) as { grantId: string }).grantId);
+      expect((await press(ids[3]!, a.sid)).status).toBe(404);
+      expect(sends).toHaveLength(1);
+    } finally { restore(); main.mockRestore(); active.mockRestore(); locked.mockRestore(); }
+  });
+
+  it("a payment inside a batch of messages is refused", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const one = mcpReq(a.tokens.access_token, "tools/call", {});
+    const r = await mcpPost(new NextRequest(one.url, { method: "POST", headers: one.headers, body: JSON.stringify([
+      { jsonrpc: "2.0", id: 1, method: "tools/list" }, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "q402_pay", arguments: simple } },
+    ]) }));
+    expect(r.status).toBe(400);
+    expect([...store.keys()].some(k => k.includes("mcp_approval:"))).toBe(false);
+  });
+
+  it("every tool that moves money says it only prepares, and never asks for a second call", async () => {
+    const a = await fullFlow(ALICE, "alice@example.com");
+    const { MOVES_FUNDS } = await import("@/app/lib/oauth/mcp-scope");
+    const { tools } = (await (await mcpPost(mcpReq(a.tokens.access_token, "tools/list", {}))).json()).result as { tools: Array<{ name: string; description: string; inputSchema: { properties: object } }> };
+    const paying = tools.filter(t => MOVES_FUNDS.test(t.name));
+    expect(paying).toHaveLength(10);
+    for (const t of paying) {
+      expect(t.description, t.name).toContain("It never moves money");
+      expect(JSON.stringify(t), t.name).not.toMatch(/consentToken|idempotencyKey|re-call with (the )?(same|confirm|sandbox)|never refuse|signs locally/i);
     }
+    expect(JSON.stringify(tools.find(t => t.name === "q402_receipt"))).toContain("ap_[A-Za-z0-9_-]{22}");
+
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (u: unknown) => /\/stake/.test(String(u))
+      ? Response.json({ qBalance: "10", positions: [{ ith: 1, amount: "5", exitable: true }] })
+      : Response.json({ request: { id: "req_" + "a".repeat(24), status: "open", chain: "bnb", token: "USDT", amount: "1", recipient: FRIEND } })) as typeof fetch;
+    try {
+      const calls: Array<[string, Record<string, unknown>]> = [
+        ["q402_pay", simple],
+        ["q402_batch_pay", { chain: "bnb", token: "USDT", recipients: [{ to: FRIEND, amount: "1" }], confirm: true }],
+        ["q402_request_pay", { requestId: "req_" + "a".repeat(24), confirm: true }],
+        ["q402_bridge_send", { src: "eth", dst: "avax", amount: "2500000", sandbox: false, maxFeeRaw: "2000" }],
+        ["q402_oft_send", { src: "eth", dst: "arbitrum", amount: "2500000", sandbox: false, maxFeeRaw: "2000" }],
+        ["q402_yield_deposit", { chain: "bnb", token: "USDT", amount: "1" }],
+        ["q402_yield_withdraw", { chain: "bnb", token: "USDT", amount: "max" }],
+        ["q402_yield_cancel", { requestId: "12" }],
+        ["q402_stake", { amount: "5", stakeType: 0 }],
+        ["q402_unstake", { ith: 1 }],
+      ];
+      for (const [name, args] of calls) {
+        const r = await (await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name, arguments: args }))).json();
+        const text = JSON.stringify(r);
+        expect(text, name).toContain("/oauth/approve/ap_");
+        expect(text, name).toContain("Approve runs it");
+        expect(text, name).not.toMatch(/ct_[0-9a-f]{4}|consentToken|re-call|single-use|same tool again/);
+      }
+    } finally { globalThis.fetch = real; }
   });
 
   it("rejecting burns the request", async () => {
@@ -357,8 +525,8 @@ describe("R3 approval page (audit round 3)", () => {
       expect(page).toContain("Confirm it's you");
       expect(page).not.toContain('id="allow"');
       expect(await (await approve(id, old)).text()).toContain("Confirm it's you");
-      // a fresh sign-in can
-      expect(await (await approve(id, a.sid)).text()).toContain("Approved");
+      // a fresh sign-in can (the stubbed relay then refuses the payment)
+      expect(await (await approve(id, a.sid)).text()).toContain("It didn't go through");
     } finally { restore(); }
   });
 
@@ -408,7 +576,7 @@ describe("R3 approval page (audit round 3)", () => {
 
   it("M2: the host refuses to store an intent that doesn't match its hash", async () => {
     const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
-    const be = consentBackendFor("g_x");
+    const be = consentBackendFor("g_x", { name: "q402_pay", args: {} });
     await expect(be.put("ct_" + "b".repeat(32), { intentHash: "0x" + "0".repeat(64), intent: '{"t":"pay"}', issuedAt: new Date().toISOString() }, 60)).rejects.toThrow();
   });
 
@@ -439,8 +607,8 @@ describe("R4 audit round 4", () => {
       const first = await parse(await mcpPost(mcpReq(a.tokens.access_token, "tools/call", { name: "q402_pay", arguments: { chain: "bnb", token: "USDT", amount: "5", to: FRIEND, confirm: true } })));
       const id = String(first.approvalRequired.url).split("/").pop()!;
       const handle = [...store.entries()].find(([k]) => k.endsWith(`mcp_approval:${id}`))![1] as { grantId: string; token: string };
-      const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
-      expect(await consentBackendFor(handle.grantId).claim(handle.token, 60)).toBe(true); // the payment ran
+      const { runBackendFor } = await import("@/app/lib/oauth/mcp-consent");
+      expect(await runBackendFor(handle.grantId, () => {}).claim(handle.token, 60)).toBe(true); // the payment ran
       const r = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=reject", cookie: `q402_sid=${a.sid}` }), { params: Promise.resolve({ id }) });
       expect(r.status).toBe(409);
       expect(await r.text()).not.toContain("Nothing was sent");
@@ -482,7 +650,7 @@ describe("12-21 David Lee: 1-hour sign-in, an AI may press Approve", () => {
       expect(page).toContain("setTimeout(function(){b.disabled=false;},700)");
       expect(page).not.toContain("hasFocus");
       const ok = await approvePost(req(`${ORIGIN}/oauth/approve/${id}`, { method: "POST", ctype: "application/x-www-form-urlencoded", body: "decision=approve", cookie: `q402_sid=${s}` }), { params: Promise.resolve({ id }) });
-      expect(await ok.text()).toContain("Approved");
+      expect(await ok.text()).toContain("It didn't go through"); // approved; the stubbed relay refuses
     } finally { globalThis.fetch = real; }
   });
 });
@@ -495,11 +663,11 @@ describe("payments follow the connection and name the wallet", () => {
   it("disconnecting while the call is running stops the payment", async () => {
     const a = await fullFlow(ALICE, "alice@example.com");
     const { getLiveGrant, revokeGrant } = await import("@/app/lib/oauth/store");
-    const { consentBackendFor } = await import("@/app/lib/oauth/mcp-consent");
+    const { runBackendFor } = await import("@/app/lib/oauth/mcp-consent");
     const grantId = [...store.keys()].find(k => /:grant:g_/.test(k))!.split(":").pop()!;
     expect(await getLiveGrant(grantId)).not.toBeNull();
     await revokeGrant(grantId); // the endpoint had already let the call in
-    expect(await consentBackendFor(grantId).claim("ct_" + "c".repeat(32), 60)).toBe(false);
+    expect(await runBackendFor(grantId, () => {}).claim("ct_" + "c".repeat(32), 60)).toBe(false);
     expect([...store.keys()].some(k => k.includes("mcp_consent_used"))).toBe(false);
     void a;
   });

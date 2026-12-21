@@ -5,18 +5,22 @@
  * (/oauth/*). The token names a grant (one connected app on one account);
  * the account's CURRENT live API key is looked up here on every request and
  * is never sent to the client. The request then runs inside the MCP
- * package's per-user scope with a per-connection consent store, so tools
- * see only this user's key and fund-moving tools still need preview → confirm.
+ * package's per-user scope, so tools see only this user's key. A call that
+ * would move funds only stores a request here; Approve on /oauth/approve/{id}
+ * runs it.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { handleRemoteMcpRequest } from "@quackai/q402-mcp/remote";
 import { getClientIP, rateLimit } from "@/app/lib/ratelimit";
-import { MCP_RESOURCE, OAUTH_ISSUER, rl } from "@/app/lib/oauth/config";
+import { APPROVAL_WINDOW_SEC, MCP_RESOURCE, OAUTH_ISSUER, rl } from "@/app/lib/oauth/config";
 import { revokeGrant, verifyAccessToken } from "@/app/lib/oauth/store";
-import { getActiveAgenticWallet, getDefaultAgenticWallet, isWalletLocked, walletLocked } from "@/app/lib/agentic-wallet";
+import { walletLocked } from "@/app/lib/agentic-wallet";
 import { liveKeysFor } from "@/app/lib/oauth/account";
 import { ipBucket } from "@/app/lib/oauth/validate";
-import { consentBackendFor } from "@/app/lib/oauth/mcp-consent";
+import { consentBackendFor, getHandle, getRecord } from "@/app/lib/oauth/mcp-consent";
+import { getRun, recentRun, type Run } from "@/app/lib/oauth/mcp-run";
+import { keyValues, MOVES_FUNDS, payer, type StoredCall } from "@/app/lib/oauth/mcp-scope";
+import { preparedContent, remoteTools, runContent } from "@/app/lib/oauth/mcp-text";
 import { NO_STORE } from "@/app/lib/oauth/http";
 
 export const runtime = "nodejs";
@@ -82,70 +86,104 @@ async function handle(req: NextRequest): Promise<Response> {
 
   // Read the body ourselves so the size cap holds for chunked requests too.
   let forward: Request = req;
-  let calls: ToolCall[] = [];
+  let msgs: Message[] = [];
   if (req.method === "POST") {
     const buf = await req.arrayBuffer();
     if (buf.byteLength > MAX_BODY_BYTES) {
       return NextResponse.json({ error: "Request too large" }, { status: 413, headers: CORS });
     }
-    calls = toolCalls(buf);
+    msgs = messages(buf);
     forward = new Request(req.url, { method: "POST", headers: req.headers, body: buf });
   }
+  const calls = msgs.filter(m => m.call);
+  const only = msgs.length === 1 ? msgs[0]! : null;
+  const answer = (result: object) => NextResponse.json({ jsonrpc: "2.0", id: only?.id ?? null, result }, { headers: { ...CORS, ...NO_STORE } });
+  if (!only && calls.some(m => MOVES_FUNDS.test(m.call!.name))) {
+    return NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send a payment request on its own, not in a batch of messages." } }, { status: 400, headers: { ...CORS, ...NO_STORE } });
+  }
 
-  const values: Record<string, string> = { Q402_ENABLE_REAL_PAYMENTS: "1" };
-  // The paid key is the Multichain key; passing it as the legacy slot made the
-  // library pick the trial key for BNB/Base batches and memory calls.
-  if (keys.paid && !keys.paidIsTrial) values.Q402_MULTICHAIN_API_KEY = keys.paid;
-  // Older trial accounts keep the trial key in the paid slot.
-  const trialKey = keys.trial ?? (keys.paidIsTrial ? keys.paid : null);
-  if (trialKey) values.Q402_TRIAL_API_KEY = trialKey;
-
-  // Name the default Agent Wallet: approvals show its address and stay tied to
-  // it. Only tool calls need it.
+  const values = keyValues(keys);
+  let earlier: Run | null = null;
+  let pay: StoredCall | null = null;
   if (calls.length) {
-    let wallet;
     try {
-      wallet = await getDefaultAgenticWallet(rec.owner);
-      // A wallet that can't sign: say so now, not after the user approved.
-      const pay = calls.length === 1 && MOVES_FUNDS.test(calls[0]!.name) ? calls[0]! : null;
-      const payer = pay?.walletId ? await getActiveAgenticWallet(rec.owner, pay.walletId) : wallet;
-      if (pay && payer && isWalletLocked(payer)) {
-        return NextResponse.json(
-          { jsonrpc: "2.0", id: pay.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify(walletLocked(payer.address)) }] } },
-          { headers: { ...CORS, ...NO_STORE } },
-        );
+      const approvalId = only?.call?.name === "q402_receipt" ? only.call.args.receiptId : null;
+      if (typeof approvalId === "string" && approvalId.startsWith("ap_")) return answer(await approvalStatus(grant.grantId, approvalId));
+      // Name the default Agent Wallet: approvals show its address and stay tied
+      // to it. A wallet that can't sign: say so now, not after the user approved.
+      if (only?.call && MOVES_FUNDS.test(only.call.name)) pay = only.call;
+      const { wallet, locked } = await payer(rec.owner, pay);
+      if (locked) return answer({ isError: true, content: [{ type: "text", text: JSON.stringify(walletLocked(locked)) }] });
+      if (wallet) values.Q402_AGENT_WALLET_ADDRESS = wallet;
+      // Approve runs what was shown, even if the default wallet changes meanwhile.
+      if (pay) {
+        const { consentToken: _, ...args } = pay.args;
+        pay = { name: pay.name, args: wallet && !args.walletId ? { ...args, walletId: wallet } : args };
       }
     } catch {
       return NextResponse.json({ error: "Temporarily unavailable" }, { status: 503, headers: { ...CORS, ...NO_STORE } });
     }
-    if (wallet) values.Q402_AGENT_WALLET_ADDRESS = wallet.address.toLowerCase();
   }
 
   const res = await handleRemoteMcpRequest(forward, {
     values,
-    backends: { consent: consentBackendFor(grant.grantId) },
+    backends: {
+      // An app that asks again after the approval gets the result, not a
+      // second link for the same payment.
+      consent: consentBackendFor(grant.grantId, pay, async hash => !!(earlier = await recentRun(grant.grantId, hash))),
+    },
     relayBaseUrl: `${OAUTH_ISSUER}/api`,
   });
+  if (earlier) return answer({ content: runContent(earlier) });
+  if (only?.method === "tools/list") return withCors(await edited(res, remoteTools));
+  if (pay) return withCors(await edited(res, r => { r.content = preparedContent(r.content); }));
   return withCors(res);
 }
 
-interface ToolCall { id: string | number | null; name: string; walletId: string | null }
-/** Tools paid from an Agent Wallet. */
-const MOVES_FUNDS = /^q402_(pay|batch_pay|request_pay|bridge_send|oft_send|yield_(deposit|withdraw|cancel)|stake|unstake)$/;
+/** The JSON-RPC answer with its result changed. */
+async function edited(res: Response, change: (result: Record<string, unknown>) => void): Promise<Response> {
+  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return res;
+  const body = (await res.json()) as { result?: Record<string, unknown> };
+  if (body.result) change(body.result);
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify(body), { status: res.status, headers });
+}
 
-/** The tool calls in one message or a batch of them; anything unreadable is left to the MCP library to refuse. */
-function toolCalls(buf: ArrayBuffer): ToolCall[] {
+/** What became of a prepared request, for the app that prepared it. */
+async function approvalStatus(grantId: string, approvalId: string): Promise<object> {
+  const handle = await getHandle(approvalId);
+  const mine = handle?.grantId === grantId ? handle : null;
+  const run = mine && (await getRun(approvalId));
+  if (run) return { content: runContent(run) };
+  const record = mine && (await getRecord(mine));
+  const waiting = record && Date.now() - Date.parse(record.issuedAt) <= APPROVAL_WINDOW_SEC * 1000;
+  return {
+    content: [{
+      type: "text",
+      text: JSON.stringify(waiting
+        ? { status: "waiting", whatHappened: "Not approved yet, so nothing was sent. The user can still press Approve on the link." }
+        : { status: "gone", whatHappened: "This request was rejected, or it expired before anyone approved it. Nothing was sent." }, null, 2),
+    }],
+  };
+}
+
+interface Message { id: string | number | null; method: string; call: StoredCall | null }
+
+/** The JSON-RPC messages in the body; anything unreadable is left to the MCP library to refuse. */
+function messages(buf: ArrayBuffer): Message[] {
   try {
     const m: unknown = JSON.parse(Buffer.from(buf).toString("utf8"));
-    return (Array.isArray(m) ? m : [m]).flatMap(x => {
-      const c = x as { method?: unknown; id?: unknown; params?: { name?: unknown; arguments?: { walletId?: unknown } } } | null;
-      if (c?.method !== "tools/call") return [];
-      const w = c.params?.arguments?.walletId;
-      return [{
+    return (Array.isArray(m) ? m : [m]).map(x => {
+      const c = (x ?? {}) as { method?: unknown; id?: unknown; params?: { name?: unknown; arguments?: unknown } };
+      const args = c.params?.arguments;
+      return {
         id: typeof c.id === "string" || typeof c.id === "number" ? c.id : null,
-        name: String(c.params?.name ?? ""),
-        walletId: typeof w === "string" && w ? w : null,
-      }];
+        method: String(c.method ?? ""),
+        call: c.method === "tools/call"
+          ? { name: String(c.params?.name ?? ""), args: args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {} }
+          : null,
+      };
     });
   } catch {
     return [];

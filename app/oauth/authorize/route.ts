@@ -148,9 +148,9 @@ ${other ? `<p class="warn">This connects your email account. Your wallet account
 <p>If you allow it, this app can:</p>
 <ul>
 <li>See your balances, payment history, receipts and Agent Wallet details</li>
-<li>Send payments and run yield, staking and bridge actions from your Agent Wallet, up to the daily and per-payment limits set in your dashboard</li>
+<li>Prepare payments and yield, staking and bridge actions from your Agent Wallet. Each one waits until it is approved on a Q402 page, and your dashboard limits still apply</li>
 </ul>
-<p class="warn">Only connect apps you trust. Claude shows you each payment to confirm, but a connected app can act within your limits.</p>
+<p class="warn">Only connect apps you trust, and check every detail before you approve a payment.</p>
 <p><small>Disconnect any time at <a href="/oauth/connections">Connected apps</a>. The connection ends by itself after 90 days.</small></p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="ticket" value="${escapeHtml(ticket)}">

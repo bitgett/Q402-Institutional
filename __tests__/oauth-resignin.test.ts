@@ -28,6 +28,9 @@ vi.mock("@/app/lib/db", () => ({
   generateSandboxKey: async () => { throw new Error("no new keys expected"); },
 }));
 let googleEmail = "alice@example.com";
+// These tests are about who may approve; running a request is in mcp-approve.test.ts.
+const ran = vi.hoisted(() => vi.fn(async (_id: string, _h: unknown, _c: unknown, _r: unknown, _v: unknown, title: string) => ({ state: "sent", at: 0, title, chain: "bnb", tx: [], receiptId: null, message: null })));
+vi.mock("@/app/lib/oauth/mcp-run", () => ({ runApproved: ran, getRun: async () => null, recentRun: async () => null }));
 vi.mock("@/app/lib/google-auth", () => ({ verifyGoogleIdToken: async () => ({ ok: true, identity: { email: googleEmail, sub: "g-1", name: "A", picture: "" } }) }));
 
 import { NextRequest, type NextResponse } from "next/server";
@@ -63,14 +66,14 @@ async function signInAgain(cookies: Record<string, string>) {
 }
 /** A payment waiting for approval on the wallet account. */
 async function pendingApproval(): Promise<string> {
-  store.set(`${KV_NS}:grant:g1`, { grantId: "g1", owner: WALLET, clientId: "c", clientLabel: "Claude", keyFp: "x", createdAt: new Date().toISOString(), expiresAtMs: Date.now() + 1e9 });
+  store.set(`${KV_NS}:grant:g1`, { grantId: "g1", owner: WALLET, clientId: "c", clientLabel: "Claude", keyFp: createHash("sha256").update("q402-grant-key|q402_live_paid|").digest("hex"), createdAt: new Date().toISOString(), expiresAtMs: Date.now() + 1e9 });
   const intent = JSON.stringify({ amount: "1", chain: "bnb", ks: "auto", rail: "q402", t: "pay", to: FRIEND, token: "USDT", wid: "", wm: "agentic-server" });
-  const { approvalUrl } = (await consentBackendFor("g1").put("ct_" + "a".repeat(32), { intent, intentHash: "0x" + createHash("sha256").update(intent).digest("hex"), issuedAt: new Date().toISOString() }, 780)) as { approvalUrl: string };
+  const { approvalUrl } = (await consentBackendFor("g1", { name: "q402_pay", args: { chain: "bnb", token: "USDT", amount: "1", to: FRIEND, confirm: true } }).put("ct_" + "a".repeat(32), { intent, intentHash: "0x" + createHash("sha256").update(intent).digest("hex"), issuedAt: new Date().toISOString() }, 780)) as { approvalUrl: string };
   return approvalUrl.split("/").pop()!;
 }
 
 beforeEach(() => {
-  store.clear(); subs.clear(); keyRecs.clear(); googleEmail = EMAIL;
+  store.clear(); subs.clear(); keyRecs.clear(); googleEmail = EMAIL; ran.mockClear();
   kvMock.get.mockImplementation(async (k: string) => (store.has(k) ? structuredClone(store.get(k)) : null));
   kvMock.set.mockImplementation(async (k: string, v: unknown, o?: { nx?: boolean; xx?: boolean }) => {
     if ((o?.nx && store.has(k)) || (o?.xx && !store.has(k))) return null;
@@ -100,7 +103,8 @@ describe("S-1 same person signs in again", () => {
     const page = await (await approveGet(get(`/oauth/approve/${id}`, again.sid), ctx(id))).text();
     expect(page).toContain("Send 1 USDT");
     const ok = await approvePost(post(`/oauth/approve/${id}`, "decision=approve", { q402_sid: again.sid }), ctx(id));
-    expect(await ok.text()).toContain("Approved");
+    expect(await ok.text()).toContain("<h1>Sent</h1>");
+    expect(ran).toHaveBeenCalledTimes(1);
     // the note works once
     expect((await signInAgain(ck)).session.address).toBeUndefined();
   });
