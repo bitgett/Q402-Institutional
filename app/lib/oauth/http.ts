@@ -98,7 +98,8 @@ export function htmlPage(
 <style>
 :root{color-scheme:dark}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#eef0f4;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{width:min(480px,92vw);padding:32px;border:1px solid #232733;border-radius:16px;background:#12151c}
+main{box-sizing:border-box;width:min(546px,calc(100vw - 24px));margin:12px 0;padding:32px;border:1px solid #232733;border-radius:16px;background:#12151c;overflow-wrap:anywhere}
+@media (max-width:480px){main{padding:24px 20px}}
 h1{font-size:20px;margin:0 0 16px;text-wrap:balance}
 p,li{color:#b9bfcc}
 ul{padding-left:20px}
