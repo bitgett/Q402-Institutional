@@ -167,6 +167,12 @@ export function handBack(url: string): NextResponse {
 export const APPROVE_ARM_SCRIPT = `(function(){
 var b=document.getElementById('allow');if(!b)return;
 setTimeout(function(){b.disabled=false;},700);
+b.form.addEventListener('submit',function(e){
+var all=b.form.querySelectorAll('button');
+if(b.form.dataset.sent){e.preventDefault();return;}
+b.form.dataset.sent='1';
+setTimeout(function(){all.forEach(function(x){x.disabled=true;});if(e.submitter===b)b.textContent='Working...';},0);
+});
 })();`;
 
 /**
